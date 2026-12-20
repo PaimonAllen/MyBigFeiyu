@@ -1,0 +1,27 @@
+# 密钥与本地配置（绝不提交）
+/.env
+/.env.*
+!/.env.example
+*.local
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+venv/
+
+# 上游组装产物与虚拟环境（三方库内另有自己的 .gitignore）
+/payload/
+/third_party/dafeiyu-astrbot/.venv/
+/third_party/dafeiyu-astrbot/payload/
+
+# 本地运行时与日志
+/data/
+/runtime/
+*.log
+*.bak
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
