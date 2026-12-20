@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+*.log
+.venv/
+*.bak
+.serena/
+.memory-observatory/
+.life-pilot/
+.env
+payload/
+deploy-macos/data/
+deploy-macos/napcat/
