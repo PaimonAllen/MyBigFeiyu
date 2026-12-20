@@ -4,23 +4,18 @@
 !/.env.example
 *.local
 
-# Python
-__pycache__/
-*.pyc
-*.pyo
-.venv/
-venv/
-
-# 上游组装产物与虚拟环境（三方库内另有自己的 .gitignore）
-/payload/
-/third_party/dafeiyu-astrbot/.venv/
-/third_party/dafeiyu-astrbot/payload/
+# Node
+node_modules/
+npm-debug.log*
 
 # 本地运行时与日志
 /data/
+/logs/
 /runtime/
 *.log
 *.bak
+
+# 其它
 .DS_Store
 Thumbs.db
 .idea/

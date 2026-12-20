@@ -1,90 +1,218 @@
-# MyBigFeiyu · 我们自己的 QQ 机器人 🐋
+# MyBigFeiyu · 大肥鱼 QQ 机器人 🐋
 
-本仓库是 **MyBigFeiyu** —— 我们自己的 QQ AI 机器人工作区。
+一只住在 QQ 里的「大肥鱼」：**QQ 官方 Bot API + OpenCode API（自备 Key，OpenAI 兼容）+ 大肥鱼人设**。
 
-核心能力完整来自开源项目 **[whyever77/dafeiyu-astrbot](https://github.com/whyever77/dafeiyu-astrbot)**（🐋 大肥鱼 · AstrBot QQ 机器人全家桶，MIT 许可）。
-我们以「完整三方库快照（fork）」的方式把它引入在 [`third_party/dafeiyu-astrbot/`](third_party/dafeiyu-astrbot/)：
-**上游代码原样保留、未做修改**，我们自己的配置、脚本与后续自定义都放在仓库顶层，方便隔离与同步更新。
+- ✅ 只走 **QQ 官方开放平台**接口（`@tencent-connect/qqbot-nodejs` 官方 SDK），**不登录个人 QQ、不使用 NapCat / SnowLuma 等非官方协议端**
+- ✅ 模型走 **OpenCode API**（或任意 OpenAI 兼容接口），API Key 与 QQ 凭证都只放在本机 `.env`
+- ✅ 自带改编自 MIT 开源人设的「大肥鱼」人格、分场景的会话记忆与自动摘要
+- ✅ 支持群聊被 @ / 叫名字回复；可选 **不 @ 自动接话**（random 概率 / llm 先判断再插话）
+- ✅ 零额外中间件：不需要 AstrBot、不需要 DeepSeek Harness，只要 Node.js ≥ 20
 
-> 🙏 **特别感谢上游作者 whyever77 与所有贡献者**，把整套大肥鱼实践（AstrBot 插件、完整人格、部署套件、踩坑实录）完整开源。
-> 完整引用、致谢与许可说明见 [CREDITS.md](CREDITS.md)；三方库来源、校验值与同步方法见 [docs/UPSTREAM.md](docs/UPSTREAM.md)。
+> ⚠️ 本仓库**不是** DeepSeek / 腾讯官方项目。「大肥鱼」是 DeepSeek 蓝鲸 Logo 的社区二创形象，与腾讯、深度求索无关。
+> 引用与致谢见 [CREDITS.md](CREDITS.md)。
+
+---
+
+## 特性一览
+
+| 能力 | 说明 |
+|---|---|
+| QQ 官方通道 | WebSocket（默认，本机即可无需公网）或 Webhook；SDK 负责 access_token、心跳、断线重连、事件去重 |
+| 模型 | OpenCode Zen / Go / Console inference 或任意 OpenAI 兼容 `/chat/completions` 网关；默认 `deepseek-v4.1-flash`，可改任意模型 |
+| 人设 | `bot/persona/dafeiyu.md`（可热改，保存后下一条消息生效）；日常口语、傲娇嘴硬心软的大肥鱼 |
+| 记忆 | 每个私聊用户 / 每个群独立 JSON 会话；上下文超限自动让模型压缩为长期摘要；重启后保留 |
+| 群聊触发 | @ 必回；消息包含称呼（默认「大肥鱼 / 肥鱼」）必回；其余可配置 `QQ_GROUP_CHIME_MODE=random` 或 `llm` 自动接话 |
+| 防刷屏 | 自动接话有概率、冷却时间、每小时上限、最短长度、判断间隔；支持回复分片与长度上限 |
+| 被动回复规则 | 自动跟踪每条消息最多 4 次被动回复；超限/过期自动降级为主动消息；群/私聊都安全 |
+| 指令 | `/id` `/help` `/ping` `/status` `/reset` |
+| 本地工具 | `npm run doctor`（体检 + `--online` 真连测试）；`npm run chat`（终端里直接和大肥鱼聊天，不需要 QQ 凭证） |
+| 安全 | 私聊/群聊白名单（默认关闭陌生人）；日志密钥脱敏；`.env` / `data/` / `logs/` 全部 gitignore |
+
+**当前版本只发纯文本消息**（含普通 emoji / 颜文字）。QQ 空间、戳一戳、图片/语音/文件、自定义 QQ 表情图片等依赖个人号协议端的能力在这个方案里不提供；人设也明确按这个能力边界编写，不会假装做了做不到的事。
+
+---
+
+## 架构
+
+```
+QQ 用户（私聊 / 群聊）
+   │
+   ▼
+QQ 官方开放平台（WebSocket / Webhook 事件）
+   │  @tencent-connect/qqbot-nodejs 官方 SDK（token / 心跳 / 重连 / 去重）
+   ▼
+MyBigFeiyu（Node.js）
+   ├─ 访问控制：/id、/help 免鉴权；其余按白名单 / 主人
+   ├─ 指令：/reset、/ping、/status
+   ├─ 触发：@ / 叫名字 / random 或 llm 自动接话（冷却 + 每小时上限）
+   ├─ 记忆：data/sessions/*.json；超过上限自动生成长期摘要
+   ├─ 人设：bot/persona/dafeiyu.md + 本轮运行信息 + 记忆摘要
+   └─ 模型：OpenCode API（OpenAI 兼容 /chat/completions，自备 Key）
+   │
+   ▼
+QQ 官方发送消息接口（被动回复优先，超限/过期自动降级主动消息；长文本分片）
+```
+
+更细的模块与状态机见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
+
+---
+
+## 快速开始
+
+> 环境要求：**Node.js ≥ 20**（推荐 22 / 24；Windows 10/11、Linux、macOS 均可）。
+
+```powershell
+# 1. 安装依赖（只有官方 QQ SDK 一个运行时依赖）
+npm install
+
+# 2. 复制环境变量模板并填写
+Copy-Item .env.example .env        # bash / macOS: cp .env.example .env
+
+# 3. 体检（先看缺什么；加 --online 会真实请求 OpenCode 与 QQ token 接口）
+npm run doctor
+npm run doctor -- --online
+
+# 4. 在终端里先体验大肥鱼人设（只需要 OPENCODE_API_KEY，不需要 QQ 凭证）
+npm run chat
+
+# 5. 启动 QQ 机器人
+npm start
+```
+
+最少需要填的三项：
+
+| 变量 | 从哪来 |
+|---|---|
+| `QQ_APP_ID` | [QQ 开放平台](https://q.qq.com/) → 创建机器人 → 开发设置 |
+| `QQ_APP_SECRET` | 同上 |
+| `OPENCODE_API_KEY` | [OpenCode Console](https://opencode.ai/console) 创建的 API Key |
+
+`OPENCODE_BASE_URL` 默认 `https://opencode.ai/zen/v1`；Go 套餐可改 `https://opencode.ai/zen/go/v1`，新网关可试 `https://opencode.ai/inference/openai/v1`。`OPENCODE_MODEL` 默认 `deepseek-v4.1-flash`，以你的控制台/模型列表为准（`npm run doctor -- --models` 可列出）。
+
+### 首次接入 QQ（白名单是默认关闭的，需要按 `/id` 配置）
+
+1. 在手机 QQ 上打开机器人私聊，发送 `/id`（`/id` 与 `/help` 不受白名单限制），机器人会返回你的 `openid`。
+2. 把返回的 id 填进 `.env` 的 `OWNER_OPENID`（认主人）和 `QQ_C2C_ALLOWLIST`（放行私聊），重启 `npm start`。
+3. 群里使用：把机器人拉进你的群（个人主体只能拉进自己当群主/管理员的群），在群里 **@ 机器人发送 `/id`** 拿到群 `group_openid`，填进 `QQ_GROUP_ALLOWLIST`，重启。
+4. 想要不 @ 自动接话：群主在手机 QQ 群设置 → 群机器人 → 管理里开启「**获取群内全部消息**」（以及可选的「机器人主动在群内发言」），然后设置 `QQ_GROUP_CHIME_MODE=random` 或 `llm`。
+
+详细的平台操作、配额与排查见 [docs/QQ官方机器人配置.md](docs/QQ官方机器人配置.md)；
+模型/接口地址问题见 [docs/OpenCode配置.md](docs/OpenCode配置.md)。
+
+---
+
+## 配置速查（完整说明见 `.env.example`）
+
+| 变量 | 默认 | 说明 |
+|---|---|---|
+| `QQ_APP_ID` / `QQ_APP_SECRET` | 空 | QQ 官方机器人凭证（**必填**） |
+| `QQ_TRANSPORT` | `websocket` | `websocket`（推荐本机）或 `webhook` |
+| `OPENCODE_API_KEY` | 空 | OpenCode API Key（**必填**） |
+| `OPENCODE_BASE_URL` | `https://opencode.ai/zen/v1` | OpenAI 兼容 base URL；程序自动补 `/chat/completions` |
+| `OPENCODE_MODEL` | `deepseek-v4.1-flash` | 主对话模型 |
+| `OPENCODE_JUDGE_MODEL` / `OPENCODE_SUMMARY_MODEL` | 空 | 自动接话判断 / 记忆摘要用的模型，留空用主模型 |
+| `OWNER_OPENID` | 空 | 主人 openid，可多个（逗号分隔）；群里的 member_openid 与私聊 user_openid 可能不同，可都填 |
+| `QQ_C2C_MODE` / `QQ_C2C_ALLOWLIST` | `allowlist` / 空 | 私聊访问：`allowlist`（推荐）或 `open`；`OWNER_OPENID` 自动放行私聊 |
+| `QQ_GROUP_MODE` / `QQ_GROUP_ALLOWLIST` | `allowlist` / 空 | 群聊访问：`allowlist`（推荐）或 `open` |
+| `QQ_GROUP_ALIASES` | `大肥鱼,肥鱼` | 群里消息包含这些称呼就触发回复 |
+| `QQ_GROUP_CHIME_MODE` | `off` | `off` / `random` / `llm`：不 @ 时是否自动接话 |
+| `QQ_GROUP_CHIME_PROBABILITY` | `0.12` | random 模式概率 |
+| `QQ_GROUP_CHIME_COOLDOWN_SEC` | `60` | 距上次机器人发言的最短间隔（秒） |
+| `QQ_GROUP_CHIME_MAX_PER_HOUR` | `6` | 每群每小时最多自动接话次数 |
+| `QQ_GROUP_CHIME_MIN_CHARS` | `4` | 太短的消息不自动接话 |
+| `QQ_GROUP_CHIME_JUDGE_INTERVAL_SEC` | `15` | llm 模式两次判断的最小间隔 |
+| `HISTORY_MAX_MESSAGES` / `HISTORY_KEEP_RECENT` | `24` / `12` | 上下文上限与压缩后保留的最近消息数 |
+| `SUMMARY_ENABLED` / `SUMMARY_MAX_CHARS` | `true` / `1200` | 超限时是否让模型生成长期摘要 |
+| `PERSONA_FILE` | `bot/persona/dafeiyu.md` | 人设文件（热加载） |
+| `REPLY_CHUNK_LIMIT` / `REPLY_MAX_CHUNKS` | `1800` / `4` | 长回复切分上限与最多发送段数 |
+| `LOG_LEVEL` / `LOG_CONTENT` | `info` / `false` | 日志级别；默认不记录聊天正文 |
+
+---
+
+## 指令
+
+| 指令 | 作用 | 权限 |
+|---|---|---|
+| `/id` | 返回当前发送者 openid、会话 openid 和该填到哪个配置项 | 任何人（首次配置用） |
+| `/help` | 显示指令列表 | 任何人 |
+| `/ping` | 返回 `pong 🐟` | 放行的会话 |
+| `/status` | 显示会话类型、模型、上下文条数、摘要长度等 | 放行的会话 |
+| `/reset` | 清空当前会话上下文 + 记忆摘要 | 私聊：放行用户；群聊：仅主人 |
+
+未知的 `/xxx` 会当普通消息交给模型。
+
+---
+
+## 数据与隐私
+
+- `.env`：只放本机，已被 `.gitignore` 排除；`doctor` / 日志都会对密钥脱敏。
+- `data/sessions/`：每个私聊用户 / 每个群一个 JSON 文件，保存最近上下文与摘要；删除某个文件即可清空对应记忆（或发 `/reset`）。
+- `logs/mybigfeiyu.log`：默认只记录元信息（会话、字数、触发方式、耗时等），`LOG_CONTENT=false` 不写聊天正文。
+- 你发送的消息和记忆摘要会发给你配置的 OpenCode 接口（以及 QQ 官方服务器），请按各自隐私政策与群规使用。
+- 建议只在自己的可信群使用；机器人输出由模型生成，平台要求开发者对内容负责，请遵守 QQ 机器人运营规范并做好内容管理。
+
+---
+
+## 常见问题
+
+| 现象 | 排查 |
+|---|---|
+| `npm start` 提示缺少配置 | 看 `npm run doctor`；确认 `.env` 在仓库根目录且已填 `QQ_APP_ID` / `QQ_APP_SECRET` / `OPENCODE_API_KEY` |
+| 模型 401 | `OPENCODE_API_KEY` 无效/过期/多了空格；重跑 `npm run doctor -- --online` |
+| 模型 404 | `OPENCODE_BASE_URL` 或 `OPENCODE_MODEL` 不匹配；试 `--models` 或换 `zen/v1`、`zen/go/v1`、`inference/openai/v1` |
+| 模型 429 | 限流或余额不足，稍后再试/检查控制台 |
+| 私聊没反应 | 是否把 `/id` 拿到的 openid 加到 `QQ_C2C_ALLOWLIST`（或 `QQ_C2C_MODE=open`）并重启？是否用 `/id` 而不是靠猜？ |
+| 群里 @ 了没反应 | 群 `group_openid` 是否加入 `QQ_GROUP_ALLOWLIST`？群主是否把机器人加进群并开启权限？看日志是否有 `[qq] 收到 群聊消息` |
+| 群里不 @ 她不说话 | 这是默认行为。需要：群主开「获取群内全部消息」+ `QQ_GROUP_CHIME_MODE` 设 `random`/`llm` + 群在 `QQ_GROUP_ALLOWLIST` |
+| 回复发送失败 `40034128`/`40034005` | 被动回复过期或超次；程序会自动降级为主动消息，需群主开启「机器人主动在群内发言」 |
+| 主动消息失败 `40034105` | 群主没有开启机器人主动发言权限；被动回复正常时不受影响 |
+| 日志乱码（PowerShell） | 切 UTF-8 终端，或用 `Get-Content logs\mybigfeiyu.log -Encoding UTF8` |
+| 想重新开始记忆 | 私聊/群里发 `/reset`；或删 `data/sessions/` 下对应文件（先停进程） |
+
+> 官方机器人有账号安全与内容规范约束，**个人主体不能公开发布机器人、只能拉进自己管理的群**；不要用主号去试非官方协议端（这个项目也不需要）。
 
 ---
 
 ## 目录结构
 
-```text
+```
 MyBigFeiyu/
-├── README.md                     # 本文件：项目总览
-├── CREDITS.md                    # 引用、致谢与第三方许可
-├── LICENSE                       # 本项目 MIT 许可（含上游版权声明）
-├── .env.example                  # 密钥与账号模板（复制为 .env 后填写，勿提交）
-├── .gitignore
-├── bot/                          # 我们自己的 bot 定制层
-│   ├── README.md
-│   ├── config/                   # 插件配置示例（如 face_convert）
-│   └── persona/                  # 人格自定义说明
-├── docs/
-│   ├── 启动清单.md               # 从零开启我们自己的 bot 的逐步清单
-│   └── UPSTREAM.md               # 三方库来源、快照 commit、同步方法
-├── scripts/                      # 根目录包装脚本（Windows PowerShell）
-│   ├── prepare.ps1               # 一键准备：venv + 依赖 + payload + 离线回归测试 + 体检
-│   ├── preflight.ps1             # 部署前/后体检（包装上游 preflight.py）
-│   └── install-payload.ps1       # 把组装好的插件复制进 AstrBot 数据目录
-└── third_party/
-    ├── README.md
-    └── dafeiyu-astrbot/          # 完整上游快照（MIT，保持原样）
+├── src/
+│   ├── index.js                 启动入口（加载 .env → 体检 → 连接 QQ 网关）
+│   ├── app.js                   依赖装配（配置 / 日志 / 模型 / 记忆 / Brain）
+│   ├── config.js                .env 解析、配置默认值与校验
+│   ├── logger.js                分级日志 + 密钥脱敏
+│   ├── persona.js               人设文件读取（frontmatter + 热加载）
+│   ├── brain.js                 消息决策、指令、记忆压缩、人设 prompt、LLM 调用
+│   ├── llm/opencode-client.js   OpenCode / OpenAI 兼容客户端（超时/重试/错误分级）
+│   ├── memory/session-store.js  会话持久化（原子写入 JSON）
+│   ├── platform/
+│   │   ├── qq-runtime.js        QQ 官方 SDK 接入 + 回复发送/降级
+│   │   ├── qq-event.js          QQ 事件 → Brain 事件
+│   │   └── reply-limiter.js     被动回复次数/过期跟踪（改编自 dsh-qqbot，MIT）
+│   └── util/                    文本清洗、分片、会话锁
+├── scripts/
+│   ├── doctor.js                配置体检 + 在线测试（--online / --models）
+│   └── chat-cli.js              本地终端对话（npm run chat）
+├── bot/
+│   ├── persona/dafeiyu.md       大肥鱼人设（改编自 MIT 上游，见 NOTICE.md）
+│   └── persona/NOTICE.md        人设来源与署名
+├── test/                        node:test 离线单测（无需网络/真实凭证）
+├── docs/                        平台配置、OpenCode 配置、架构、启动清单、来源说明
+├── third_party/licenses/        三方许可原文
+├── .env.example                 环境变量模板
+├── CREDITS.md                   引用与致谢
+└── LICENSE
 ```
 
 ---
 
-## 快速开始（开启我们自己的 bot）
+## 许可与致谢
 
-> 完整步骤、验收标准与排查见 **[docs/启动清单.md](docs/启动清单.md)**。核心三步：
+- 本项目自有代码：MIT（见 [LICENSE](LICENSE)）。
+- QQ 协议层：**[@tencent-connect/qqbot-nodejs](https://github.com/tencent-connect/qqbot-nodejs)**（MIT，© 2026 Tencent Connect）官方 SDK。
+- 回复限额/分片思路改编自 **[tencent-connect/dsh-qqbot](https://github.com/tencent-connect/dsh-qqbot)**（MIT）。
+- 人设文本改编自 **[whyever77/dafeiyu-astrbot](https://github.com/whyever77/dafeiyu-astrbot)**（MIT，© 2026 dafeiyu-astrbot contributors）的「大肥鱼」人格；角色设定参考 **YunYueSama**（[codex-deepseek-pet](https://github.com/YunYueSama/codex-deepseek-pet)）。
+- 完整清单、许可原文与「大肥鱼」非官方声明见 **[CREDITS.md](CREDITS.md)**。
 
-```powershell
-# 1. 准备密钥与账号（首次运行 prepare 也会自动生成 .env）
-Copy-Item .env.example .env
-# 编辑 .env，填好：DEEPSEEK_API_KEY / DASHSCOPE_API_KEY / QQ_ACCOUNT / OWNER_QQ
-
-# 2. 一键准备（三方库 venv + 插件依赖 + payload 组装 + 离线回归测试 + 部署前体检）
-#    默认走清华 PyPI 镜像，可用 -IndexUrl 换源；-WithBili 可连 B 站插件一起准备
-powershell -ExecutionPolicy Bypass -File scripts\prepare.ps1
-
-# 3. 安装并按 docs\启动清单.md 启动 AstrBot + NapCat 后，导入插件与人格：
-powershell -ExecutionPolicy Bypass -File scripts\install-payload.ps1 -AstrBotData "<AstrBot数据目录>"
-
-# 4. 全部启动后复查（6199 / 6185 / 6099 应均在监听）
-powershell -ExecutionPolicy Bypass -File scripts\preflight.ps1 -Stage post
-```
-
-- `.env` 只留在本机、已被 `.gitignore` 排除，**不要提交**。
-- 机器人强烈建议使用 **QQ 小号**（第三方协议端存在风控风险）；`OWNER_QQ` 填你自己的主人号。
-- 想连 B 站自主活动插件一起准备：`scripts\prepare.ps1 -WithBili`。
-- 上游详细文档（都在三方库内，相对路径有效）：`third_party/dafeiyu-astrbot/QUICKSTART.md`、`docs/部署指南.md`、`docs/导入指南.md`、`docs/踩坑合集.md`、`deploy/README.md`。
-
----
-
-## 我们与上游的关系
-
-| 项 | 说明 |
-|---|---|
-| 上游项目 | [whyever77/dafeiyu-astrbot](https://github.com/whyever77/dafeiyu-astrbot)（MIT） |
-| 快照 commit | `64274354c4331591620a925b3df498725df4564f`（`main`，快照日期 2026-12-20） |
-| 快照位置 | `third_party/dafeiyu-astrbot/`（314 个文件，保持上游原样） |
-| 本项目自有部分 | 根目录文档、`bot/`、`scripts/` 等；我们自己的定制只写在这里 |
-
-- 三方库目录是完整上游快照，**未改动**其中任何文件；更新上游的方法见 [docs/UPSTREAM.md](docs/UPSTREAM.md)。
-- 上游文档里的命令默认以三方库根目录为当前目录。例如要直接跑上游命令，请先：
-  `cd third_party\dafeiyu-astrbot`，或直接使用本仓库 `scripts\` 下的包装脚本。
-- 上游自身也有多处致谢与单独许可（角色素材、AstrBot 补丁等），详见 [CREDITS.md](CREDITS.md)。
-
----
-
-## 许可与声明
-
-- 本项目自有部分：MIT，见根目录 [LICENSE](LICENSE)。
-- `third_party/dafeiyu-astrbot/`：MIT，版权归 `dafeiyu-astrbot contributors`，见其 `LICENSE`。
-- 角色素材/参考图：「大肥鱼项目署名许可 1.0」（需保留 **作者：YunYueSama / 仓库：https://github.com/YunYueSama/codex-deepseek-pet**）；`deploy/patches/` 中修改自 AstrBot 的文件为 AGPL-3.0。完整说明与原文位置见 [CREDITS.md](CREDITS.md)。
-- **大肥鱼**是 DeepSeek 蓝鲸 Logo 的社区二创形象（非官方角色），本项目与腾讯、深度求索（DeepSeek）无关，也不代表其认可或背书。
-- 第三方协议端（NapCat 等）登录个人 QQ 存在风控/冻结风险，请使用小号并遵守平台规则；群聊内容会发往所配置的模型 API，隐私群慎接。
+> 本项目与腾讯、深度求索（DeepSeek）、OpenCode 均无隶属或背书关系；使用 QQ 官方 API、OpenCode API 需遵守各自服务条款。

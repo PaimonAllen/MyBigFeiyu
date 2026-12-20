@@ -1,0 +1,133 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+
+function nowIso() {
+  return new Date().toISOString();
+}
+
+function freshSession(scope, targetId) {
+  const now = nowIso();
+  return {
+    version: 1,
+    scope,
+    targetId,
+    createdAt: now,
+    updatedAt: now,
+    summary: '',
+    summaryUpdatedAt: null,
+    messages: [],
+    lastBotAt: 0,
+    lastJudgeAt: 0,
+    chimeTimes: [],
+    stats: {},
+  };
+}
+
+function normalizeSession(raw, scope, targetId) {
+  const base = freshSession(scope, targetId);
+  if (!raw || typeof raw !== 'object') return base;
+  return {
+    ...base,
+    ...raw,
+    version: 1,
+    scope,
+    targetId,
+    createdAt: typeof raw.createdAt === 'string' ? raw.createdAt : base.createdAt,
+    updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : base.updatedAt,
+    summary: typeof raw.summary === 'string' ? raw.summary : '',
+    summaryUpdatedAt: typeof raw.summaryUpdatedAt === 'string' ? raw.summaryUpdatedAt : null,
+    messages: Array.isArray(raw.messages)
+      ? raw.messages
+          .filter(
+            (m) =>
+              m &&
+              (m.role === 'user' || m.role === 'assistant') &&
+              typeof m.content === 'string',
+          )
+          .map((m) => ({
+            role: m.role,
+            content: m.content,
+            ts: Number.isFinite(m.ts) ? m.ts : 0,
+            ...(typeof m.name === 'string' ? { name: m.name } : {}),
+          }))
+      : [],
+    lastBotAt: Number.isFinite(raw.lastBotAt) ? raw.lastBotAt : 0,
+    lastJudgeAt: Number.isFinite(raw.lastJudgeAt) ? raw.lastJudgeAt : 0,
+    chimeTimes: Array.isArray(raw.chimeTimes) ? raw.chimeTimes.filter(Number.isFinite) : [],
+    stats: raw.stats && typeof raw.stats === 'object' && !Array.isArray(raw.stats) ? raw.stats : {},
+  };
+}
+
+/**
+ * 会话记忆存储：每个私聊对象 / 每个群各一份 JSON 文件，保存在 data/sessions/ 下。
+ * 写入采用「临时文件 + 重命名」的原子替换，避免进程意外中断写坏文件。
+ */
+export class SessionStore {
+  constructor({ dataDir, logger = null } = {}) {
+    if (!dataDir) throw new Error('SessionStore 需要 dataDir');
+    this.dataDir = dataDir;
+    this.dir = path.join(dataDir, 'sessions');
+    this.logger = logger;
+    this.cache = new Map();
+  }
+
+  cacheKey(scope, targetId) {
+    return `${scope}:${targetId}`;
+  }
+
+  filePath(scope, targetId) {
+    const hash = crypto.createHash('sha256').update(String(targetId)).digest('hex').slice(0, 20);
+    const safeScope = String(scope).replace(/[^a-z0-9_-]/gi, '_');
+    return path.join(this.dir, `${safeScope}_${hash}.json`);
+  }
+
+  async load(scope, targetId) {
+    const key = this.cacheKey(scope, targetId);
+    if (this.cache.has(key)) return this.cache.get(key);
+    const file = this.filePath(scope, targetId);
+    let session;
+    try {
+      const text = await fs.promises.readFile(file, 'utf8');
+      session = normalizeSession(JSON.parse(text), scope, targetId);
+    } catch (err) {
+      if (err?.code !== 'ENOENT') {
+        this.logger?.warn?.(`[session] 读取会话文件失败，将使用新会话：${path.basename(file)} (${err?.message || err})`);
+      }
+      session = freshSession(scope, targetId);
+    }
+    this.cache.set(key, session);
+    return session;
+  }
+
+  async save(session) {
+    if (!session || !session.scope || !session.targetId) throw new Error('无效的会话对象');
+    session.updatedAt = nowIso();
+    const file = this.filePath(session.scope, session.targetId);
+    const tmp = `${file}.${process.pid}.${crypto.randomUUID()}.tmp`;
+    await fs.promises.mkdir(this.dir, { recursive: true });
+    try {
+      await fs.promises.writeFile(tmp, JSON.stringify(session, null, 2), 'utf8');
+      await fs.promises.rename(tmp, file);
+    } catch (err) {
+      await fs.promises.unlink(tmp).catch(() => {});
+      throw err;
+    }
+  }
+
+  async reset(session) {
+    session.messages = [];
+    session.summary = '';
+    session.summaryUpdatedAt = null;
+    session.chimeTimes = [];
+    session.lastJudgeAt = 0;
+    session.stats = {};
+    await this.save(session);
+    return session;
+  }
+
+  /** 仅测试/诊断用：清空内存缓存 */
+  clearCache() {
+    this.cache.clear();
+  }
+}

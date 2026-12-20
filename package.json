@@ -1,0 +1,21 @@
+{
+  "name": "my-big-feiyu",
+  "version": "0.1.0",
+  "private": true,
+  "description": "MyBigFeiyu 大肥鱼 QQ 机器人：QQ 官方 Bot API + OpenCode API（OpenAI 兼容）+ 大肥鱼人设",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node src/index.js",
+    "dev": "node --watch src/index.js",
+    "chat": "node scripts/chat-cli.js",
+    "doctor": "node scripts/doctor.js",
+    "test": "node --test",
+    "test:watch": "node --test --watch"
+  },
+  "dependencies": {
+    "@tencent-connect/qqbot-nodejs": "^1.1.0"
+  }
+}

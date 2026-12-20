@@ -1,0 +1,235 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+export const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+
+export const DEFAULT_OPENCODE_BASE_URL = 'https://opencode.ai/zen/v1';
+export const DEFAULT_OPENCODE_MODEL = 'deepseek-v4.1-flash';
+
+const LOG_LEVELS = new Set(['debug', 'info', 'warn', 'error', 'silent']);
+
+/**
+ * 极简 .env 解析器：支持注释、export 前缀、单/双引号与常见转义。
+ * 不引入 dotenv 依赖，保持安装体积小、行为可测。
+ */
+export function parseEnvText(text) {
+  const result = {};
+  for (const rawLine of String(text ?? '').split(/\r?\n/)) {
+    let line = rawLine.trim();
+    if (!line || line.startsWith('#')) continue;
+    if (line.startsWith('export ')) line = line.slice(7).trim();
+    const eq = line.indexOf('=');
+    if (eq <= 0) continue;
+    const key = line.slice(0, eq).trim();
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) continue;
+    let value = line.slice(eq + 1).trim();
+    if (
+      value.length >= 2 &&
+      ((value.startsWith('"') && value.endsWith('"')) ||
+        (value.startsWith("'") && value.endsWith("'")))
+    ) {
+      const quote = value[0];
+      value = value.slice(1, -1);
+      if (quote === '"') {
+        value = value
+          .replace(/\\n/g, '\n')
+          .replace(/\\r/g, '\r')
+          .replace(/\\t/g, '\t')
+          .replace(/\\"/g, '"')
+          .replace(/\\\\/g, '\\');
+      }
+    } else {
+      // 未加引号时，空白后的 # 视为行内注释
+      const hash = value.search(/\s#/);
+      if (hash !== -1) value = value.slice(0, hash).trim();
+    }
+    result[key] = value;
+  }
+  return result;
+}
+
+/**
+ * 读取 .env 到 env 对象；默认不覆盖已有环境变量（方便部署平台/命令行覆盖）。
+ */
+export function loadDotEnv(envPath, { env = process.env, override = false } = {}) {
+  if (!envPath || !fs.existsSync(envPath)) return false;
+  const parsed = parseEnvText(fs.readFileSync(envPath, 'utf8'));
+  for (const [key, value] of Object.entries(parsed)) {
+    if (override || env[key] === undefined) env[key] = value;
+  }
+  return true;
+}
+
+export function isPlaceholder(value) {
+  const v = String(value ?? '').trim();
+  return v === '' || /^<.*>$/.test(v);
+}
+
+export function maskSecret(value) {
+  const v = String(value ?? '');
+  if (!v) return '(未设置)';
+  if (v.length <= 6) return '***';
+  return `${v.slice(0, 3)}…${v.slice(-2)}（已设置，共 ${v.length} 位）`;
+}
+
+function str(env, key, fallback = '') {
+  const value = env[key];
+  return value === undefined || value === null ? fallback : String(value).trim();
+}
+
+function int(env, key, fallback, { min = -Infinity, max = Infinity } = {}) {
+  const raw = str(env, key, '');
+  if (raw === '') return fallback;
+  const value = Number(raw);
+  if (!Number.isFinite(value)) return fallback;
+  return Math.min(max, Math.max(min, Math.trunc(value)));
+}
+
+function float(env, key, fallback, { min = -Infinity, max = Infinity } = {}) {
+  const raw = str(env, key, '');
+  if (raw === '') return fallback;
+  const value = Number(raw);
+  if (!Number.isFinite(value)) return fallback;
+  return Math.min(max, Math.max(min, value));
+}
+
+function bool(env, key, fallback) {
+  const raw = str(env, key, '').toLowerCase();
+  if (raw === '') return fallback;
+  if (['1', 'true', 'yes', 'on'].includes(raw)) return true;
+  if (['0', 'false', 'no', 'off'].includes(raw)) return false;
+  return fallback;
+}
+
+function splitList(raw) {
+  return String(raw ?? '')
+    .split(/[,，\n]/)
+    .map((item) => item.trim())
+    .filter(Boolean);
+}
+
+function list(env, key, fallback = '') {
+  const raw = env[key];
+  if (raw === undefined || raw === null) return splitList(fallback);
+  return splitList(raw);
+}
+
+/**
+ * 读取并校验配置。只读取，不主动抛错；用 validateLlmConfig / validateQqConfig 报告缺失项。
+ */
+export function loadConfig({ env = process.env, rootDir = ROOT_DIR } = {}) {
+  const warnings = [];
+
+  let chimeMode = str(env, 'QQ_GROUP_CHIME_MODE', 'off').toLowerCase();
+  if (!['off', 'random', 'llm'].includes(chimeMode)) {
+    warnings.push(`QQ_GROUP_CHIME_MODE=${chimeMode} 无效，已回退为 off`);
+    chimeMode = 'off';
+  }
+
+  let transport = str(env, 'QQ_TRANSPORT', 'websocket').toLowerCase();
+  if (!['websocket', 'webhook'].includes(transport)) {
+    warnings.push(`QQ_TRANSPORT=${transport} 无效，已回退为 websocket`);
+    transport = 'websocket';
+  }
+
+  let logLevel = str(env, 'LOG_LEVEL', 'info').toLowerCase();
+  if (!LOG_LEVELS.has(logLevel)) {
+    warnings.push(`LOG_LEVEL=${logLevel} 无效，已回退为 info`);
+    logLevel = 'info';
+  }
+
+  const extraBodyRaw = str(env, 'OPENCODE_EXTRA_BODY', '');
+  let extraBody = null;
+  if (extraBodyRaw) {
+    try {
+      const parsed = JSON.parse(extraBodyRaw);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) extraBody = parsed;
+      else warnings.push('OPENCODE_EXTRA_BODY 必须是 JSON 对象，已忽略');
+    } catch {
+      warnings.push('OPENCODE_EXTRA_BODY 不是合法 JSON，已忽略');
+    }
+  }
+
+  const historyMaxMessages = int(env, 'HISTORY_MAX_MESSAGES', 24, { min: 4, max: 200 });
+  const historyKeepRecent = Math.min(
+    int(env, 'HISTORY_KEEP_RECENT', 12, { min: 1, max: 199 }),
+    historyMaxMessages - 1,
+  );
+
+  const dataDir = path.resolve(rootDir, str(env, 'DATA_DIR', 'data') || 'data');
+  const logToFile = bool(env, 'LOG_TO_FILE', true);
+  const logFile = logToFile
+    ? path.resolve(rootDir, str(env, 'LOG_FILE', 'logs/mybigfeiyu.log') || 'logs/mybigfeiyu.log')
+    : null;
+
+  const config = {
+    rootDir,
+    warnings,
+    qq: {
+      appId: str(env, 'QQ_APP_ID', ''),
+      appSecret: str(env, 'QQ_APP_SECRET', ''),
+      apiBaseUrl: str(env, 'QQ_API_BASE_URL', 'https://api.bot.qq.com') || 'https://api.bot.qq.com',
+      tokenBaseUrl: str(env, 'QQ_TOKEN_BASE_URL', 'https://api.bot.qq.com') || 'https://api.bot.qq.com',
+      transport,
+      webhook: {
+        port: int(env, 'QQ_WEBHOOK_PORT', 8080, { min: 1, max: 65535 }),
+        path: str(env, 'QQ_WEBHOOK_PATH', '/qq/webhook') || '/qq/webhook',
+      },
+      ownerOpenIds: list(env, 'OWNER_OPENID'),
+      c2cMode: str(env, 'QQ_C2C_MODE', 'allowlist').toLowerCase() === 'open' ? 'open' : 'allowlist',
+      c2cAllowlist: list(env, 'QQ_C2C_ALLOWLIST'),
+      groupMode: str(env, 'QQ_GROUP_MODE', 'allowlist').toLowerCase() === 'open' ? 'open' : 'allowlist',
+      groupAllowlist: list(env, 'QQ_GROUP_ALLOWLIST'),
+      groupAliases: list(env, 'QQ_GROUP_ALIASES', '大肥鱼,肥鱼'),
+      chimeMode,
+      chimeProbability: float(env, 'QQ_GROUP_CHIME_PROBABILITY', 0.12, { min: 0, max: 1 }),
+      chimeCooldownSec: int(env, 'QQ_GROUP_CHIME_COOLDOWN_SEC', 60, { min: 0, max: 86400 }),
+      chimeMaxPerHour: int(env, 'QQ_GROUP_CHIME_MAX_PER_HOUR', 6, { min: 0, max: 1000 }),
+      chimeMinChars: int(env, 'QQ_GROUP_CHIME_MIN_CHARS', 4, { min: 0, max: 1000 }),
+      chimeJudgeIntervalSec: int(env, 'QQ_GROUP_CHIME_JUDGE_INTERVAL_SEC', 15, { min: 0, max: 3600 }),
+      replyChunkLimit: int(env, 'REPLY_CHUNK_LIMIT', 1800, { min: 200, max: 4500 }),
+      replyMaxChunks: int(env, 'REPLY_MAX_CHUNKS', 4, { min: 1, max: 12 }),
+      typingIndicator: bool(env, 'QQ_TYPING_INDICATOR', true),
+    },
+    llm: {
+      apiKey: str(env, 'OPENCODE_API_KEY', ''),
+      baseUrl: str(env, 'OPENCODE_BASE_URL', DEFAULT_OPENCODE_BASE_URL) || DEFAULT_OPENCODE_BASE_URL,
+      model: str(env, 'OPENCODE_MODEL', DEFAULT_OPENCODE_MODEL) || DEFAULT_OPENCODE_MODEL,
+      judgeModel: str(env, 'OPENCODE_JUDGE_MODEL', ''),
+      summaryModel: str(env, 'OPENCODE_SUMMARY_MODEL', ''),
+      temperature: float(env, 'OPENCODE_TEMPERATURE', 0.8, { min: 0, max: 2 }),
+      maxTokens: int(env, 'OPENCODE_MAX_TOKENS', 1024, { min: 16, max: 32768 }),
+      timeoutMs: int(env, 'OPENCODE_TIMEOUT_MS', 60000, { min: 1000, max: 600000 }),
+      maxRetries: int(env, 'OPENCODE_MAX_RETRIES', 2, { min: 0, max: 10 }),
+      extraBody,
+    },
+    personaFile: path.resolve(rootDir, str(env, 'PERSONA_FILE', 'bot/persona/dafeiyu.md') || 'bot/persona/dafeiyu.md'),
+    dataDir,
+    logFile,
+    logLevel,
+    logContent: bool(env, 'LOG_CONTENT', false),
+    historyMaxMessages,
+    historyKeepRecent,
+    summaryEnabled: bool(env, 'SUMMARY_ENABLED', true),
+    summaryMaxChars: int(env, 'SUMMARY_MAX_CHARS', 1200, { min: 100, max: 8000 }),
+    messageMaxChars: int(env, 'MESSAGE_MAX_CHARS', 4000, { min: 200, max: 20000 }),
+  };
+
+  return config;
+}
+
+export function validateLlmConfig(config) {
+  const missing = [];
+  if (isPlaceholder(config.llm.apiKey)) missing.push('OPENCODE_API_KEY');
+  if (isPlaceholder(config.llm.baseUrl)) missing.push('OPENCODE_BASE_URL');
+  if (isPlaceholder(config.llm.model)) missing.push('OPENCODE_MODEL');
+  return missing;
+}
+
+export function validateQqConfig(config) {
+  const missing = [];
+  if (isPlaceholder(config.qq.appId)) missing.push('QQ_APP_ID');
+  if (isPlaceholder(config.qq.appSecret)) missing.push('QQ_APP_SECRET');
+  return missing;
+}

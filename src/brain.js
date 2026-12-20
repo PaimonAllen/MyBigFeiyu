@@ -1,0 +1,506 @@
+import { KeyedLock } from './util/keyed-lock.js';
+import { stripNoReply, truncateText } from './util/text.js';
+
+const COMMAND_ALIASES = new Map([
+  ['id', 'id'],
+  ['help', 'help'],
+  ['帮助', 'help'],
+  ['ping', 'ping'],
+  ['reset', 'reset'],
+  ['new', 'reset'],
+  ['clear', 'reset'],
+  ['重置', 'reset'],
+  ['status', 'status'],
+  ['状态', 'status'],
+]);
+
+/** 解析已知斜杠指令；未知指令返回 null，交给模型按普通消息处理 */
+export function parseCommand(content) {
+  const match = /^\s*[/／]([A-Za-z\u4e00-\u9fa5]+)(?:\s|$)/.exec(String(content ?? ''));
+  if (!match) return null;
+  const name = COMMAND_ALIASES.get(match[1].toLowerCase());
+  return name ? { name } : null;
+}
+
+export function formatShanghaiTime(date) {
+  try {
+    return new Intl.DateTimeFormat('zh-CN', {
+      timeZone: 'Asia/Shanghai',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      weekday: 'short',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    }).format(date);
+  } catch {
+    return date.toISOString();
+  }
+}
+
+/**
+ * MyBigFeiyu 的大脑：平台无关的消息处理核心。
+ * 输入标准化事件（由各平台适配器提供）→ 访问控制 / 指令 / 会话记忆 → OpenCode LLM → 回复文本。
+ */
+export class BigFeiyuBrain {
+  constructor({
+    config,
+    llm,
+    sessions,
+    personaStore,
+    logger,
+    now = () => new Date(),
+    clock = () => Date.now(),
+    random = Math.random,
+  }) {
+    if (!config || !llm || !sessions || !personaStore) {
+      throw new Error('BigFeiyuBrain 需要 config / llm / sessions / personaStore');
+    }
+    this.config = config;
+    this.llm = llm;
+    this.sessions = sessions;
+    this.personaStore = personaStore;
+    this.logger = logger ?? null;
+    this.now = now;
+    this.clock = clock;
+    this.random = random;
+    this.lock = new KeyedLock();
+    this.errorNoticeAt = new Map();
+  }
+
+  isOwner(event) {
+    if (event.platform === 'cli') return true;
+    return Array.isArray(this.config.qq.ownerOpenIds) && this.config.qq.ownerOpenIds.includes(event.senderId);
+  }
+
+  isAllowed(event) {
+    if (event.platform === 'cli') return true;
+    const qq = this.config.qq;
+    if (event.scope === 'c2c') {
+      if (this.isOwner(event)) return true;
+      if (qq.c2cMode === 'open') return true;
+      return qq.c2cAllowlist.includes(event.senderId) || qq.c2cAllowlist.includes(event.conversationId);
+    }
+    if (event.scope === 'group') {
+      return qq.groupMode === 'open' || qq.groupAllowlist.includes(event.conversationId);
+    }
+    return false;
+  }
+
+  matchesAlias(content) {
+    const aliases = Array.isArray(this.config.qq.groupAliases) ? this.config.qq.groupAliases : [];
+    if (aliases.length === 0) return false;
+    const lower = String(content ?? '').toLowerCase();
+    return aliases.some((alias) => alias && lower.includes(String(alias).toLowerCase()));
+  }
+
+  formatUserContent(event, content, isOwner) {
+    if (event.platform === 'cli') return `[主人] ${content}`;
+    if (event.scope === 'group') {
+      const rawName = typeof event.senderName === 'string' ? event.senderName.replace(/\s+/g, ' ').trim() : '';
+      const name = (rawName || '群友').slice(0, 30);
+      return isOwner ? `[主人 ${name}] ${content}` : `[群友 ${name}] ${content}`;
+    }
+    return isOwner ? `[主人] ${content}` : `[朋友] ${content}`;
+  }
+
+  boundHistory(session) {
+    const cap = Math.max(this.config.historyMaxMessages * 2, this.config.historyMaxMessages);
+    if (session.messages.length > cap) {
+      session.messages = session.messages.slice(-cap);
+    }
+  }
+
+  async maybeChime(session, event, content, { signal } = {}) {
+    const cfg = this.config.qq;
+    if (cfg.chimeMode === 'off') return false;
+    if (event.senderIsBot) return false;
+    if (!content || /^\s*[/／]/.test(content)) return false;
+    if (content.length < cfg.chimeMinChars) return false;
+
+    const now = this.clock();
+    const hourAgo = now - 3600_000;
+    const times = (Array.isArray(session.chimeTimes) ? session.chimeTimes : []).filter(
+      (t) => Number.isFinite(t) && t > hourAgo,
+    );
+    session.chimeTimes = times;
+    if (times.length >= cfg.chimeMaxPerHour) return false;
+    if (session.lastBotAt && now - session.lastBotAt < cfg.chimeCooldownSec * 1000) return false;
+
+    if (cfg.chimeMode === 'random') {
+      return this.random() < cfg.chimeProbability;
+    }
+
+    if (cfg.chimeMode === 'llm') {
+      if (session.lastJudgeAt && now - session.lastJudgeAt < cfg.chimeJudgeIntervalSec * 1000) {
+        return false;
+      }
+      session.lastJudgeAt = now;
+      const ok = await this.judgeChime(session, { signal });
+      session.stats = {
+        ...(session.stats || {}),
+        judgeCalls: (session.stats?.judgeCalls || 0) + 1,
+        ...(ok ? { judgeYes: (session.stats?.judgeYes || 0) + 1 } : {}),
+      };
+      return ok;
+    }
+
+    return false;
+  }
+
+  async judgeChime(session, { signal } = {}) {
+    const recent = session.messages
+      .slice(-10)
+      .map((m) => `${m.role === 'assistant' ? '大肥鱼' : '群聊消息'}：${truncateText(m.content, 500)}`)
+      .join('\n');
+    const messages = [
+      {
+        role: 'system',
+        content:
+          '你是 QQ 群聊的“该不该自然插话”判断器。角色「大肥鱼」看到群友在聊天，需要你判断她现在自然插一句是否合适。' +
+          '适合：话题开放、有梗可接、有人提问没人答、气氛轻松。' +
+          '不适合：两人在私下对话、严肃伤心/争吵、广告刷屏、信息不足、已经有人答完、单纯感叹。' +
+          '只输出 YES 或 NO，不要输出任何解释。',
+      },
+      {
+        role: 'user',
+        content: `最近群聊：\n${recent}\n\n请判断：大肥鱼现在自然地插一句是否合适？只输出 YES 或 NO。`,
+      },
+    ];
+    try {
+      const result = await this.llm.chat(messages, {
+        model: this.config.llm.judgeModel || undefined,
+        temperature: 0,
+        maxTokens: 32,
+        timeoutMs: Math.min(this.config.llm.timeoutMs, 30000),
+        signal,
+        purpose: 'chime-judge',
+      });
+      const verdict = String(result.text || '').trim();
+      const ok = /^(yes|是|可以|接)/i.test(verdict);
+      this.logger?.debug?.(`[brain] 自动接话判定：${ok ? 'YES' : 'NO'}（原始：${verdict.slice(0, 40)}）`);
+      return ok;
+    } catch (err) {
+      this.logger?.warn?.(`[brain] 自动接话判断失败，本轮不插话：${err?.message || err}`);
+      return false;
+    }
+  }
+
+  async compactIfNeeded(session, { signal } = {}) {
+    const max = this.config.historyMaxMessages;
+    if (session.messages.length <= max) return;
+    const keep = Math.max(1, Math.min(this.config.historyKeepRecent, max - 1));
+    const cut = session.messages.length - keep;
+    if (cut <= 0) return;
+
+    const older = session.messages.slice(0, cut);
+    const recent = session.messages.slice(cut);
+    let summarized = false;
+
+    if (this.config.summaryEnabled) {
+      const transcript = older
+        .map((m) => `${m.role === 'user' ? '对方' : '大肥鱼'}：${truncateText(m.content, 800)}`)
+        .join('\n');
+      const messages = [
+        {
+          role: 'system',
+          content:
+            '你是对话记忆整理器。请把“已有摘要”和“新增对话”合并成一段简洁的中文长期记忆摘要，供角色“大肥鱼”之后自然回忆。' +
+            '要求：1) 只记录对话中真实出现的信息，不编造、不推测；' +
+            '2) 保留稳定偏好、重要约定、人物关系、值得记住的事件和未完成事项；' +
+            '3) 用第三人称概述，不写分析过程；' +
+            `4) 总长度不超过 ${this.config.summaryMaxChars} 字；5) 只输出摘要正文。`,
+        },
+        {
+          role: 'user',
+          content: `【已有摘要】\n${session.summary || '（暂无）'}\n\n【新增对话】\n${transcript}`,
+        },
+      ];
+      try {
+        const result = await this.llm.chat(messages, {
+          model: this.config.llm.summaryModel || undefined,
+          temperature: 0.2,
+          maxTokens: Math.min(1000, Math.max(200, Math.ceil(this.config.summaryMaxChars * 1.2))),
+          timeoutMs: Math.min(this.config.llm.timeoutMs, 45000),
+          signal,
+          purpose: 'memory-summary',
+        });
+        const summary = truncateText(String(result.text || '').trim(), this.config.summaryMaxChars);
+        if (summary) {
+          session.summary = summary;
+          session.summaryUpdatedAt = new Date().toISOString();
+          summarized = true;
+          this.logger?.info?.(`[memory] 已将 ${older.length} 条旧消息压缩为记忆摘要（${summary.length} 字）`);
+        }
+      } catch (err) {
+        this.logger?.warn?.(`[memory] 记忆摘要失败，仅保留最近 ${recent.length} 条消息：${err?.message || err}`);
+      }
+    }
+
+    session.messages = recent;
+    session.stats = {
+      ...(session.stats || {}),
+      compactions: (session.stats?.compactions || 0) + 1,
+      ...(summarized ? { summarized: (session.stats?.summarized || 0) + 1 } : {}),
+    };
+  }
+
+  buildSystemPrompt({ persona, session, event, isOwner, trigger }) {
+    const scope = event.scope;
+    const sessionKind =
+      event.platform === 'cli' ? '本地终端调试' : scope === 'group' ? 'QQ 群聊' : 'QQ 私聊';
+    const triggerText =
+      {
+        direct: '对方直接发来私聊消息',
+        mention: '在群里 @ 了你',
+        alias: '在群里叫了你的名字',
+        auto: '自动接话（没有人 @ 你，也没有叫你的名字）',
+      }[trigger] || '收到消息';
+
+    const lines = [
+      persona.body,
+      '',
+      '【运行环境补充（每轮更新；事实与能力以这里为准）】',
+      `- 当前时间：${formatShanghaiTime(this.now())}（北京时间）`,
+      `- 接入方式：QQ 官方机器人 API（纯文本会话）；当前会话：${sessionKind}`,
+      `- 对话模型：${this.config.llm.model}；你看到的是 openid 身份，不知道对方 QQ 号`,
+      isOwner ? '- 身份：程序已确认当前说话者是主人。' : '- 身份：当前说话者是朋友/群友，不是已确认的主人。',
+      `- 本轮触发：${triggerText}`,
+    ];
+    if (trigger === 'auto') {
+      lines.push(
+        '- 这是「自动接话」：没有人 @ 你或叫你的名字。只在你真有自然、轻松、贴合气氛的话可说时才回复，通常一到两句；不适合插话就只输出 [NO_REPLY]，不要硬聊。',
+      );
+    } else {
+      lines.push('- 这是直接发给你的消息，请正常回应；确实完全不需要回应时才输出 [NO_REPLY]。');
+    }
+    lines.push(
+      '- 你的实际能力：只能收发纯文本消息，靠对话与下方记忆思考。没有语音、图片、表情包、QQ 空间、联网搜索、查看图片/视频或操作设备等工具；不要声称做了这些事。',
+      `- 长期记忆摘要（程序保存，来自更早的对话；自然使用，不要逐条复述，也不要当作本轮新消息）：\n${session.summary || '（暂无）'}`,
+    );
+    return lines.join('\n');
+  }
+
+  idReply(event, isOwner) {
+    const scopeLabel = event.platform === 'cli' ? '本地终端' : event.scope === 'group' ? 'QQ 群聊' : 'QQ 私聊';
+    const lines = [
+      '大肥鱼 · 身份信息',
+      `当前场景：${scopeLabel}`,
+      `你的 openid（senderId）：${event.senderId}`,
+      `会话 openid（conversationId）：${event.conversationId}`,
+      `主人识别：${isOwner ? '是' : '否'}`,
+      '',
+      '把下面的值填进 .env 后重启机器人即可：',
+      `- 认主人：OWNER_OPENID 追加 ${event.senderId}`,
+    ];
+    if (event.scope === 'group') {
+      lines.push(`- 允许这个群：QQ_GROUP_ALLOWLIST 追加 ${event.conversationId}`);
+    } else {
+      lines.push(`- 允许这个私聊：QQ_C2C_ALLOWLIST 追加 ${event.senderId}`);
+    }
+    lines.push('（多个 openid 用英文逗号分隔；也可以把对应的 MODE 设为 open，但不建议公开机器人这样做。）');
+    return lines.join('\n');
+  }
+
+  helpReply() {
+    return [
+      '大肥鱼指令 🐟',
+      '/id — 查看当前 openid，用来配置主人/白名单',
+      '/reset — 清空当前会话的对话上下文与记忆摘要',
+      '/ping — 连通测试',
+      '/status — 查看当前会话与模型状态',
+      '/help — 显示本帮助',
+      '',
+      '平时直接聊天就好。群里 @ 我或叫我“大肥鱼/肥鱼”会回复；默认不会主动插话。',
+    ].join('\n');
+  }
+
+  statusReply(event, session, isOwner) {
+    const scopeLabel = event.platform === 'cli' ? '本地终端' : event.scope === 'group' ? 'QQ 群聊' : 'QQ 私聊';
+    const summaryUpdated = session.summaryUpdatedAt ? `（更新于 ${session.summaryUpdatedAt}）` : '';
+    return [
+      '大肥鱼状态 🐟',
+      `- 会话：${scopeLabel}`,
+      `- 当前身份：${isOwner ? '主人' : '朋友'}`,
+      `- 主模型：${this.config.llm.model}`,
+      `- 人设文件：${this.config.personaFile.split(/[\\/]/).pop()}`,
+      `- 记忆：最近上下文 ${session.messages.length} 条；长期摘要 ${session.summary.length} 字${summaryUpdated}`,
+      `- 群聊自动接话：${this.config.qq.chimeMode}`,
+    ].join('\n');
+  }
+
+  errorReply(event, err, isOwner, sessionKey) {
+    if (event.platform === 'cli') {
+      return `（模型调用失败：${err?.message || err}）`;
+    }
+    const now = this.clock();
+    const last = this.errorNoticeAt.get(sessionKey) ?? 0;
+    if (now - last < 60_000) return null;
+    this.errorNoticeAt.set(sessionKey, now);
+
+    const status = Number(err?.status || 0);
+    const code = String(err?.code || '');
+    if (isOwner) {
+      if (status === 401 || status === 403 || code === 'AUTH') {
+        return '唔……模型那边说 Key 没通过，帮我检查一下 .env 里的 OPENCODE_API_KEY 吧。';
+      }
+      if (status === 404 || code === 'NOT_FOUND') {
+        return '模型接口回了 404……帮我核对一下 OPENCODE_BASE_URL 和 OPENCODE_MODEL 吧。';
+      }
+      if (status === 429 || code === 'RATE_LIMIT') {
+        return '模型那边限流或者没额度了，肥鱼先喘口气，稍后再试。';
+      }
+      return '唔……鱼脑子刚才卡了一下（模型接口出错，详情看日志）。待会儿再试试我？';
+    }
+    return '唔……鱼脑子刚才卡了一下，待会儿再来找我吧。';
+  }
+
+  async handle(event, options = {}) {
+    if (!event || typeof event !== 'object') return null;
+    if (!event.conversationId || !event.senderId) return null;
+    const scope = event.scope === 'group' ? 'group' : 'c2c';
+    const platform = event.platform || 'qq';
+    const normalized = { ...event, platform, scope };
+    const key = `${platform}:${scope}:${event.conversationId}`;
+    return this.lock.run(key, () => this.handleLocked(normalized, options));
+  }
+
+  async handleLocked(event, { signal } = {}) {
+    const { scope } = event;
+    const content = String(event.content ?? '').trim();
+    const isOwner = this.isOwner(event);
+    const cmd = parseCommand(content);
+
+    // /id 与 /help 不受白名单限制：用来完成首次配置
+    if (cmd?.name === 'id') {
+      return { reply: this.idReply(event, isOwner), meta: { command: 'id' } };
+    }
+    if (cmd?.name === 'help') {
+      return { reply: this.helpReply(), meta: { command: 'help' } };
+    }
+
+    if (!this.isAllowed(event)) {
+      this.logger?.debug?.(`[brain] 未放行的会话：scope=${scope} sender=${event.senderId}`);
+      return null;
+    }
+
+    const session = await this.sessions.load(scope, event.conversationId);
+    const sessionKey = `${event.platform}:${scope}:${event.conversationId}`;
+
+    if (cmd) {
+      if (cmd.name === 'reset') {
+        if (scope === 'group' && !isOwner) {
+          return { reply: '这个指令只有主人能用哦。', meta: { command: 'reset', denied: true } };
+        }
+        await this.sessions.reset(session);
+        return { reply: '好啦，之前聊的那些我先放一边了。', meta: { command: 'reset' } };
+      }
+      if (cmd.name === 'ping') {
+        return { reply: 'pong 🐟', meta: { command: 'ping' } };
+      }
+      if (cmd.name === 'status') {
+        return { reply: this.statusReply(event, session, isOwner), meta: { command: 'status' } };
+      }
+    }
+
+    if (!content) return null;
+
+    const ts = this.clock();
+    session.messages.push({
+      role: 'user',
+      content: truncateText(this.formatUserContent(event, content, isOwner), this.config.messageMaxChars),
+      ts,
+    });
+
+    let trigger = 'direct';
+    if (scope === 'group') {
+      if (event.mentioned === true) {
+        trigger = 'mention';
+      } else if (this.matchesAlias(content)) {
+        trigger = 'alias';
+      } else {
+        const shouldChime = await this.maybeChime(session, event, content, { signal });
+        if (!shouldChime) {
+          this.boundHistory(session);
+          await this.sessions.save(session);
+          return null;
+        }
+        trigger = 'auto';
+      }
+    }
+
+    await this.compactIfNeeded(session, { signal });
+
+    let persona;
+    try {
+      persona = await this.personaStore.get();
+    } catch (err) {
+      this.logger?.error?.(`[brain] 读取人格失败：${err?.message || err}`);
+      this.boundHistory(session);
+      await this.sessions.save(session);
+      return { reply: null, meta: { error: true, code: 'PERSONA_LOAD_FAILED' } };
+    }
+
+    const systemPrompt = this.buildSystemPrompt({ persona, session, event, isOwner, trigger });
+    const llmMessages = [
+      { role: 'system', content: systemPrompt },
+      ...session.messages.map((m) => ({ role: m.role, content: m.content })),
+    ];
+
+    let result;
+    try {
+      result = await this.llm.chat(llmMessages, { signal, purpose: 'chat' });
+    } catch (err) {
+      this.logger?.error?.(
+        `[brain] 模型调用失败 scope=${scope} trigger=${trigger} status=${err?.status || 0} code=${err?.code || ''}：${err?.message || err}`,
+      );
+      this.boundHistory(session);
+      await this.sessions.save(session);
+      const reply = this.errorReply(event, err, isOwner, sessionKey);
+      return reply
+        ? { reply, meta: { error: true, code: err?.code || 'LLM_ERROR', status: err?.status || 0 } }
+        : null;
+    }
+
+    const reply = stripNoReply(result.text);
+    if (!reply) {
+      this.logger?.info?.(`[brain] 模型选择保持安静 scope=${scope} trigger=${trigger}`);
+      this.boundHistory(session);
+      await this.sessions.save(session);
+      return null;
+    }
+
+    const replyTs = this.clock();
+    session.messages.push({
+      role: 'assistant',
+      content: truncateText(reply, this.config.messageMaxChars),
+      ts: replyTs,
+    });
+    this.boundHistory(session);
+    session.lastBotAt = replyTs;
+    if (scope === 'group') {
+      const hourAgo = replyTs - 3600_000;
+      session.chimeTimes = [
+        ...(Array.isArray(session.chimeTimes) ? session.chimeTimes : []).filter(
+          (t) => Number.isFinite(t) && t > hourAgo,
+        ),
+        replyTs,
+      ];
+    }
+    session.stats = {
+      ...(session.stats || {}),
+      replies: (session.stats?.replies || 0) + 1,
+    };
+    await this.sessions.save(session);
+
+    return {
+      reply,
+      meta: {
+        trigger,
+        model: result.model || this.config.llm.model,
+        usage: result.usage || null,
+      },
+    };
+  }
+}

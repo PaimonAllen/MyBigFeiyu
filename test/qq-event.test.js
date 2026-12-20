@@ -1,0 +1,108 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { isGroupSelfMentioned, toBrainEvent } from '../src/platform/qq-event.js';
+
+test('isGroupSelfMentioned 识别 @ 事件、mentions.is_you 与文本标记', () => {
+  assert.equal(isGroupSelfMentioned({ rawEventType: 'GROUP_AT_MESSAGE_CREATE' }, 'app'), true);
+  assert.equal(isGroupSelfMentioned({ rawEventType: 'GROUP_MESSAGE_CREATE', mentions: [{ is_you: true }] }, 'app'), true);
+  assert.equal(isGroupSelfMentioned({ rawEventType: 'GROUP_MESSAGE_CREATE', content: 'hi <@!app123>' }, 'app123'), true);
+  assert.equal(isGroupSelfMentioned({ rawEventType: 'GROUP_MESSAGE_CREATE', content: 'hi <@app123>' }, 'app123'), true);
+  assert.equal(
+    isGroupSelfMentioned({ rawEventType: 'GROUP_MESSAGE_CREATE', content: 'hi <@other>', mentions: [{ is_you: false }] }, 'app123'),
+    false,
+  );
+  assert.equal(isGroupSelfMentioned(null, 'app123'), false);
+});
+
+test('toBrainEvent 转换群聊消息：@ 标记、昵称、附件与机器人标记', () => {
+  const event = toBrainEvent(
+    {
+      kind: 'group',
+      rawEventType: 'GROUP_MESSAGE_CREATE',
+      senderId: 'M1',
+      senderName: '小明',
+      groupOpenid: 'G1',
+      content: '你好 <@M2> <@!app123>',
+      mentions: [
+        { member_openid: 'M2', member_nickname: '小红', is_you: false },
+        { member_openid: 'M3', is_you: true },
+      ],
+      attachments: [{ content_type: 'image/png', filename: 'a.png' }],
+      messageId: 'msg-1',
+      timestamp: '2026-12-21T00:00:00+08:00',
+    },
+    { appId: 'app123' },
+  );
+  assert.equal(event.platform, 'qq');
+  assert.equal(event.scope, 'group');
+  assert.equal(event.conversationId, 'G1');
+  assert.equal(event.senderId, 'M1');
+  assert.equal(event.senderName, '小明');
+  assert.equal(event.content, '你好 @小红\n[图片]');
+  assert.equal(event.messageId, 'msg-1');
+  assert.equal(event.rawEventType, 'GROUP_MESSAGE_CREATE');
+  assert.equal(event.mentioned, true); // 内容里带有 <@!app123> 机器人标记
+  assert.equal(event.senderIsBot, false);
+});
+
+test('toBrainEvent 群 @ 事件一定视为 mentioned，并支持昵称回退', () => {
+  const event = toBrainEvent(
+    {
+      kind: 'group',
+      rawEventType: 'GROUP_AT_MESSAGE_CREATE',
+      senderId: 'M1',
+      groupOpenid: 'G1',
+      content: '在吗',
+      raw: { author: { member_nickname: '群内昵称', bot: false } },
+      messageId: 'msg-2',
+    },
+    { appId: 'app123' },
+  );
+  assert.equal(event.mentioned, true);
+  assert.equal(event.senderName, '群内昵称');
+  assert.equal(event.content, '在吗');
+});
+
+test('toBrainEvent 标记机器人与缺失关键字段返回 null', () => {
+  const fromBot = toBrainEvent({
+    kind: 'group',
+    senderId: 'M1',
+    groupOpenid: 'G1',
+    senderIsBot: true,
+    content: '我是机器人',
+    rawEventType: 'GROUP_MESSAGE_CREATE',
+  });
+  assert.equal(fromBot.senderIsBot, true);
+
+  assert.equal(toBrainEvent({ kind: 'group', senderId: 'M1' }), null);
+  assert.equal(toBrainEvent({ kind: 'group', groupOpenid: 'G1' }), null);
+  assert.equal(toBrainEvent({ kind: 'c2c', content: 'x' }), null);
+  assert.equal(toBrainEvent({ kind: 'guild', senderId: 'u', content: 'x' }), null);
+  assert.equal(toBrainEvent({ kind: 'dm', senderId: 'u', content: 'x' }), null);
+  assert.equal(toBrainEvent(null), null);
+});
+
+test('toBrainEvent 转换私聊消息：字段、昵称与语音转写', () => {
+  const event = toBrainEvent(
+    {
+      kind: 'c2c',
+      rawEventType: 'C2C_MESSAGE_CREATE',
+      senderId: 'U1',
+      messageId: 'msg-3',
+      content: '听一下',
+      attachments: [{ content_type: 'voice', asr_refer_text: '你好呀' }],
+      raw: { author: { username: '主人', bot: false } },
+      author: { id: 'U1' },
+      timestamp: '2026-12-21T01:00:00+08:00',
+    },
+    { appId: 'app123' },
+  );
+  assert.equal(event.scope, 'c2c');
+  assert.equal(event.conversationId, 'U1');
+  assert.equal(event.senderId, 'U1');
+  assert.equal(event.senderName, '主人');
+  assert.equal(event.content, '听一下\n[语音：你好呀]');
+  assert.equal(event.mentioned, true);
+  assert.equal(event.senderIsBot, false);
+  assert.equal(event.messageId, 'msg-3');
+});

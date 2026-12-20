@@ -1,0 +1,308 @@
+export class LLMError extends Error {
+  constructor(message, { status = 0, code = '', retryable = false, detail = '' } = {}) {
+    super(message);
+    this.name = 'LLMError';
+    this.status = status;
+    this.code = code;
+    this.retryable = retryable;
+    this.detail = detail;
+  }
+}
+
+export function resolveChatCompletionsUrl(baseUrl) {
+  const base = String(baseUrl ?? '').trim().replace(/\/+$/, '');
+  if (!base) throw new Error('OPENCODE_BASE_URL 不能为空');
+  if (/\/chat\/completions$/i.test(base)) return base;
+  return `${base}/chat/completions`;
+}
+
+export function resolveModelsUrl(baseUrl) {
+  const base = String(baseUrl ?? '').trim().replace(/\/+$/, '');
+  if (!base) throw new Error('OPENCODE_BASE_URL 不能为空');
+  if (/\/chat\/completions$/i.test(base)) return base.replace(/\/chat\/completions$/i, '/models');
+  return `${base}/models`;
+}
+
+/** 从 OpenAI 兼容的 chat/completions 响应中提取文本与用量 */
+export function parseChatCompletion(data, fallbackModel = '') {
+  const choice = data?.choices?.[0];
+  const message = choice?.message;
+  let content = message?.content;
+  if (Array.isArray(content)) {
+    content = content
+      .map((part) => {
+        if (typeof part === 'string') return part;
+        if (typeof part?.text === 'string') return part.text;
+        if (typeof part?.content === 'string') return part.content;
+        return '';
+      })
+      .join('');
+  }
+  if (typeof content !== 'string') {
+    if (typeof data?.output_text === 'string') content = data.output_text;
+    else if (typeof choice?.text === 'string') content = choice.text;
+    else content = '';
+  }
+  return {
+    text: content.trim(),
+    model: typeof data?.model === 'string' && data.model ? data.model : fallbackModel,
+    usage: data?.usage && typeof data.usage === 'object' ? data.usage : null,
+    finishReason: typeof choice?.finish_reason === 'string' ? choice.finish_reason : null,
+  };
+}
+
+async function readErrorDetail(response) {
+  let raw = '';
+  try {
+    raw = await response.text();
+  } catch {
+    raw = '';
+  }
+  let message = '';
+  let code = '';
+  try {
+    const data = JSON.parse(raw);
+    const error = data?.error;
+    if (typeof error === 'string') message = error;
+    else if (error && typeof error === 'object') {
+      message = typeof error.message === 'string' ? error.message : '';
+      code = String(error.code ?? error.type ?? '');
+    }
+    if (!message && typeof data?.message === 'string') message = data.message;
+    if (!code && data?.code !== undefined) code = String(data.code);
+  } catch {
+    message = raw.trim();
+  }
+  return { message: message.slice(0, 500), code, raw: raw.slice(0, 1000) };
+}
+
+function httpErrorFromResponse(status, detail) {
+  const suffix = detail.message ? `：${detail.message}` : '';
+  if (status === 401 || status === 403) {
+    return new LLMError(`OpenCode API 认证失败（HTTP ${status}），请检查 OPENCODE_API_KEY${suffix}`, {
+      status,
+      code: 'AUTH',
+      detail: detail.raw,
+    });
+  }
+  if (status === 404) {
+    return new LLMError(
+      `OpenCode API 返回 404，请检查 OPENCODE_BASE_URL 与 OPENCODE_MODEL 是否正确${suffix}`,
+      { status, code: 'NOT_FOUND', detail: detail.raw },
+    );
+  }
+  if (status === 429) {
+    return new LLMError(`OpenCode API 限流或额度不足（HTTP 429）${suffix}`, {
+      status,
+      code: 'RATE_LIMIT',
+      retryable: true,
+      detail: detail.raw,
+    });
+  }
+  if (status === 408 || status === 409 || status >= 500) {
+    return new LLMError(`OpenCode API 暂时不可用（HTTP ${status}）${suffix}`, {
+      status,
+      code: status >= 500 ? 'UPSTREAM' : 'RETRYABLE',
+      retryable: true,
+      detail: detail.raw,
+    });
+  }
+  return new LLMError(`OpenCode API 请求被拒绝（HTTP ${status}）${suffix}`, {
+    status,
+    code: detail.code || 'BAD_REQUEST',
+    detail: detail.raw,
+  });
+}
+
+/**
+ * OpenCode API 客户端（OpenAI 兼容 /chat/completions）。
+ * 只依赖 Node 内置 fetch；不打印密钥；支持超时、重试、取消。
+ */
+export class OpenCodeClient {
+  constructor({
+    apiKey,
+    baseUrl,
+    model,
+    temperature = 0.8,
+    maxTokens = 1024,
+    timeoutMs = 60000,
+    maxRetries = 2,
+    extraBody = null,
+    logger = null,
+    fetchImpl = globalThis.fetch,
+    sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+    retryBaseMs = 500,
+    userAgent = 'MyBigFeiyu/0.1.0',
+  } = {}) {
+    if (!apiKey) throw new Error('OpenCodeClient 需要 apiKey');
+    if (!baseUrl) throw new Error('OpenCodeClient 需要 baseUrl');
+    if (!model) throw new Error('OpenCodeClient 需要 model');
+    if (typeof fetchImpl !== 'function') throw new Error('当前 Node 版本缺少 fetch（需要 Node.js >= 20）');
+    this.apiKey = apiKey;
+    this.baseUrl = baseUrl;
+    this.model = model;
+    this.temperature = temperature;
+    this.maxTokens = maxTokens;
+    this.timeoutMs = timeoutMs;
+    this.maxRetries = Math.max(0, Number(maxRetries) || 0);
+    this.extraBody = extraBody && typeof extraBody === 'object' ? extraBody : null;
+    this.logger = logger;
+    this.fetchImpl = fetchImpl;
+    this.sleep = sleep;
+    this.retryBaseMs = retryBaseMs;
+    this.userAgent = userAgent;
+  }
+
+  headers(extra = {}) {
+    return {
+      Authorization: `Bearer ${this.apiKey}`,
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+      'User-Agent': this.userAgent,
+      ...extra,
+    };
+  }
+
+  async request(url, { method = 'POST', body, timeoutMs = this.timeoutMs, signal } = {}) {
+    const controller = new AbortController();
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, Math.max(1, timeoutMs));
+    const onAbort = () => controller.abort();
+    if (signal) {
+      if (signal.aborted) controller.abort();
+      else signal.addEventListener('abort', onAbort, { once: true });
+    }
+    try {
+      const response = await this.fetchImpl(url, {
+        method,
+        headers: this.headers(),
+        body: body === undefined ? undefined : JSON.stringify(body),
+        signal: controller.signal,
+      });
+      return response;
+    } catch (err) {
+      if (timedOut) {
+        const timeoutError = new Error('request timed out');
+        timeoutError.name = 'TimeoutError';
+        throw timeoutError;
+      }
+      throw err;
+    } finally {
+      clearTimeout(timer);
+      signal?.removeEventListener?.('abort', onAbort);
+    }
+  }
+
+  retryDelayMs(attempt, retryAfterHeader) {
+    if (retryAfterHeader) {
+      const seconds = Number(retryAfterHeader);
+      if (Number.isFinite(seconds) && seconds >= 0) return Math.min(30000, seconds * 1000);
+    }
+    const base = this.retryBaseMs * 2 ** attempt;
+    const jitter = Math.floor(base * 0.25 * Math.random());
+    return Math.min(10000, base + jitter);
+  }
+
+  /**
+   * 发起一次对话补全。
+   * @param {Array<{role:string, content:string}>} messages
+   * @param {{model?:string, temperature?:number, maxTokens?:number, timeoutMs?:number, signal?:AbortSignal, purpose?:string}} [options]
+   */
+  async chat(messages, options = {}) {
+    if (!Array.isArray(messages) || messages.length === 0) {
+      throw new LLMError('messages 不能为空', { code: 'BAD_REQUEST' });
+    }
+    const url = resolveChatCompletionsUrl(this.baseUrl);
+    const model = options.model || this.model;
+    const body = {
+      ...(this.extraBody || {}),
+      model,
+      messages: messages.map(({ role, content }) => ({ role, content: String(content ?? '') })),
+      temperature: options.temperature ?? this.temperature,
+      max_tokens: options.maxTokens ?? this.maxTokens,
+      stream: false,
+    };
+    const purpose = options.purpose || 'chat';
+    const timeoutMs = options.timeoutMs ?? this.timeoutMs;
+
+    for (let attempt = 0; ; attempt += 1) {
+      let response;
+      try {
+        response = await this.request(url, { method: 'POST', body, timeoutMs, signal: options.signal });
+      } catch (err) {
+        const abortedByCaller = Boolean(options.signal?.aborted);
+        const isTimeout = err?.name === 'TimeoutError';
+        const wrapped = new LLMError(
+          abortedByCaller
+            ? 'OpenCode API 请求已取消'
+            : isTimeout
+              ? `OpenCode API 请求超时（${timeoutMs}ms）`
+              : `无法连接 OpenCode API：${err?.message || err}`,
+          {
+            code: abortedByCaller ? 'ABORTED' : isTimeout ? 'TIMEOUT' : 'NETWORK',
+            retryable: !abortedByCaller,
+          },
+        );
+        if (!wrapped.retryable || attempt >= this.maxRetries) {
+          this.logger?.warn?.(`[opencode] ${purpose} 请求失败（第 ${attempt + 1} 次）：${wrapped.message}`);
+          throw wrapped;
+        }
+        const delay = this.retryDelayMs(attempt);
+        this.logger?.warn?.(`[opencode] ${purpose} 请求失败（第 ${attempt + 1} 次），${delay}ms 后重试：${wrapped.message}`);
+        await this.sleep(delay);
+        continue;
+      }
+
+      if (!response.ok) {
+        const detail = await readErrorDetail(response);
+        const error = httpErrorFromResponse(response.status, detail);
+        if (error.retryable && attempt < this.maxRetries) {
+          const delay = this.retryDelayMs(attempt, response.headers?.get?.('retry-after'));
+          this.logger?.warn?.(`[opencode] ${purpose} HTTP ${response.status}，${delay}ms 后重试（${attempt + 1}/${this.maxRetries}）`);
+          await this.sleep(delay);
+          continue;
+        }
+        this.logger?.warn?.(`[opencode] ${purpose} 失败：${error.message}`);
+        throw error;
+      }
+
+      let data;
+      try {
+        data = await response.json();
+      } catch {
+        throw new LLMError('OpenCode API 返回了无法解析的 JSON 响应', {
+          status: response.status,
+          code: 'BAD_JSON',
+        });
+      }
+      const parsed = parseChatCompletion(data, model);
+      this.logger?.debug?.(
+        `[opencode] ${purpose} ok model=${parsed.model} chars=${parsed.text.length} usage=${JSON.stringify(parsed.usage || {})}`,
+      );
+      return parsed;
+    }
+  }
+
+  /** 获取模型列表（部分网关可能不支持；失败会抛出 LLMError） */
+  async listModels({ timeoutMs = 15000, signal } = {}) {
+    const url = resolveModelsUrl(this.baseUrl);
+    let response;
+    try {
+      response = await this.request(url, { method: 'GET', timeoutMs, signal });
+    } catch (err) {
+      throw new LLMError(`无法连接 OpenCode API：${err?.message || err}`, {
+        code: err?.name === 'TimeoutError' ? 'TIMEOUT' : 'NETWORK',
+      });
+    }
+    if (!response.ok) {
+      const detail = await readErrorDetail(response);
+      throw httpErrorFromResponse(response.status, detail);
+    }
+    const data = await response.json();
+    const items = Array.isArray(data?.data) ? data.data : Array.isArray(data) ? data : [];
+    return items.map((item) => (typeof item === 'string' ? item : item?.id)).filter(Boolean);
+  }
+}

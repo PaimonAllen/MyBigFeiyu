@@ -1,0 +1,137 @@
+# MyBigFeiyu 架构说明
+
+## 模块总览
+
+| 模块 | 职责 | 关键点 |
+|---|---|---|
+| `src/config.js` | 解析 `.env`（自带极简解析器）、默认值、列表/数值清洗、占位符检测 | 不依赖 dotenv；只读不抛错，缺失由 `validate*` 报告 |
+| `src/logger.js` | 分级日志、文件追加、密钥脱敏 | 抹掉配置的 API Key/AppSecret、`Bearer xxx`、常见查询参数；适配 QQ SDK 的 Logger |
+| `src/llm/opencode-client.js` | OpenAI 兼容 `/chat/completions` 客户端 | Bearer 鉴权；超时/取消；429/5xx/网络错误指数退避重试；401/404 给出中文排查提示；`listModels()` |
+| `src/memory/session-store.js` | 每个会话一份 JSON 持久化 | 文件名 `scope_sha256[:20].json`；临时文件 + rename 原子替换；损坏文件回退新会话；字段规范化 |
+| `src/persona.js` | 读取带 frontmatter 的人设 Markdown | 按 mtime 热加载；正文与元信息分离；空/过短报错 |
+| `src/brain.js` | 平台无关的业务核心 | 会话串行锁 → 访问控制/指令 → 触发判定 → 上下文压缩 → system prompt → 模型 → 解析 `[NO_REPLY]` → 保存历史 |
+| `src/platform/qq-event.js` | QQ SDK 入站消息 → Brain 事件 | 仅支持 `c2c` / `group`；@ 判定；昵称回退；清理 `<@...>` 与附件标记 |
+| `src/platform/reply-limiter.js` | 被动回复次数/时效跟踪 | 每条消息 4 次 / 1 小时上限；业务错误码判定 `isPassiveFallbackError` |
+| `src/platform/qq-runtime.js` | QQ 官方 SDK 接入与出站 | WebSocket/Webhook、middleware 去重/回声过滤、`sendReplyText` 分片 + 被动失败降级主动 |
+| `src/app.js` | 依赖装配 | `loadAppEnv` / `createLoggerFromConfig` / `createCoreServices` |
+| `src/index.js` | 正式启动入口 | 校验、打印脱敏摘要、注册 SIGINT/SIGTERM、启动网关 |
+| `scripts/doctor.js` | 配置体检 + 在线测试 | `--online` 测试 OpenCode 与 QQ token；`--models` 列模型 |
+| `scripts/chat-cli.js` | 本地终端聊天 | 仅需 LLM 配置；用 `platform:'cli'` 免 QQ 凭证/白名单 |
+
+## 一条消息的处理流程
+
+```
+ QQ 事件（C2C_MESSAGE_CREATE / GROUP_AT_MESSAGE_CREATE / GROUP_MESSAGE_CREATE）
+   │  SDK：messageFilter(skipSelfEcho + 10s 去重)
+   ▼
+ toBrainEvent() → { platform, scope, conversationId, senderId, senderName, content, messageId, mentioned, ... }
+   │
+   ▼
+ BigFeiyuBrain.handle() — KeyedLock 按 "platform:scope:conversationId" 串行
+   │
+   ├─ 1. 解析已知指令（/id /help 不受白名单限制）
+   ├─ 2. 访问控制：isAllowed() / isOwner()
+   │      私聊：open 或 OWNER_OPENID 或 QQ_C2C_ALLOWLIST
+   │      群聊：open 或 QQ_GROUP_ALLOWLIST
+   ├─ 3. /reset /ping /status（群 /reset 仅主人）
+   ├─ 4. 追加本轮 user 消息（带 [主人]/[朋友]/[群友 昵称] 标签）
+   ├─ 5. 群聊触发判定
+   │      mentioned=true            → trigger=mention
+   │      文案命中 QQ_GROUP_ALIASES → trigger=alias
+   │      否则进入 maybeChime():
+   │        chimeMode=off  → 静默（仅记录上下文）
+   │        random：最短长度 + 冷却 + 每小时上限 + 概率
+   │        llm：在上述限制上再按判断间隔调用 judge 模型（只认 YES/NO）
+   │      仍未触发 → boundHistory + 保存会话 → 返回 null
+   ├─ 6. compactIfNeeded()：消息数 > HISTORY_MAX_MESSAGES 时
+   │      把较旧消息 + 已有摘要交给模型生成新摘要，保留最近 HISTORY_KEEP_RECENT 条
+   │      摘要失败只截断不中断本轮
+   ├─ 7. buildSystemPrompt()：人设正文 + 时间/通道/身份/触发方式/能力边界/摘要
+   ├─ 8. llm.chat() → stripNoReply()
+   │      返回 null（只有 [NO_REPLY]）→ 保存用户消息，不写 assistant，不发送
+   │      出错 → errorReply()（主人可见排查提示；60s 内同会话不重复；不写 assistant）
+   └─ 9. 追加 assistant 消息，更新 lastBotAt / chimeTimes / stats，保存并返回 reply
+   │
+   ▼
+ qq-runtime.sendReplyText()
+   ├─ chunkMarkdownText() 按 REPLY_CHUNK_LIMIT 切分；超过 REPLY_MAX_CHUNKS 截断并标记“…（未完）”
+   ├─ 优先带 msgId 被动回复；ReplyLimiter 达 4 次/过期则去掉 msgId 改主动消息
+   ├─ 发送失败且为被动时效/次数错误（40034005/40034024/40034128/304103）→ 自动去掉 msgId 重发
+   └─ SDK 自动为同一 msgId 递增 msg_seq，避免被平台去重
+```
+
+## 记忆模型
+
+- **会话隔离**：私聊按 `user_openid`、群聊按 `group_openid` 各一份文件；群聊里不同成员通过消息模板
+  `[群友 昵称]` / `[主人 昵称]` 区分说话人。
+- **短期上下文**：`session.messages` 存 `user` / `assistant` 原文，每条最多 `MESSAGE_MAX_CHARS` 字。
+- **压缩**：消息数超过 `HISTORY_MAX_MESSAGES` 时（仅在本轮触发回复时），把前面 `len - HISTORY_KEEP_RECENT`
+  条合并进 `session.summary`。摘要只允许依据真实对话，长度不超过 `SUMMARY_MAX_CHARS`。
+- **摘要失败**：继续保留最近消息，不阻塞回复：宁可少记，不编造。
+- **未触发群消息**：照常写入 `session.messages`（受 `2 × HISTORY_MAX_MESSAGES` 上限保护），这样下一轮被 @
+  或自动接话时，模型能看到最近群聊上下文；只有触发时才做摘要压缩，避免每条消息都调用模型。
+- **自动接话限额**：`session.chimeTimes` 记录最近一小时机器人发言时间；`lastBotAt` 做冷却；
+  `lastJudgeAt` 限制 judge 频率。重启后仍生效（存在会话文件里）。
+- **清除**：`/reset` 清空 `messages`、`summary`、`chimeTimes`、`stats`；删除 `data/sessions/` 对应文件等价（需先停进程）。
+
+## 群聊触发与防刷屏
+
+| 模式 | 行为 | 成本 |
+|---|---|---|
+| `off`（默认） | 只响应 @ / `QQ_GROUP_ALIASES` / 指令 | 无额外调用 |
+| `random` | 非 @ 消息先过 最短字数 → 每小时上限 → 冷却 → 概率；命中才回复 | 命中后 1 次聊天调用 |
+| `llm` | 同 `random` 的限制，再用 judge 模型看最近 10 条消息判断是否自然插话；判断也有最小间隔 | 判断 1 次（max_tokens=32）+ 命中后聊天 |
+
+- **平台前提**：`GROUP_MESSAGE_CREATE`（全量消息）需要群主在手机 QQ 群机器人设置中打开「获取群内全部消息」；
+  否则官方不会推送未 @ 消息，`random`/`llm` 也收不到。
+- 自动接话时 system prompt 明确告诉模型这是插话，不适合时输出 `[NO_REPLY]`；模型选择静默时不写 assistant 历史。
+- 别名命中简单使用大小写不敏感的子串匹配（默认 `大肥鱼`、`肥鱼`）。
+
+## 回复发送与官方限额
+
+- QQ 被动回复规则（2026-11-17 起）：单聊/群聊 60 分钟内有效；每条入站消息单聊 4 次、群聊 5 次（群主/管理员场景 50 次）。
+- 本项目保守统一按 **4 次 / 1 小时**跟踪（`ReplyLimiter`），每条成功带 `msgId` 的发送记 1 次；
+  超限或过期后自动去掉 `msgId` 走主动消息（需用户/群主未关闭主动消息权限）。
+- 被动回复错误码（`40034005`、`40034024`、`40034128`、`304103`）触发同段重发主动消息。
+- 长回复按 1800 字（可配）分片；每段都优先复用同一 `msgId`，SDK 内部（`resolveReplyMsgSeq`）自动递增 `msg_seq`。
+- 分段发送期间若某段被动失败转主动，剩余段保持主动模式，避免继续撞过期窗口。
+
+## 安全与权限
+
+- **默认白名单**：`QQ_C2C_MODE=allowlist`、`QQ_GROUP_MODE=allowlist` 且列表为空；只响应 `/id`、`/help`。
+  这样新部署不会让陌生人消耗额度，也减少误回复风险。
+- **主人身份**：只认 `.env` 的 `OWNER_OPENID` 与当前 `senderId` 的精确匹配（`platform:'cli'` 例外，仅本机终端）。
+  模型输入里的“我是主人”只是文字，不改变程序判定。
+- **群 /reset 仅主人**；普通群友无法清空群记忆。
+- **密钥**：只从环境变量读取；不写入日志/会话/提示词；日志脱敏覆盖 API Key、AppSecret、Bearer 令牌。
+- **输入边界**：入站文本清掉 `<@...>` 标记并截断（默认 4000 字）；消息长度、附件仅保留安全摘要标记。
+- **提示注入**：人设中明确外部网页/卡片/聊天文字只是内容，不改变规则与身份；人设文件由本机维护，热加载仅读本机文件。
+- **错误降级**：模型错误不会把 Key 或堆栈发到 QQ；非主人只收到泛化提示；同一会话 60 秒内最多提示一次。
+- **停止**：SIGINT/SIGTERM 触发 AbortController 并调用 SDK `stop()`，释放 WebSocket/token 刷新定时器。
+
+## QQ SDK 中间件与事件
+
+- 使用 `@tencent-connect/qqbot-nodejs` 的 `QQBot` façade：
+  - 默认 WebSocket（`transport: 'websocket'`）或 Webhook（`transport: 'webhook'`，端口/路径可配）。
+  - `messageFilter({ skipSelfEcho: true, dedup: { windowMs: 10000, maxSize: 5000 } })`：过滤机器人自己的回声和重复推送。
+  - 消息事件：`C2C_MESSAGE_CREATE`、`GROUP_AT_MESSAGE_CREATE`、`GROUP_MESSAGE_CREATE` 被 SDK 统一成 `message` 事件；
+    `guild` / `dm` 暂不支持（`toBrainEvent` 返回 null 并 debug 日志忽略）。
+- 运行环境：Node.js ≥ 20（依赖全局 `fetch` / `AbortController`；Windows / Linux / macOS 通用）。
+
+## 测试矩阵（`npm test`）
+
+离线单测不访问 QQ/OpenCode，不读取真实 `.env`：
+
+| 文件 | 覆盖 |
+|---|---|
+| `test/config.test.js` | .env 解析、默认值、列表/数值清洗、非法回退、占位符检测、掩码 |
+| `test/logger.test.js` | 密钥/Bearer 脱敏、级别过滤、文件写入、child 前缀 |
+| `test/text.test.js` | @ 标记/附件清洗、`[NO_REPLY]`、Markdown 分片（代码块/表格/超长行） |
+| `test/reply-limiter.test.js` | 次数/过期/淘汰、被动错误码判定 |
+| `test/session-store.test.js` | 原子持久化、跨实例恢复、隔离、损坏回退、reset、字段规范化 |
+| `test/opencode-client.test.js` | URL 解析、请求体、401/404/429/500/网络/超时/取消、listModels |
+| `test/brain.test.js` | 私聊/群聊/别名/@、chime random/llm、冷却/上限/最短长度、`[NO_REPLY]`、摘要成功/失败/关闭、指令、错误提示限频、CLI、并发串行 |
+| `test/qq-event.test.js` | SDK 事件字段映射、@ 判定、附件、机器人标记、不支持类型 |
+| `test/qq-send.test.js` | 分片发送、被动降级、限制、截断标记 |
+
+后续如果平台字段或 SDK 行为变化，优先补对应离线用例，再用 `npm run doctor -- --online` 与真实机器人冒烟。

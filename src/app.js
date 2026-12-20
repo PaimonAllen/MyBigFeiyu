@@ -1,0 +1,41 @@
+import path from 'node:path';
+import { ROOT_DIR, loadConfig, loadDotEnv } from './config.js';
+import { createLogger } from './logger.js';
+import { OpenCodeClient } from './llm/opencode-client.js';
+import { SessionStore } from './memory/session-store.js';
+import { PersonaStore } from './persona.js';
+import { BigFeiyuBrain } from './brain.js';
+
+export function loadAppEnv({ rootDir = ROOT_DIR, env = process.env } = {}) {
+  const envPath = path.join(rootDir, '.env');
+  const hasEnvFile = loadDotEnv(envPath, { env });
+  const config = loadConfig({ env, rootDir });
+  return { envPath, hasEnvFile, config };
+}
+
+export function createLoggerFromConfig(config, overrides = {}) {
+  return createLogger({
+    level: overrides.level ?? config.logLevel,
+    filePath: overrides.filePath !== undefined ? overrides.filePath : config.logFile,
+    secrets: [config.llm.apiKey, config.qq.appSecret],
+    logContent: config.logContent,
+  });
+}
+
+export function createCoreServices({ config, logger }) {
+  const llm = new OpenCodeClient({
+    apiKey: config.llm.apiKey,
+    baseUrl: config.llm.baseUrl,
+    model: config.llm.model,
+    temperature: config.llm.temperature,
+    maxTokens: config.llm.maxTokens,
+    timeoutMs: config.llm.timeoutMs,
+    maxRetries: config.llm.maxRetries,
+    extraBody: config.llm.extraBody,
+    logger,
+  });
+  const sessions = new SessionStore({ dataDir: config.dataDir, logger });
+  const personaStore = new PersonaStore(config.personaFile, logger);
+  const brain = new BigFeiyuBrain({ config, llm, sessions, personaStore, logger });
+  return { llm, sessions, personaStore, brain };
+}

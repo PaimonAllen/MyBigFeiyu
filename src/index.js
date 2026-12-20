@@ -1,0 +1,88 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { maskSecret, validateLlmConfig, validateQqConfig } from './config.js';
+import { loadAppEnv, createLoggerFromConfig, createCoreServices } from './app.js';
+import { createQqRuntime } from './platform/qq-runtime.js';
+
+export async function main() {
+  const { envPath, hasEnvFile, config } = loadAppEnv();
+  const missingLlm = validateLlmConfig(config);
+  const missingQq = validateQqConfig(config);
+  const missing = [...missingQq, ...missingLlm];
+
+  if (missing.length > 0) {
+    console.error('MyBigFeiyu 启动失败：.env 里还有必需项没填好。');
+    if (!hasEnvFile) {
+      console.error(`- 没有找到 ${envPath}，请先执行：Copy-Item .env.example .env（然后编辑 .env）`);
+    }
+    console.error(`- 缺少：${missing.join(', ')}`);
+    console.error('- 可以运行 `npm run doctor` 查看逐项诊断；先填 QQ_APP_ID / QQ_APP_SECRET / OPENCODE_API_KEY。');
+    process.exitCode = 1;
+    return;
+  }
+
+  const logger = createLoggerFromConfig(config);
+  for (const warning of config.warnings) logger.warn(`[config] ${warning}`);
+
+  logger.info('============================================================');
+  logger.info('MyBigFeiyu · 大肥鱼 QQ 机器人（QQ 官方 API + OpenCode API）');
+  logger.info(`AppID=${config.qq.appId}  Secret=${maskSecret(config.qq.appSecret)}  transport=${config.qq.transport}`);
+  logger.info(`OpenCode base=${config.llm.baseUrl}  model=${config.llm.model}  key=${maskSecret(config.llm.apiKey)}`);
+  logger.info(`访问控制：私聊=${config.qq.c2cMode}  群聊=${config.qq.groupMode}  群自动接话=${config.qq.chimeMode}`);
+  logger.info(`人格文件：${config.personaFile}  数据目录：${config.dataDir}`);
+
+  fs.mkdirSync(config.dataDir, { recursive: true });
+
+  let runtime;
+  try {
+    const { personaStore, brain } = createCoreServices({ config, logger });
+    const persona = await personaStore.get();
+    logger.info(`人格「${persona.name}」加载成功${persona.version ? `（${persona.version}）` : ''}，正文 ${persona.body.length} 字`);
+    runtime = createQqRuntime({ config, brain, logger });
+  } catch (err) {
+    logger.error(`初始化失败：${err?.stack || err?.message || err}`);
+    logger.close();
+    process.exitCode = 1;
+    return;
+  }
+
+  const ac = new AbortController();
+  let shuttingDown = false;
+  const shutdown = (sig) => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    logger.info(`收到 ${sig}，正在停止机器人…`);
+    try {
+      ac.abort();
+      runtime.stop();
+    } catch {
+      // 忽略停止过程中的次生错误
+    }
+  };
+  process.once('SIGINT', () => shutdown('SIGINT'));
+  process.once('SIGTERM', () => shutdown('SIGTERM'));
+
+  try {
+    await runtime.start(ac.signal);
+    logger.info('机器人已停止。');
+  } catch (err) {
+    process.exitCode = 1;
+    const code = err?.code || '';
+    if (String(code).includes('FATAL_CLOSE') || /4914|4915/.test(String(err?.message || ''))) {
+      logger.error('QQ 网关返回致命关闭码（机器人可能未上线/仅沙箱可用/被封禁），请到 QQ 开放平台查看状态；不要反复重启。');
+    } else if (/token|appid|secret|credential/i.test(String(err?.message || ''))) {
+      logger.error('看起来是 QQ AppID / AppSecret 或 token 获取失败，请检查 .env，并运行 `npm run doctor -- --online`。');
+    }
+  } finally {
+    logger.close();
+  }
+}
+
+const isDirectRun = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (isDirectRun) {
+  main().catch((err) => {
+    console.error(err?.stack || err);
+    process.exitCode = 1;
+  });
+}

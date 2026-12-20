@@ -1,11 +1,13 @@
 # bot · 我们自己的定制层
 
-这里放 **MyBigFeiyu** 自己的、与三方库隔离的定制内容，升级上游（`third_party/dafeiyu-astrbot/`）不会覆盖这里。
-
 | 路径 | 用途 |
 |---|---|
-| `persona/` | 自定义人格说明与草稿（默认直接使用上游完整人格 `大肥鱼`） |
-| `config/` | 插件配置示例（如 `astrbot_plugin_face_convert` 的 `config.json`） |
+| `persona/dafeiyu.md` | 当前使用的「大肥鱼」人设（可直接改，改完保存即热加载，无需重启） |
+| `persona/NOTICE.md` | 人设来源、改编说明与署名 |
 
-> 运行方式、安装步骤见 [../docs/启动清单.md](../docs/启动清单.md)；
-> 引用与致谢见 [../CREDITS.md](../CREDITS.md)（使用大肥鱼相关素材 / 设定时请保留署名）。
+- 人设文件顶部 `---` 里可以写 `name` / `version` 等元信息，程序不会把元信息发给模型。
+- 修改人设后，下一次回复就会生效；想清空当前会话的记忆与上下文，在 QQ 里发送 `/reset`。
+- 来源与三方项目致谢见根目录 [CREDITS.md](../CREDITS.md)。
+
+> 大肥鱼是 DeepSeek 蓝鲸 Logo 的社区二创形象（非官方），与腾讯、深度求索无关。
+> 若你另加角色立绘/参考素材，请保留 `NOTICE.md` 中要求的署名。

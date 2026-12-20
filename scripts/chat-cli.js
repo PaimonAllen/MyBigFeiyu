@@ -1,0 +1,98 @@
+#!/usr/bin/env node
+import readline from 'node:readline/promises';
+import { maskSecret, validateLlmConfig } from '../src/config.js';
+import { loadAppEnv, createCoreServices } from '../src/app.js';
+import { createLogger } from '../src/logger.js';
+
+function parseArgs(argv) {
+  let once = null;
+  for (let i = 0; i < argv.length; i += 1) {
+    if (argv[i] === '--once') {
+      once = argv[i + 1] ?? '';
+      i += 1;
+    }
+  }
+  return { once };
+}
+
+async function main() {
+  const { envPath, hasEnvFile, config } = loadAppEnv();
+  const missing = validateLlmConfig(config);
+  if (missing.length > 0) {
+    console.error(`本地对话无法启动：缺少 ${missing.join(', ')}。`);
+    console.error(hasEnvFile ? `请编辑 ${envPath}。` : '请先把 .env.example 复制为 .env 并填写。');
+    process.exitCode = 1;
+    return;
+  }
+
+  // CLI 模式保持终端干净：只显示告警/错误，不写日志文件
+  const logger = createLogger({
+    level: 'warn',
+    filePath: null,
+    secrets: [config.llm.apiKey, config.qq.appSecret],
+    logContent: false,
+  });
+
+  let brain;
+  let persona;
+  try {
+    const core = createCoreServices({ config, logger });
+    brain = core.brain;
+    persona = await core.personaStore.get();
+  } catch (err) {
+    console.error(`初始化失败：${err?.message || err}`);
+    process.exitCode = 1;
+    return;
+  }
+
+  let counter = 0;
+  async function send(text) {
+    counter += 1;
+    return brain.handle({
+      platform: 'cli',
+      scope: 'c2c',
+      conversationId: 'cli-local',
+      senderId: 'cli-local-user',
+      senderName: '本地终端',
+      content: text,
+      messageId: `cli-${Date.now()}-${counter}`,
+      mentioned: true,
+    });
+  }
+
+  const { once } = parseArgs(process.argv.slice(2));
+  if (once !== null) {
+    const result = await send(once);
+    console.log(result?.reply ? result.reply : '（本轮没有回复）');
+    return;
+  }
+
+  console.log(`MyBigFeiyu 本地对话 · 模型 ${config.llm.model} · 地址 ${config.llm.baseUrl} · Key ${maskSecret(config.llm.apiKey)}`);
+  console.log(`人格：${persona.name}${persona.version ? `（${persona.version}）` : ''}；输入 /exit 退出，/reset 清空本地记忆。`);
+
+  const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
+  process.once('SIGINT', () => rl.close());
+  try {
+    for (;;) {
+      let line;
+      try {
+        line = await rl.question('你> ');
+      } catch {
+        break;
+      }
+      const text = line.trim();
+      if (!text) continue;
+      if (text === '/exit' || text === '/quit' || text === '/退出') break;
+      const result = await send(text);
+      if (result?.reply) console.log(`\n大肥鱼> ${result.reply}\n`);
+      else console.log('\n（大肥鱼没有回复）\n');
+    }
+  } finally {
+    rl.close();
+  }
+}
+
+main().catch((err) => {
+  console.error(err?.stack || err);
+  process.exitCode = 1;
+});

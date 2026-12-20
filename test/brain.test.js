@@ -1,0 +1,472 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { LLMError } from '../src/llm/opencode-client.js';
+import { FakeLLM, c2cEvent, cliEvent, groupEvent, makeBrain } from './helpers.js';
+
+test('私聊主人：人设与运行环境注入、回复、上下文持久化', async () => {
+  const llm = new FakeLLM('哼，我在呢。');
+  const { brain, sessions, llm: fake } = makeBrain({ llm });
+
+  const result = await brain.handle(c2cEvent('在吗'));
+  assert.equal(result.reply, '哼，我在呢。');
+  assert.equal(result.meta.trigger, 'direct');
+
+  const firstCall = fake.chatCalls()[0];
+  const system = firstCall.messages[0];
+  assert.equal(system.role, 'system');
+  assert.match(system.content, /测试用的大肥鱼/);
+  assert.match(system.content, /当前时间：/);
+  assert.match(system.content, /QQ 私聊/);
+  assert.match(system.content, /程序已确认当前说话者是主人/);
+  assert.match(system.content, /本轮触发：对方直接发来私聊消息/);
+  assert.match(system.content, /没有语音、图片、表情包、QQ 空间/);
+  assert.deepEqual(firstCall.messages.at(-1), { role: 'user', content: '[主人] 在吗' });
+
+  const session = await sessions.load('c2c', 'owner-1');
+  assert.equal(session.messages.length, 2);
+  assert.equal(session.messages[0].content, '[主人] 在吗');
+  assert.equal(session.messages[1].role, 'assistant');
+  assert.equal(session.messages[1].content, '哼，我在呢。');
+  assert.equal(session.stats.replies, 1);
+
+  const second = await brain.handle(c2cEvent('今天好累'));
+  assert.equal(second.reply, '哼，我在呢。');
+  const secondMessages = fake.chatCalls()[1].messages;
+  assert.equal(secondMessages.length, 4); // system + 上一轮 user/assistant + 本轮 user
+  assert.deepEqual(secondMessages[1], { role: 'user', content: '[主人] 在吗' });
+  assert.deepEqual(secondMessages[2], { role: 'assistant', content: '哼，我在呢。' });
+  assert.deepEqual(secondMessages[3], { role: 'user', content: '[主人] 今天好累' });
+});
+
+test('访问控制：非白名单私聊静默，/id 与 /help 始终可用', async () => {
+  const llm = new FakeLLM('不该被调用');
+  const { brain, llm: fake } = makeBrain({ llm });
+
+  const blocked = await brain.handle(
+    c2cEvent('你好', { conversationId: 'stranger-1', senderId: 'stranger-1', senderName: '路人' }),
+  );
+  assert.equal(blocked, null);
+  assert.equal(fake.calls.length, 0);
+
+  const id = await brain.handle(c2cEvent('/id', { conversationId: 'stranger-1', senderId: 'stranger-1' }));
+  assert.match(id.reply, /你的 openid（senderId）：stranger-1/);
+  assert.match(id.reply, /OWNER_OPENID 追加 stranger-1/);
+  assert.match(id.reply, /QQ_C2C_ALLOWLIST 追加 stranger-1/);
+  assert.equal(fake.calls.length, 0);
+
+  const help = await brain.handle(c2cEvent('/help', { conversationId: 'stranger-1', senderId: 'stranger-1' }));
+  assert.match(help.reply, /\/reset/);
+  assert.match(help.reply, /\/id/);
+});
+
+test('白名单朋友私聊打上朋友标签，未放行群聊静默，群 /id 给出群 openid', async () => {
+  const llm = new FakeLLM('你好呀。');
+  const { brain, llm: fake } = makeBrain({
+    llm,
+    env: { QQ_C2C_ALLOWLIST: 'friend-1', QQ_GROUP_ALLOWLIST: 'group-1' },
+  });
+
+  const friend = await brain.handle(c2cEvent('嗨', { conversationId: 'friend-1', senderId: 'friend-1', senderName: '朋友' }));
+  assert.equal(friend.reply, '你好呀。');
+  const call = fake.chatCalls()[0];
+  assert.match(call.messages[0].content, /当前说话者是朋友\/群友，不是已确认的主人/);
+  assert.deepEqual(call.messages.at(-1), { role: 'user', content: '[朋友] 嗨' });
+
+  const blockedGroup = await brain.handle(groupEvent('有人吗', { conversationId: 'group-999', senderId: 'member-9', mentioned: true }));
+  assert.equal(blockedGroup, null);
+  assert.equal(fake.calls.length, 1);
+
+  const groupId = await brain.handle(
+    groupEvent('/id', { conversationId: 'group-999', senderId: 'member-9', mentioned: true }),
+  );
+  assert.match(groupId.reply, /你的 openid（senderId）：member-9/);
+  assert.match(groupId.reply, /会话 openid（conversationId）：group-999/);
+  assert.match(groupId.reply, /QQ_GROUP_ALLOWLIST 追加 group-999/);
+});
+
+test('群聊：未触发消息只记上下文，叫名字或 @ 时带上完整群上下文回复', async () => {
+  const llm = new FakeLLM('我觉得吃面不错。');
+  const { brain, sessions, llm: fake } = makeBrain({ llm });
+
+  const quiet = await brain.handle(groupEvent('今天中午吃什么', { mentioned: false }));
+  assert.equal(quiet, null);
+  assert.equal(fake.calls.length, 0);
+
+  const alias = await brain.handle(
+    groupEvent('大肥鱼你觉得呢', {
+      mentioned: false,
+      senderId: 'member-2',
+      senderName: '小红',
+      rawEventType: 'GROUP_MESSAGE_CREATE',
+    }),
+  );
+  assert.equal(alias.reply, '我觉得吃面不错。');
+  assert.equal(alias.meta.trigger, 'alias');
+
+  const call = fake.chatCalls()[0];
+  assert.match(call.messages[0].content, /本轮触发：在群里叫了你的名字/);
+  const userMessages = call.messages.filter((m) => m.role === 'user').map((m) => m.content);
+  assert.deepEqual(userMessages, ['[群友 小明] 今天中午吃什么', '[群友 小红] 大肥鱼你觉得呢']);
+
+  const mention = await brain.handle(
+    groupEvent('你们好', {
+      mentioned: true,
+      rawEventType: 'GROUP_AT_MESSAGE_CREATE',
+      senderId: 'owner-1',
+      senderName: '群主',
+    }),
+  );
+  assert.equal(mention.meta.trigger, 'mention');
+  const secondCall = fake.chatCalls()[1];
+  assert.match(secondCall.messages[0].content, /本轮触发：在群里 @ 了你/);
+  assert.deepEqual(secondCall.messages.at(-1), { role: 'user', content: '[主人 群主] 你们好' });
+  assert.deepEqual(secondCall.messages[0].content.includes('[主人 群主]') === false, true);
+
+  const session = await sessions.load('group', 'group-1');
+  assert.equal(session.messages.length, 5);
+  assert.equal(session.stats.replies, 2);
+});
+
+test('群聊自动接话 random：概率、冷却、每小时上限与最短长度', async () => {
+  let now = 1_000_000;
+  let roll = 0;
+  const llm = new FakeLLM('是挺热闹的。');
+  const { brain, sessions, llm: fake } = makeBrain({
+    llm,
+    clock: () => now,
+    random: () => roll,
+    env: {
+      QQ_GROUP_CHIME_MODE: 'random',
+      QQ_GROUP_CHIME_PROBABILITY: '0.5',
+      QQ_GROUP_CHIME_COOLDOWN_SEC: '60',
+      QQ_GROUP_CHIME_MAX_PER_HOUR: '2',
+      QQ_GROUP_CHIME_MIN_CHARS: '4',
+    },
+  });
+
+  const first = await brain.handle(groupEvent('今天天气真不错啊'));
+  assert.equal(first?.meta?.trigger, 'auto');
+  assert.match(fake.chatCalls()[0].messages[0].content, /自动接话/);
+  assert.match(fake.chatCalls()[0].messages[0].content, /\[NO_REPLY\]/);
+
+  now += 10_000;
+  roll = 0;
+  assert.equal(await brain.handle(groupEvent('确实挺暖和的')), null); // 冷却中
+  assert.equal(fake.chatCalls().length, 1);
+
+  now += 55_000; // 距上次发言 65 秒
+  roll = 0.9;
+  assert.equal(await brain.handle(groupEvent('大家周末去哪玩')), null); // 概率未命中
+  assert.equal(fake.chatCalls().length, 1);
+
+  roll = 0;
+  const second = await brain.handle(groupEvent('有没有人一起去看电影'));
+  assert.equal(second?.meta?.trigger, 'auto');
+  assert.equal(fake.chatCalls().length, 2);
+
+  now += 61_000;
+  roll = 0;
+  assert.equal(await brain.handle(groupEvent('那家新开的店好吃吗')), null); // 每小时上限 2
+  assert.equal(fake.chatCalls().length, 2);
+
+  now += 3_600_000; // 一小时后额度恢复、冷却也过去
+  assert.equal(await brain.handle(groupEvent('好')), null); // 消息太短
+  assert.equal(fake.chatCalls().length, 2);
+
+  const session = await sessions.load('group', 'group-1');
+  assert.equal(session.stats.judgeCalls, undefined);
+  assert.equal(session.chimeTimes.length, 2);
+});
+
+test('群聊自动接话 llm：用 judge 模型判断，遵守判断间隔，统计判断结果', async () => {
+  let now = 1_000_000;
+  let judgeText = 'YES';
+  const llm = new FakeLLM((_messages, options) => {
+    if (options.purpose === 'chime-judge') return { text: judgeText, model: 'judge', usage: null };
+    return { text: '是挺热闹的。', model: 'main', usage: null };
+  });
+  const { brain, sessions, llm: fake } = makeBrain({
+    llm,
+    clock: () => now,
+    env: {
+      QQ_GROUP_CHIME_MODE: 'llm',
+      QQ_GROUP_CHIME_COOLDOWN_SEC: '0',
+      QQ_GROUP_CHIME_MAX_PER_HOUR: '10',
+      QQ_GROUP_CHIME_JUDGE_INTERVAL_SEC: '10',
+      OPENCODE_JUDGE_MODEL: 'judge-x',
+      QQ_GROUP_CHIME_MIN_CHARS: '2',
+    },
+  });
+
+  const yes = await brain.handle(groupEvent('周末有人去爬山吗'));
+  assert.equal(yes?.meta?.trigger, 'auto');
+  const judgeCalls = fake.callsFor('chime-judge');
+  assert.equal(judgeCalls.length, 1);
+  assert.equal(judgeCalls[0].options.model, 'judge-x');
+  assert.equal(judgeCalls[0].options.temperature, 0);
+  assert.match(judgeCalls[0].messages[0].content, /只输出 YES 或 NO/);
+  assert.match(judgeCalls[0].messages[1].content, /周末有人去爬山吗/);
+  assert.equal(fake.chatCalls().length, 1);
+
+  now += 5_000;
+  judgeText = 'YES';
+  assert.equal(await brain.handle(groupEvent('我想去香山看看')), null); // 判断间隔内不重复请求
+  assert.equal(fake.callsFor('chime-judge').length, 1);
+
+  now += 15_000;
+  judgeText = 'NO';
+  assert.equal(await brain.handle(groupEvent('不过听说人特别多')), null);
+  assert.equal(fake.callsFor('chime-judge').length, 2);
+  assert.equal(fake.chatCalls().length, 1);
+
+  now += 15_000;
+  judgeText = 'YES';
+  const again = await brain.handle(groupEvent('你们谁要一起呀'));
+  assert.equal(again?.meta?.trigger, 'auto');
+  assert.equal(fake.callsFor('chime-judge').length, 3);
+  assert.equal(fake.chatCalls().length, 2);
+
+  const session = await sessions.load('group', 'group-1');
+  assert.equal(session.stats.judgeCalls, 3);
+  assert.equal(session.stats.judgeYes, 2);
+});
+
+test('模型输出 [NO_REPLY] 时保持安静且不写入 assistant 历史', async () => {
+  const llm = new FakeLLM('[NO_REPLY]');
+  const { brain, sessions } = makeBrain({ llm });
+  const result = await brain.handle(c2cEvent('嗯'));
+  assert.equal(result, null);
+  const session = await sessions.load('c2c', 'owner-1');
+  assert.equal(session.messages.length, 1);
+  assert.equal(session.messages[0].role, 'user');
+
+  // 群自动接话时模型也可以选择不插话
+  const groupLlm = new FakeLLM('[NO_REPLY]');
+  const group = makeBrain({
+    llm: groupLlm,
+    env: {
+      QQ_GROUP_CHIME_MODE: 'llm',
+      QQ_GROUP_CHIME_COOLDOWN_SEC: '0',
+      QQ_GROUP_CHIME_MIN_CHARS: '2',
+    },
+  });
+  groupLlm.handler = (_m, options) =>
+    options.purpose === 'chime-judge'
+      ? { text: 'YES', model: 'j', usage: null }
+      : { text: '[NO_REPLY]', model: 'main', usage: null };
+  const silent = await group.brain.handle(groupEvent('嗯嗯'));
+  assert.equal(silent, null);
+  const gs = await group.sessions.load('group', 'group-1');
+  assert.equal(gs.messages.every((m) => m.role === 'user'), true);
+});
+
+test('超过上下文上限时压缩旧消息为摘要，摘要进入后续 system prompt', async () => {
+  const llm = new FakeLLM((messages, options) => {
+    if (options.purpose === 'memory-summary') {
+      assert.match(messages[1].content, /【已有摘要】/);
+      assert.match(messages[1].content, /我喜欢草莓/);
+      return { text: '主人喜欢草莓，最近在修 bug。', model: 'sum', usage: null };
+    }
+    return { text: '记住啦。', model: 'main', usage: null };
+  });
+  const { brain, sessions, llm: fake } = makeBrain({
+    llm,
+    env: { HISTORY_MAX_MESSAGES: '4', HISTORY_KEEP_RECENT: '2', SUMMARY_MAX_CHARS: '500' },
+  });
+
+  await brain.handle(c2cEvent('我喜欢草莓'));
+  await brain.handle(c2cEvent('今天修了一个 bug'));
+  assert.equal(fake.callsFor('memory-summary').length, 0);
+
+  const third = await brain.handle(c2cEvent('你还记得我喜欢什么吗'));
+  assert.equal(third.reply, '记住啦。');
+  assert.equal(fake.callsFor('memory-summary').length, 1);
+  const summaryCall = fake.callsFor('memory-summary')[0];
+  assert.match(summaryCall.messages[0].content, /只记录对话中真实出现的信息/);
+
+  const session = await sessions.load('c2c', 'owner-1');
+  assert.equal(session.summary, '主人喜欢草莓，最近在修 bug。');
+  assert.ok(session.summaryUpdatedAt);
+  assert.equal(session.messages.length, 3); // 最近 2 条 + 本轮回复
+  assert.equal(session.stats.compactions, 1);
+  assert.equal(session.stats.summarized, 1);
+
+  const chatCall = fake.chatCalls()[2];
+  assert.match(chatCall.messages[0].content, /主人喜欢草莓，最近在修 bug。/);
+  assert.match(chatCall.messages[0].content, /长期记忆摘要/);
+  assert.equal(chatCall.messages.some((m) => m.content.includes('我喜欢草莓')), false);
+});
+
+test('摘要调用失败时仍正常回复并只保留最近消息', async () => {
+  const llm = new FakeLLM((_messages, options) => {
+    if (options.purpose === 'memory-summary') {
+      throw new LLMError('summary failed', { code: 'UPSTREAM', status: 500, retryable: true });
+    }
+    return { text: '嗯。', model: 'main', usage: null };
+  });
+  const { brain, sessions } = makeBrain({
+    llm,
+    env: { HISTORY_MAX_MESSAGES: '4', HISTORY_KEEP_RECENT: '2' },
+  });
+  await brain.handle(c2cEvent('一'));
+  await brain.handle(c2cEvent('二'));
+  const third = await brain.handle(c2cEvent('三'));
+  assert.equal(third.reply, '嗯。');
+  const session = await sessions.load('c2c', 'owner-1');
+  assert.equal(session.summary, '');
+  assert.equal(session.messages.length, 3);
+  assert.equal(session.stats.summarized, undefined);
+});
+
+test('SUMMARY_ENABLED=false 时只截断不调用摘要模型', async () => {
+  const llm = new FakeLLM('好。');
+  const { brain, sessions, llm: fake } = makeBrain({
+    llm,
+    env: { HISTORY_MAX_MESSAGES: '4', HISTORY_KEEP_RECENT: '2', SUMMARY_ENABLED: 'false' },
+  });
+  await brain.handle(c2cEvent('一'));
+  await brain.handle(c2cEvent('二'));
+  await brain.handle(c2cEvent('三'));
+  assert.equal(fake.callsFor('memory-summary').length, 0);
+  const session = await sessions.load('c2c', 'owner-1');
+  assert.equal(session.summary, '');
+  assert.equal(session.messages.length, 3);
+});
+
+test('指令：/ping /status /reset 不调用模型；群里只有主人能 /reset', async () => {
+  const llm = new FakeLLM('好的。');
+  const { brain, sessions, llm: fake } = makeBrain({ llm });
+
+  assert.deepEqual((await brain.handle(c2cEvent('/ping'))).reply, 'pong 🐟');
+  const status = await brain.handle(c2cEvent('/status'));
+  assert.match(status.reply, /主模型：test-model/);
+  assert.match(status.reply, /QQ 私聊/);
+  assert.match(status.reply, /当前身份：主人/);
+  assert.equal(fake.calls.length, 0);
+
+  await brain.handle(c2cEvent('记住我喜欢草莓'));
+  let session = await sessions.load('c2c', 'owner-1');
+  assert.equal(session.messages.length, 2);
+  const reset = await brain.handle(c2cEvent('/reset'));
+  assert.match(reset.reply, /放一边/);
+  session = await sessions.load('c2c', 'owner-1');
+  assert.deepEqual(session.messages, []);
+  assert.equal(fake.chatCalls().length, 1);
+
+  // 群里普通成员不能重置
+  await brain.handle(groupEvent('大肥鱼你好', { senderId: 'member-2', senderName: '小红' }));
+  const denied = await brain.handle(groupEvent('/reset', { senderId: 'member-2', senderName: '小红' }));
+  assert.match(denied.reply, /只有主人/);
+  assert.equal((await sessions.load('group', 'group-1')).messages.length, 2);
+
+  // 群主人可以
+  const ownerReset = await brain.handle(groupEvent('/reset', { senderId: 'owner-1', senderName: '群主' }));
+  assert.match(ownerReset.reply, /放一边/);
+  assert.deepEqual((await sessions.load('group', 'group-1')).messages, []);
+
+  // 未知斜杠内容当普通消息交给模型
+  const unknown = await brain.handle(c2cEvent('/开心'));
+  assert.equal(unknown.reply, '好的。');
+  assert.deepEqual(fake.chatCalls().at(-1).messages.at(-1), { role: 'user', content: '[主人] /开心' });
+});
+
+test('模型错误：给主人可排查提示、60 秒内不重复打扰、不写入 assistant 历史', async () => {
+  let now = 1_000_000;
+  const llm = new FakeLLM(() => {
+    throw new LLMError('OpenCode API 认证失败（HTTP 401），请检查 OPENCODE_API_KEY', {
+      status: 401,
+      code: 'AUTH',
+    });
+  });
+  const { brain, sessions, llm: fake } = makeBrain({
+    llm,
+    clock: () => now,
+    env: { QQ_C2C_ALLOWLIST: 'friend-1' },
+  });
+
+  const first = await brain.handle(c2cEvent('在吗'));
+  assert.match(first.reply, /OPENCODE_API_KEY/);
+  assert.equal(first.meta.error, true);
+  assert.equal(first.meta.code, 'AUTH');
+  assert.equal(first.meta.status, 401);
+
+  const second = await brain.handle(c2cEvent('还在吗'));
+  assert.equal(second, null); // 60 秒内不重复提示
+  assert.equal(fake.chatCalls().length, 2);
+
+  now += 60_001;
+  const third = await brain.handle(c2cEvent('现在呢'));
+  assert.match(third.reply, /OPENCODE_API_KEY/);
+
+  const session = await sessions.load('c2c', 'owner-1');
+  assert.equal(session.messages.every((m) => m.role === 'user'), true);
+
+  // 对朋友只给含糊提示，不暴露配置信息
+  const friend = await brain.handle(c2cEvent('嗨', { conversationId: 'friend-1', senderId: 'friend-1' }));
+  assert.match(friend.reply, /卡了一下/);
+  assert.equal(friend.reply.includes('OPENCODE_API_KEY'), false);
+
+  // 404 提示核对 URL / 模型名
+  const llm404 = new FakeLLM(() => {
+    throw new LLMError('not found', { status: 404, code: 'NOT_FOUND' });
+  });
+  const b404 = makeBrain({ llm: llm404 });
+  const reply404 = await b404.brain.handle(c2cEvent('在吗'));
+  assert.match(reply404.reply, /OPENCODE_BASE_URL/);
+  assert.match(reply404.reply, /OPENCODE_MODEL/);
+});
+
+test('本地 CLI 事件免访问限制、始终按主人处理，错误直接返回详情', async () => {
+  const llm = new FakeLLM('在呢在呢。');
+  const { brain, llm: fake } = makeBrain({ llm });
+  const result = await brain.handle(cliEvent('在吗'));
+  assert.equal(result.reply, '在呢在呢。');
+  const call = fake.chatCalls()[0];
+  assert.match(call.messages[0].content, /本地终端调试/);
+  assert.deepEqual(call.messages.at(-1), { role: 'user', content: '[主人] 在吗' });
+  assert.equal((await brain.handle(cliEvent('/status'))).reply.includes('本地终端'), true);
+
+  const failing = makeBrain({
+    llm: new FakeLLM(() => {
+      throw new LLMError('boom', { code: 'UPSTREAM', status: 500 });
+    }),
+  });
+  const err = await failing.brain.handle(cliEvent('你好'));
+  assert.match(err.reply, /^（模型调用失败：boom）/);
+});
+
+test('同一会话并发消息被串行处理，第二个请求能看到第一个的回复', async () => {
+  let releaseFirst;
+  const starts = [];
+  const llm = {
+    calls: [],
+    async chat(messages, options) {
+      this.calls.push({ messages, options });
+      starts.push(Date.now());
+      if (this.calls.length === 1) {
+        return new Promise((resolve) => {
+          releaseFirst = () => resolve({ text: '第一条回复', model: 'm', usage: null });
+        });
+      }
+      return { text: '第二条回复', model: 'm', usage: null };
+    },
+  };
+  const { brain, sessions } = makeBrain({ llm });
+  const p1 = brain.handle(c2cEvent('第一句'));
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  const p2 = brain.handle(c2cEvent('第二句'));
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.equal(llm.calls.length, 1);
+  assert.ok(releaseFirst);
+  releaseFirst();
+  assert.equal((await p1).reply, '第一条回复');
+  assert.equal((await p2).reply, '第二条回复');
+  assert.equal(llm.calls.length, 2);
+  const secondMessages = llm.calls[1].messages;
+  const texts = secondMessages.map((m) => m.content);
+  assert.ok(texts.includes('[主人] 第一句'));
+  assert.ok(texts.includes('[主人] 第二句'));
+  assert.ok(secondMessages.some((m) => m.role === 'assistant' && m.content === '第一条回复'));
+  const session = await sessions.load('c2c', 'owner-1');
+  assert.equal(session.messages.length, 4);
+});

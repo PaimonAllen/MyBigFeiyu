@@ -1,7 +1,8 @@
 MIT License
 
 Copyright (c) 2026 MyBigFeiyu contributors
-Copyright (c) 2026 dafeiyu-astrbot contributors (https://github.com/whyever77/dafeiyu-astrbot)
+Copyright (c) 2026 Tencent Connect (adapted portions from tencent-connect/dsh-qqbot)
+Copyright (c) 2026 dafeiyu-astrbot contributors (adapted persona from whyever77/dafeiyu-astrbot)
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

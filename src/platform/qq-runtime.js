@@ -1,0 +1,166 @@
+import { QQBot, messageFilter } from '@tencent-connect/qqbot-nodejs';
+import { chunkMarkdownText, truncateText } from '../util/text.js';
+import { toBrainEvent } from './qq-event.js';
+import { ReplyLimiter, isPassiveFallbackError } from './reply-limiter.js';
+
+function describeSendError(err) {
+  const parts = [];
+  if (err?.bizCode !== undefined) parts.push(`bizCode=${err.bizCode}`);
+  if (err?.httpStatus !== undefined) parts.push(`httpStatus=${err.httpStatus}`);
+  if (err?.message) parts.push(err.message);
+  return parts.join(' ') || String(err);
+}
+
+/**
+ * 发送一条回复（自动按长度切分；优先用被动回复，超限/过期时降级为主动消息）。
+ * 返回值：SDK 的 MessageResponse 数组。
+ */
+export async function sendReplyText(bot, target, text, { config, logger = null, replyLimiter = null } = {}) {
+  const limit = config?.qq?.replyChunkLimit ?? 1800;
+  const maxChunks = config?.qq?.replyMaxChunks ?? 4;
+  let chunks = chunkMarkdownText(text, limit);
+  if (chunks.length === 0) return [];
+  if (chunks.length > maxChunks) {
+    logger?.warn?.(`[qq] 回复共 ${chunks.length} 段，超过 REPLY_MAX_CHUNKS=${maxChunks}，仅发送前 ${maxChunks} 段`);
+    chunks = chunks.slice(0, maxChunks);
+    const suffix = '…（未完）';
+    chunks[chunks.length - 1] = `${truncateText(chunks[chunks.length - 1], Math.max(1, limit - suffix.length)).trimEnd()}${suffix}`;
+  }
+
+  const cleanTarget = (includeAnchor) => {
+    const out = { scope: target.scope, targetId: target.targetId };
+    if (includeAnchor) {
+      if (target.msgId) out.msgId = target.msgId;
+      else if (target.eventId) out.eventId = target.eventId;
+    }
+    return out;
+  };
+
+  let passiveAllowed = Boolean(target.msgId || target.eventId);
+  if (passiveAllowed && replyLimiter) {
+    const check = replyLimiter.checkLimit(target.msgId || target.eventId);
+    if (!check.allowed) {
+      passiveAllowed = false;
+      logger?.info?.(`[qq] 无法被动回复（${check.fallbackReason}），改用主动消息`);
+    }
+  }
+
+  const sent = [];
+  for (const chunk of chunks) {
+    const usePassive = passiveAllowed;
+    const sendTarget = cleanTarget(usePassive);
+    try {
+      const response = await bot.sendText(sendTarget, chunk);
+      sent.push(response);
+      if (usePassive && replyLimiter) replyLimiter.record(target.msgId || target.eventId);
+    } catch (err) {
+      if (usePassive && isPassiveFallbackError(err)) {
+        passiveAllowed = false;
+        logger?.info?.(`[qq] 被动回复失败（${describeSendError(err)}），改用主动消息重发`);
+        try {
+          const response = await bot.sendText(cleanTarget(false), chunk);
+          sent.push(response);
+        } catch (fallbackErr) {
+          logger?.error?.(`[qq] 主动消息重发也失败：${describeSendError(fallbackErr)}`);
+          throw fallbackErr;
+        }
+      } else {
+        throw err;
+      }
+    }
+  }
+  return sent;
+}
+
+/**
+ * 创建 QQ 官方机器人运行时：基于官方 @tencent-connect/qqbot-nodejs SDK 管理 WebSocket/Webhook、
+ * 鉴权、心跳、重连与消息收发；业务逻辑委托给 BigFeiyuBrain。
+ */
+export function createQqRuntime({ config, brain, logger }) {
+  const qq = config.qq;
+  const bot = new QQBot({
+    appId: qq.appId,
+    appSecret: qq.appSecret,
+    transport: qq.transport,
+    ...(qq.transport === 'webhook'
+      ? { webhook: { port: qq.webhook.port, path: qq.webhook.path } }
+      : {}),
+    baseUrl: qq.apiBaseUrl,
+    tokenBaseUrl: qq.tokenBaseUrl,
+    userAgent: 'MyBigFeiyu/0.1.0',
+    logger,
+  });
+
+  const replyLimiter = new ReplyLimiter({ limit: 4, ttlMs: 3600_000, maxTrackedMessages: 5000 });
+
+  // 去重（QQ 可能重复推送同一事件）并忽略机器人自己的回声
+  bot.use(messageFilter({ skipSelfEcho: true, dedup: { windowMs: 10_000, maxSize: 5000 } }));
+
+  bot.on('connection', (state, previous) => {
+    logger.debug?.(`[qq] 连接状态：${previous} → ${state}`);
+  });
+  bot.on('ready', () => logger.info('[qq] 官方网关已就绪（READY）'));
+  bot.on('resumed', () => logger.info('[qq] 已恢复会话（RESUMED）'));
+  bot.on('disconnected', (evt) => {
+    logger.warn?.(
+      `[qq] 网关断开：code=${evt?.code ?? '?'} willReconnect=${evt?.willReconnect ?? '?'}${evt?.reason ? ` reason=${evt.reason}` : ''}`,
+    );
+  });
+  bot.on('error', (err) => {
+    logger.warn?.(`[qq] SDK 可恢复错误：${err?.message || err}`);
+  });
+
+  bot.on('message', async (ctx, msg) => {
+    try {
+      const event = toBrainEvent(msg, { appId: qq.appId });
+      if (!event) {
+        logger.debug?.(`[qq] 忽略暂不支持的消息类型：${msg?.kind}`);
+        return;
+      }
+      logger.info(
+        `[qq] 收到 ${event.scope === 'group' ? '群聊' : '私聊'}消息 sender=${event.senderId} mentioned=${event.mentioned} chars=${event.content.length}${config.logContent ? ` content=${JSON.stringify(event.content.slice(0, 200))}` : ''}`,
+      );
+
+      if (qq.typingIndicator && event.scope === 'c2c' && !event.content.trim().startsWith('/')) {
+        bot.sendTyping(msg.replyTarget, 30).catch((err) => {
+          logger.debug?.(`[qq] 输入中提示发送失败（可忽略）：${err?.message || err}`);
+        });
+      }
+
+      const result = await brain.handle(event, { signal: ctx.signal });
+      if (!result?.reply) return;
+
+      if (result.meta?.error) {
+        logger.warn?.(`[brain] 回复为错误提示 code=${result.meta.code || ''} status=${result.meta.status || 0}`);
+      } else {
+        logger.info(
+          `[qq] 回复 ${event.scope === 'group' ? '群聊' : '私聊'} sender=${event.senderId} trigger=${result.meta?.trigger || '?'} chars=${result.reply.length} model=${result.meta?.model || config.llm.model}`,
+        );
+      }
+
+      try {
+        await sendReplyText(bot, msg.replyTarget, result.reply, { config, logger, replyLimiter });
+      } catch (err) {
+        logger.error(`[qq] 回复发送失败：${describeSendError(err)}`);
+      }
+    } catch (err) {
+      logger.error(`[qq] 消息处理异常：${err?.stack || err?.message || err}`);
+    }
+  });
+
+  return {
+    bot,
+    replyLimiter,
+    async start(signal) {
+      try {
+        await bot.start(signal);
+      } catch (err) {
+        logger.error(`[qq] 启动或运行失败：${describeSendError(err)}${err?.code ? ` code=${err.code}` : ''}`);
+        throw err;
+      }
+    },
+    stop() {
+      bot.stop();
+    },
+  };
+}
