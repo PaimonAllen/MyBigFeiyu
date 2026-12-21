@@ -124,6 +124,11 @@ test('StickerStore 加载目录、跳过缺失文件并可按情绪/同义词/�
   assert.equal(store.pick('困').id, '大肥鱼/103_晚安'); // 同义词 → 疲惫/晚安
   assert.equal(store.pick('大肥鱼/102_开心').id, '大肥鱼/102_开心'); // 精确 ID
   assert.equal(store.pick('GPT').id, '大肥鱼和GPT娘/105_双人整活'); // 双人套组按关键词命中
+  assert.equal(store.pick('GPT娘').pack, '大肥鱼和GPT娘');
+  assert.equal(store.pick('ChatGPT').pack, '大肥鱼和GPT娘');
+  assert.equal(store.pick('GPT娘 整活').id, '大肥鱼和GPT娘/105_双人整活');
+  assert.equal(store.pick('整活').pack, '大肥鱼'); // 普通关键词默认只用单人表情
+  assert.equal(store.pick('整活', { context: '他们在聊GPT娘' }).pack, '大肥鱼和GPT娘'); // 语境提到 GPT娘才启用双人
 
   // 最近用过的会被避开（没有其他同分强匹配时改挑其他表情）
   const next = store.pick('吃瓜', { excludeIds: ['大肥鱼/101_吃瓜'] });

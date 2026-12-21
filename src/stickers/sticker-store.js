@@ -248,12 +248,20 @@ export class StickerStore {
     const rawQuery = String(query ?? '').trim();
     const terms = expandTerms(rawQuery);
     const exclude = new Set(Array.isArray(excludeIds) ? excludeIds : []);
-    const allowPair = /gpt|openai|chatgpt|白龙|双人|两人/i.test(`${rawQuery}\n${context}`);
+    const pairExplicit = /gpt|openai|chatgpt|白龙|双人|两人/i.test(rawQuery);
+    const pairMention =
+      pairExplicit || /gpt|openai|chatgpt|白龙|双人|两人/i.test(String(context ?? ''));
+    const pairPack = this.stickers.filter((s) => s.pack !== '大肥鱼');
     const singlePack = this.stickers.filter((s) => s.pack === '大肥鱼');
-    const base = allowPair || singlePack.length === 0 ? this.stickers : singlePack;
+    let base;
+    if (pairExplicit && pairPack.length > 0) base = pairPack;
+    else if (pairMention && pairPack.length > 0) base = this.stickers;
+    else base = singlePack.length > 0 ? singlePack : this.stickers;
     const scored = base.map((sticker) => ({
       sticker,
-      score: this.score(sticker, terms, rawQuery, context),
+      score:
+        this.score(sticker, terms, rawQuery, context) +
+        (pairMention && sticker.pack !== '大肥鱼' ? 18 : 0),
     }));
     const positive = scored.filter((x) => x.score > 0);
     let candidates = positive.filter((x) => !exclude.has(x.sticker.id));

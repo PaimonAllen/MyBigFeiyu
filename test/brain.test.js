@@ -730,6 +730,7 @@ test('表情包：模型带 [表情:关键词] 时挑本地表情，正文/历�
   assert.match(systemPrompt, /GIF 表情包/);
   assert.match(systemPrompt, /\[表情:关键词\]/);
   assert.match(systemPrompt, /不要每句都加/);
+  assert.match(systemPrompt, /GPT娘/);
 
   let session = await sessions.load('c2c', 'owner-1');
   assert.equal(session.messages[1].content, '好耶，鱼鱼也来围观～\n[表情:吃瓜]');

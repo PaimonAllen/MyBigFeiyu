@@ -158,7 +158,7 @@ npm start
 | `/reset` | 清空当前会话上下文 + 记忆摘要（**保留经验笔记**） | 私聊：放行用户；群聊：仅主人 |
 | `/learn <内容>` | 教鱼鱼一条本会话的相处偏好，写入经验笔记 | 仅主人 |
 | `/lessons` | 查看本会话当前的经验笔记 | 仅主人 |
-| `/表情 [关键词]`（或 `/sticker`） | 直接让鱼鱼发一张大肥鱼表情包；可带情绪/场景词（如 `/表情 摸鱼`、`/sticker 开心`），不带关键词则随机挑一张 | 放行的会话 |
+| `/表情 [关键词]`（或 `/sticker`） | 直接让鱼鱼发一张大肥鱼表情包；可带情绪/场景词（如 `/表情 摸鱼`、`/sticker 开心`），不带关键词则随机挑一张。关键词里带 **`GPT娘` / `GPT` / `ChatGPT` / `OpenAI` / `白龙` / `双人`** 时改从 36 张「大肥鱼和 GPT娘」双人表情里挑，例如 `/表情 GPT娘 比心`、`/表情 GPT娘 干杯`；普通关键词默认只用 286 张单人表情 | 放行的会话 |
 
 未知的 `/xxx` 会当普通消息交给模型。
 
@@ -181,6 +181,7 @@ npm run analyze-memory -- --hours 1
 - `logs/mybigfeiyu.log`：默认只记录元信息（会话、字数、触发方式、耗时等），`LOG_CONTENT=false` 不写聊天正文。
 - 你发送的消息、记忆摘要与经验笔记会发给你配置的 OpenCode 接口（以及 QQ 官方服务器），请按各自隐私政策与群规使用。
 - `data/sessions/` 里的会话文件还会保存最近用过的表情 ID（`recentStickers`，用于避免连续重复）；`/reset` 会一并清空。
+- 表情包分两套：**大肥鱼单人 286 张**（默认）与 **大肥鱼和 GPT娘双人 36 张**（关键词或语境提到 `GPT娘`/`GPT`/`ChatGPT`/`OpenAI`/`白龙`/`双人` 时启用）。两套都已下载在本地；只补下载双人套组可运行 `node scripts/fetch-nekowhale-stickers.mjs --pack "大肥鱼和GPT娘"`。
 - 表情包素材从 `bot/assets/stickers/nekowhale/gif/` 读取（被 `.gitignore` 忽略），仅在机器人本机使用；使用时请遵守作者的非商业分享许可，详见 [`bot/assets/stickers/nekowhale/ATTRIBUTION.md`](bot/assets/stickers/nekowhale/ATTRIBUTION.md)。
 - 建议只在自己的可信群使用；机器人输出由模型生成，平台要求开发者对内容负责，请遵守 QQ 机器人运营规范并做好内容管理。
 

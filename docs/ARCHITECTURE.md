@@ -10,7 +10,7 @@
 | `src/memory/session-store.js` | 每个会话一份 JSON 持久化 | 文件名 `scope_sha256[:20].json`；临时文件 + rename 原子替换；损坏文件回退新会话；字段规范化；保存 `summary` / `lessons` / `stats` |
 | `src/memory/chat-archive.js` | 本地聊天归档 | `data/chatlogs/chat-YYYY-MM-DD.jsonl`（北京时间按天）；串行队列追加入站消息与回复；按时间范围读取并容忍损坏行 |
 | `src/memory/memory-analyzer.js` | 每小时记忆分析 + 学习式自我改进 | 读取归档增量 → 按会话汇总 transcript → 模型返回 `{summary, lessons}` → 更新会话文件；`analysis-state.json` 记录上次游标；启动补跑 + 定时器 |
-| `src/stickers/sticker-store.js` | 本地大肥鱼表情包目录与检索 | 加载 `catalog.json` 与 GIF 路径；按情绪/同义词/标签/场景/语境评分；避开最近用过的表情；双人套组仅相关时启用 |
+| `src/stickers/sticker-store.js` | 本地大肥鱼表情包目录与检索 | 加载 `catalog.json` 与 GIF 路径；按情绪/同义词/标签/场景/语境评分；避开最近用过的表情；普通关键词只用单人 286 张，关键词/语境提到 GPT娘等才启用双人 36 张 |
 | `src/persona.js` | 读取带 frontmatter 的人设 Markdown | 按 mtime 热加载；正文与元信息分离；空/过短报错 |
 | `src/brain.js` | 平台无关的业务核心 | 会话串行锁 → 访问控制/指令 → 触发判定 → 上下文压缩 → system prompt → 模型 → 解析 `[NO_REPLY]` → 保存历史 |
 | `src/platform/qq-event.js` | QQ SDK 入站消息 → Brain 事件 | 仅支持 `c2c` / `group`；@ 判定；昵称回退；清理 `<@...>` 与附件标记 |
