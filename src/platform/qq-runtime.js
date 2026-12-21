@@ -117,8 +117,9 @@ export function createQqRuntime({ config, brain, logger }) {
         logger.debug?.(`[qq] 忽略暂不支持的消息类型：${msg?.kind}`);
         return;
       }
+      const groupInfo = event.scope === 'group' ? ` group=${event.conversationId}` : '';
       logger.info(
-        `[qq] 收到 ${event.scope === 'group' ? '群聊' : '私聊'}消息 sender=${event.senderId} rawType=${event.rawEventType || '?'} mentioned=${event.mentioned} chars=${event.content.length} rawChars=${typeof msg?.content === 'string' ? msg.content.length : 0} mentions=${Array.isArray(msg?.mentions) ? msg.mentions.length : 0} attachments=${Array.isArray(msg?.attachments) ? msg.attachments.length : 0}${config.logContent ? ` content=${JSON.stringify(event.content.slice(0, 200))}` : ''}`,
+        `[qq] 收到 ${event.scope === 'group' ? '群聊' : '私聊'}消息 sender=${event.senderId}${groupInfo} rawType=${event.rawEventType || '?'} mentioned=${event.mentioned} chars=${event.content.length} rawChars=${typeof msg?.content === 'string' ? msg.content.length : 0} mentions=${Array.isArray(msg?.mentions) ? msg.mentions.length : 0} attachments=${Array.isArray(msg?.attachments) ? msg.attachments.length : 0}${config.logContent ? ` content=${JSON.stringify(event.content.slice(0, 200))}` : ''}`,
       );
 
       if (qq.typingIndicator && event.scope === 'c2c' && !event.content.trim().startsWith('/')) {
