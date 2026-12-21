@@ -45,6 +45,23 @@ test('toBrainEvent 转换群聊消息：@ 标记、昵称、附件与机器人�
   assert.equal(event.senderIsBot, false);
 });
 
+test('toBrainEvent 群 @ 空内容时有兜底文本，不会当成空消息丢弃', () => {
+  const event = toBrainEvent(
+    {
+      kind: 'group',
+      rawEventType: 'GROUP_AT_MESSAGE_CREATE',
+      senderId: 'M1',
+      groupOpenid: 'G1',
+      content: '<@!bot-openid>',
+      mentions: [{ member_openid: 'bot-openid', is_you: true }],
+      messageId: 'msg-empty-at',
+    },
+    { appId: 'app123' },
+  );
+  assert.equal(event.mentioned, true);
+  assert.equal(event.content, '[对方@了你一下，没有附带文字]');
+});
+
 test('toBrainEvent 群 @ 事件一定视为 mentioned，并支持昵称回退', () => {
   const event = toBrainEvent(
     {

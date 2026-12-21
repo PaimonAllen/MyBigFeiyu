@@ -22,7 +22,9 @@ export function toBrainEvent(msg, { appId } = {}) {
   if (msg.kind === 'group') {
     if (!msg.groupOpenid || !msg.senderId) return null;
     const mentioned = isGroupSelfMentioned(msg, appId);
-    const content = normalizeInboundContent(msg, { appId });
+    let content = normalizeInboundContent(msg, { appId });
+    // 群里只 @ 一下、或者内容只包含 @ 标记时，给模型一个可理解的兜底文本，避免被当成空消息忽略
+    if (!content && mentioned) content = '[对方@了你一下，没有附带文字]';
     const senderName =
       msg.senderName ||
       msg.author?.name ||
