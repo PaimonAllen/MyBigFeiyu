@@ -12,7 +12,7 @@
 | `src/memory/memory-analyzer.js` | 每小时记忆分析 + 学习式自我改进 | 读取归档增量 → 按会话汇总 transcript → 模型返回 `{summary, lessons}` → 更新会话文件；`analysis-state.json` 记录上次游标；启动补跑 + 定时器 |
 | `src/activity.js` | 群聊活跃度五档 | `ACTIVITY_LEVELS`（安静/低/中/高/拉满）；`/频率` 参数解析（数字/中文/别名/默认）；按 `session.activityLevel` 合并 `.env` 全局 `QQ_GROUP_CHIME_*` 配置 |
 | `src/news.js` | 新闻抓取与改写提示词 | 内置 RSS 解析 + 5 分钟缓存；`/今日新闻` 抓 Google 头条（过滤沉重内容）回退 IT之家/中新网；`/今日核爆` 抓量子位/Google 科技与 AI/IT之家并过滤广告政策；提供鱼鱼口吻与「新智元/核弹瘫坐」提示词 |
-| `src/weather.js` | 天气查询 | Open-Meteo 地理编码 + 当前/今日预报（免密钥）；WMO 天气代码转中文/emoji、风向换算、10 分钟内存缓存、常见外国城市中文名别名；`formatWeather()` 输出带 Open-Meteo 署名的 4 行播报 |
+| `src/weather.js` | 天气查询 | Open-Meteo 地理编码 + 当前天气 + 今天/明天/后天三天预报（免密钥）；WMO 天气代码转中文/emoji、风向换算、日期（月日+星期）格式化、10 分钟内存缓存、常见外国城市中文名别名；`formatWeather()` 输出带 Open-Meteo 署名的每日预报播报 |
 | `src/stickers/sticker-store.js` | 本地表情包目录（多套组）与检索 | 扫描 `STICKER_DIR` 下各子目录 `catalog.json`（也兼容单目录）；按当前人设 `defaultPack`（大肥鱼 286 / 哈基米 188）+ 套组/情绪/同义词/标签/场景/语境评分；避开最近用过的；普通关键词只挑默认套组，关键词或语境命中其他套组（大肥鱼、GPT娘双人、电棍 Otto、超时空辉夜姬、哈基米、奶龙/奶蛙）才启用对应套组（286 / 36 / 33 / 617 / 188 / 1494 张）；`pickMany(query, count, { strictQuery })` 批量挑不重复表情（1~30），带具体关键词时严格只取命中项 |
 | `src/persona.js` | 多预设人设读取与切换 | 默认 `PERSONA_FILE`（大肥鱼），扫描 `bot/persona/*.md` 生成可选人设（跳过 NOTICE/README，支持 `aliases`/`default_stickers`/`avatar`）；按 mtime 热加载；`/修改人设` 选择写入 `data/persona-state.json`（含默认表情包/头像元数据）并同步 `data/active-avatar.png`，跨重启生效 |
 | `src/brain.js` | 平台无关的业务核心 | 会话串行锁 → 访问控制/指令 → 触发判定 → 上下文压缩 → system prompt → 模型 → 解析 `[NO_REPLY]` → 保存历史 |

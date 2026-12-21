@@ -1278,10 +1278,37 @@ test('人设联动：切换哈基米时默认表情包与本地头像一起切�
 
 test('指令：/天气 城市名 查询当前与今日天气，支持别名/用法/容错', async () => {
   const calls = [];
+  const days = [
+    {
+      date: '2026-12-21',
+      emoji: '🌤️',
+      text: '晴间多云',
+      min: -6.1,
+      max: 2.3,
+      precipitationProbability: 5,
+    },
+    {
+      date: '2026-12-22',
+      emoji: '☀️',
+      text: '晴',
+      min: -4,
+      max: 4.4,
+      precipitationProbability: 0,
+    },
+    {
+      date: '2026-12-23',
+      emoji: '☁️',
+      text: '阴',
+      min: -1.2,
+      max: 5.5,
+      precipitationProbability: 20,
+    },
+  ];
   const sample = {
     city: '北京',
     place: { name: '北京', admin1: '北京市', country: '中国' },
     current: {
+      date: '2026-12-21',
       emoji: '🌤️',
       text: '晴间多云',
       temperature: -3.9,
@@ -1291,13 +1318,10 @@ test('指令：/天气 城市名 查询当前与今日天气，支持别名/用�
       windSpeed: 0.4,
       windDirection: 277,
     },
-    today: {
-      emoji: '🌤️',
-      text: '晴间多云',
-      min: -6.1,
-      max: 2.3,
-      precipitationProbability: 5,
-    },
+    days,
+    today: days[0],
+    tomorrow: days[1],
+    dayAfterTomorrow: days[2],
   };
   const weather = {
     async getByCity(city) {
@@ -1312,8 +1336,10 @@ test('指令：/天气 城市名 查询当前与今日天气，支持别名/用�
   const r = await brain.handle(c2cEvent('/天气 北京'));
   assert.equal(r.meta.command, 'weather');
   assert.equal(r.meta.city, '北京');
-  assert.match(r.reply, /北京 当前天气 🌤️ 晴间多云，气温 -4°C（体感 -7°C）/);
-  assert.match(r.reply, /今天 🌤️ 晴间多云，-6~2°C，降水概率 5%/);
+  assert.match(r.reply, /北京 12月21日（周一） 当前天气 🌤️ 晴间多云，气温 -4°C（体感 -7°C）/);
+  assert.match(r.reply, /今天 12月21日（周一） 🌤️ 晴间多云，-6~2°C，降水概率 5%/);
+  assert.match(r.reply, /明天 12月22日（周二） ☀️ 晴，-4~4°C，降水概率 0%/);
+  assert.match(r.reply, /后天 12月23日（周三） ☁️ 阴，-1~6°C，降水概率 20%/);
   assert.match(r.reply, /Open-Meteo/);
   assert.equal(llm.chatCalls().length, 0);
 
@@ -1327,7 +1353,7 @@ test('指令：/天气 城市名 查询当前与今日天气，支持别名/用�
   // 群聊普通成员也可用
   const grp = await brain.handle(groupEvent('/天气 北京'));
   assert.equal(grp.meta.command, 'weather');
-  assert.match(grp.reply, /北京 当前天气/);
+  assert.match(grp.reply, /北京 12月21日（周一） 当前天气/);
 
   // 缺城市名 / 找不到城市 / 接口失败
   const usage = await brain.handle(c2cEvent('/天气'));

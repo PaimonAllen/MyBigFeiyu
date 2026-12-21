@@ -193,7 +193,7 @@ export class WeatherFetcher {
         'temperature_2m,relative_humidity_2m,apparent_temperature,precipitation,weather_code,wind_speed_10m,wind_direction_10m',
       daily: 'weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max',
       timezone: 'auto',
-      forecast_days: '1',
+      forecast_days: '3',
       wind_speed_unit: 'ms',
     });
     const data = await this.requestJson(`${this.forecastBaseUrl}?${params.toString()}`);
@@ -201,11 +201,26 @@ export class WeatherFetcher {
     const daily = data?.daily;
     if (!current || !daily) throw new Error('天气接口返回数据不完整');
     const currentCode = describeWeatherCode(current.weather_code);
-    const dailyCode = describeWeatherCode(Array.isArray(daily.weather_code) ? daily.weather_code[0] : daily.weather_code);
+    const at = (value, index) => (Array.isArray(value) ? value[index] : index === 0 ? value : undefined);
+    const dayCount = Array.isArray(daily.time) ? Math.min(3, Math.max(1, daily.time.length)) : 1;
+    const days = [];
+    for (let i = 0; i < dayCount; i += 1) {
+      const code = Number(at(daily.weather_code, i));
+      const codeInfo = describeWeatherCode(code);
+      days.push({
+        date: typeof at(daily.time, i) === 'string' ? at(daily.time, i) : '',
+        weatherCode: code,
+        max: Number(at(daily.temperature_2m_max, i)),
+        min: Number(at(daily.temperature_2m_min, i)),
+        precipitationProbability: Number(at(daily.precipitation_probability_max, i)),
+        ...codeInfo,
+      });
+    }
     return {
       place,
       current: {
         time: current.time || '',
+        date: String(current.time || '').slice(0, 10) || days[0]?.date || '',
         temperature: Number(current.temperature_2m),
         apparent: Number(current.apparent_temperature),
         humidity: Number(current.relative_humidity_2m),
@@ -215,15 +230,10 @@ export class WeatherFetcher {
         weatherCode: Number(current.weather_code),
         ...currentCode,
       },
-      today: {
-        weatherCode: Number(Array.isArray(daily.weather_code) ? daily.weather_code[0] : daily.weather_code),
-        max: Number(Array.isArray(daily.temperature_2m_max) ? daily.temperature_2m_max[0] : daily.temperature_2m_max),
-        min: Number(Array.isArray(daily.temperature_2m_min) ? daily.temperature_2m_min[0] : daily.temperature_2m_min),
-        precipitationProbability: Array.isArray(daily.precipitation_probability_max)
-          ? Number(daily.precipitation_probability_max[0])
-          : Number(daily.precipitation_probability_max),
-        ...dailyCode,
-      },
+      days,
+      today: days[0],
+      tomorrow: days[1] || null,
+      dayAfterTomorrow: days[2] || null,
     };
   }
 
@@ -255,8 +265,24 @@ function isSameRegion(admin1, city) {
   return a === c || a.startsWith(c) || c.startsWith(a.replace(/[省市自治区特别行政区]$/, ''));
 }
 
+const WEEKDAYS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
+const DAY_LABELS = ['今天', '明天', '后天'];
+
+export function formatDateLabel(dateStr) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(dateStr ?? '').trim());
+  if (!match) return '';
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  if (Number.isNaN(date.getTime())) return '';
+  return `${month}月${day}日（${WEEKDAYS[date.getUTCDay()]}）`;
+}
+
 export function formatWeather(data) {
-  if (!data?.current || !data?.today || !data?.place) return '暂时没有查到天气数据呢。';
+  if (!data?.current || !data?.place) return '暂时没有查到天气数据呢。';
+  const days = Array.isArray(data.days) && data.days.length > 0 ? data.days : data.today ? [data.today] : [];
+  if (days.length === 0) return '暂时没有查到天气数据呢。';
   const city = data.city || data.place.name || '当地';
   const region = [];
   if (data.place.country && data.place.country !== '中国') {
@@ -266,22 +292,28 @@ export function formatWeather(data) {
   }
   const label = region.length > 0 ? `${city}（${region.join(' · ')}）` : city;
   const cur = data.current;
-  const today = data.today;
   const temp = roundTemp(cur.temperature);
   const feels = roundTemp(cur.apparent);
   const humidity = Number.isFinite(cur.humidity) ? Math.round(cur.humidity) : null;
   const wind = formatNumber(cur.windSpeed, 1);
   const precip = formatNumber(cur.precipitation, 1);
+  const currentDate = formatDateLabel(cur.date || cur.time || days[0].date);
   const lines = [
-    `${label} 当前天气 ${cur.emoji} ${cur.text}，气温 ${temp ?? '?'}°C（体感 ${feels ?? '?'}°C）`,
+    `${label} ${currentDate ? `${currentDate} ` : ''}当前天气 ${cur.emoji} ${cur.text}，气温 ${temp ?? '?'}°C（体感 ${feels ?? '?'}°C）`,
     `湿度 ${humidity ?? '?'}% · ${describeWindDirection(cur.windDirection)} ${wind ?? '?'} m/s · 当前降水 ${precip ?? '0'} mm`,
   ];
-  const min = roundTemp(today.min);
-  const max = roundTemp(today.max);
-  const prob = Number.isFinite(today.precipitationProbability)
-    ? `，降水概率 ${Math.round(today.precipitationProbability)}%`
-    : '';
-  lines.push(`今天 ${today.emoji} ${today.text}，${min ?? '?'}~${max ?? '?'}°C${prob}`);
+  for (let i = 0; i < Math.min(3, days.length); i += 1) {
+    const day = days[i];
+    const dateLabel = formatDateLabel(day.date);
+    const min = roundTemp(day.min);
+    const max = roundTemp(day.max);
+    const prob = Number.isFinite(day.precipitationProbability)
+      ? `，降水概率 ${Math.round(day.precipitationProbability)}%`
+      : '';
+    lines.push(
+      `${DAY_LABELS[i]} ${dateLabel ? `${dateLabel} ` : ''}${day.emoji} ${day.text}，${min ?? '?'}~${max ?? '?'}°C${prob}`,
+    );
+  }
   lines.push('（数据来源：Open-Meteo）');
   return lines.join('\n');
 }

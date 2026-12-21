@@ -4,6 +4,7 @@ import {
   WeatherFetcher,
   describeWeatherCode,
   describeWindDirection,
+  formatDateLabel,
   formatWeather,
 } from '../src/weather.js';
 
@@ -32,10 +33,11 @@ const FORECAST_BEIJING = {
     wind_direction_10m: 277,
   },
   daily: {
-    weather_code: [1],
-    temperature_2m_max: [2.3],
-    temperature_2m_min: [-6.1],
-    precipitation_probability_max: [5],
+    time: ['2026-12-21', '2026-12-22', '2026-12-23'],
+    weather_code: [1, 0, 3],
+    temperature_2m_max: [2.3, 4.4, 5.5],
+    temperature_2m_min: [-6.1, -4.0, -1.2],
+    precipitation_probability_max: [5, 0, 20],
   },
 };
 
@@ -61,6 +63,7 @@ test('WeatherFetcher：地理编码 + 当前/今日天气解析，命中缓存�
   assert.match(calls[1], /latitude=39\.9075/);
   assert.match(calls[1], /longitude=116\.39723/);
   assert.match(calls[1], /timezone=auto/);
+  assert.match(calls[1], /forecast_days=3/);
   assert.match(calls[1], /wind_speed_unit=ms/);
 
   assert.equal(data.city, '北京');
@@ -68,15 +71,25 @@ test('WeatherFetcher：地理编码 + 当前/今日天气解析，命中缓存�
   assert.equal(data.current.weatherCode, 1);
   assert.equal(data.current.text, '晴间多云');
   assert.equal(data.current.emoji, '🌤️');
+  assert.equal(data.current.date, '2026-12-21');
   assert.equal(data.current.temperature, -3.9);
+  assert.equal(data.days.length, 3);
+  assert.equal(data.today.date, '2026-12-21');
   assert.equal(data.today.max, 2.3);
   assert.equal(data.today.min, -6.1);
   assert.equal(data.today.precipitationProbability, 5);
+  assert.equal(data.tomorrow.date, '2026-12-22');
+  assert.equal(data.tomorrow.text, '晴');
+  assert.equal(data.dayAfterTomorrow.date, '2026-12-23');
+  assert.equal(data.dayAfterTomorrow.text, '阴');
+  assert.equal(data.dayAfterTomorrow.precipitationProbability, 20);
 
   const text = formatWeather(data);
-  assert.match(text, /北京 当前天气 🌤️ 晴间多云，气温 -4°C（体感 -7°C）/);
+  assert.match(text, /北京 12月21日（周一） 当前天气 🌤️ 晴间多云，气温 -4°C（体感 -7°C）/);
   assert.match(text, /湿度 51% · 西风 0\.4 m\/s · 当前降水 0 mm/);
-  assert.match(text, /今天 🌤️ 晴间多云，-6~2°C，降水概率 5%/);
+  assert.match(text, /今天 12月21日（周一） 🌤️ 晴间多云，-6~2°C，降水概率 5%/);
+  assert.match(text, /明天 12月22日（周二） ☀️ 晴，-4~4°C，降水概率 0%/);
+  assert.match(text, /后天 12月23日（周三） ☁️ 阴，-1~6°C，降水概率 20%/);
   assert.match(text, /数据来源：Open-Meteo/);
 
   // 缓存命中：不重复请求
@@ -122,10 +135,11 @@ test('WeatherFetcher：常见外国城市中文名别名、找不到城市与错
         wind_direction_10m: 0,
       },
       daily: {
-        weather_code: [95],
-        temperature_2m_max: [15],
-        temperature_2m_min: [8],
-        precipitation_probability_max: [80],
+        time: ['2026-12-21', '2026-12-22', '2026-12-23'],
+        weather_code: [95, 61, 0],
+        temperature_2m_max: [15, 10, 12],
+        temperature_2m_min: [8, 5, 4],
+        precipitation_probability_max: [80, 60, 0],
       },
     });
   };
@@ -135,9 +149,11 @@ test('WeatherFetcher：常见外国城市中文名别名、找不到城市与错
   assert.match(calls[0], /name=New\+York|name=New%20York/);
   assert.equal(ny.city, '纽约');
   const text = formatWeather(ny);
-  assert.match(text, /纽约（美国） 当前天气 ⛈️ 雷阵雨，气温 13°C/);
+  assert.match(text, /纽约（美国） 12月21日（周一） 当前天气 ⛈️ 雷阵雨，气温 13°C/);
   assert.match(text, /北风 5\.5 m\/s/);
-  assert.match(text, /今天 ⛈️ 雷阵雨，8~15°C，降水概率 80%/);
+  assert.match(text, /今天 12月21日（周一） ⛈️ 雷阵雨，8~15°C，降水概率 80%/);
+  assert.match(text, /明天 12月22日（周二） 🌧️ 小雨，5~10°C，降水概率 60%/);
+  assert.match(text, /后天 12月23日（周三） ☀️ 晴，4~12°C，降水概率 0%/);
 
   const missing = await weather.getByCity('不存在的城市名xyz');
   assert.equal(missing, null);
@@ -169,5 +185,9 @@ test('天气 WMO 代码与风向换算', () => {
   assert.equal(describeWindDirection(225), '西南风');
   assert.equal(describeWindDirection(359), '北风');
   assert.equal(describeWindDirection('abc'), '风向不定');
+  assert.equal(formatDateLabel('2026-12-21'), '12月21日（周一）');
+  assert.equal(formatDateLabel('2027-01-01T08:00'), '1月1日（周五）');
+  assert.equal(formatDateLabel(''), '');
+  assert.equal(formatDateLabel('not-a-date'), '');
   assert.equal(formatWeather(null), '暂时没有查到天气数据呢。');
 });
