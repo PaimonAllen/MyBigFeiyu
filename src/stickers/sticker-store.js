@@ -65,6 +65,8 @@ const PACK_ALIASES = [
   { pack: '大肥鱼和GPT娘', re: /chatgpt|gpt娘|gpt|openai|白龙|双人|两人/i },
   { pack: '电棍', re: /电棍|otto|稳健棍|吉吉国王|侯国玉|吉吉国民|吉吉国/i },
   { pack: '超时空辉夜姬', re: /超时空辉夜姬|超かぐや姫|かぐや姫|辉夜姬|kaguya/i },
+  { pack: '哈基米', re: /哈基米|hachimi|gemini娘|gemini猫|gemini|猫娘|猫猫|紫猫/i },
+  { pack: '大肥鱼', re: /大肥鱼|鱼鱼|肥鱼|dafeiyu|bigfish/i },
 ];
 
 /** 回复语境里的常见词 → 情绪（只做小幅加分，避免压过显式关键词） */
@@ -282,22 +284,26 @@ export class StickerStore {
 
   /**
    * 根据关键词（情绪/场景/名字/ID）挑一张表情；同一会话最近用过的会被避开。
-   * - 关键词里带某个套组的名字或别名（如「电棍」「GPT娘」）→ 只从该套组挑；
-   * - 普通关键词默认只用单人「大肥鱼」，语境提到其他套组时才把对应套组加入候选；
+   * - `defaultPack` 指定当前人设的默认表情套组（如大肥鱼人设=大肥鱼、哈基米人设=哈基米），未传时回退大肥鱼；
+   * - 关键词里带某个套组的名字或别名（如「电棍」「GPT娘」「哈基米」「大肥鱼」）→ 只从该套组挑；
+   * - 普通关键词默认只用当前默认套组，语境提到其他套组时才把对应套组加入候选；
    * - 没有命中关键词时会用回复语境辅助，再不行就从候选套组里随机挑一张。
    */
-  pick(query, { context = '', excludeIds = [], random = this.random } = {}) {
+  pick(query, { context = '', excludeIds = [], random = this.random, defaultPack: preferredPack = null } = {}) {
     if (this.stickers.length === 0) return null;
     const rawQuery = String(query ?? '').trim();
     const exclude = new Set(Array.isArray(excludeIds) ? excludeIds : []);
     const packNames = [...new Set(this.stickers.map((s) => s.pack))];
-    const defaultPack = packNames.includes('大肥鱼')
-      ? '大肥鱼'
-      : packNames.sort(
-          (a, b) =>
-            this.stickers.filter((s) => s.pack === b).length -
-            this.stickers.filter((s) => s.pack === a).length,
-        )[0];
+    const defaultPack =
+      preferredPack && packNames.includes(preferredPack)
+        ? preferredPack
+        : packNames.includes('大肥鱼')
+          ? '大肥鱼'
+          : packNames.sort(
+              (a, b) =>
+                this.stickers.filter((s) => s.pack === b).length -
+                this.stickers.filter((s) => s.pack === a).length,
+            )[0];
 
     const matchPacks = (text) => {
       const matched = new Set();

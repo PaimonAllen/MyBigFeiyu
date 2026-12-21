@@ -203,6 +203,26 @@ export class BigFeiyuBrain {
     return Boolean(this.config.stickerEnabled && this.stickers && this.stickers.available);
   }
 
+  async getActivePersonaSafe() {
+    try {
+      return await this.personaStore.get();
+    } catch {
+      return null;
+    }
+  }
+
+  defaultStickerPackFor(persona) {
+    const fromMeta = persona?.meta?.default_stickers || persona?.defaultStickers;
+    if (typeof fromMeta === 'string' && fromMeta.trim()) return fromMeta.trim();
+    if (persona?.presetId === 'hachimi') return '哈基米';
+    return '大肥鱼';
+  }
+
+  personaAvatarFor(persona) {
+    const rel = persona?.meta?.avatar || persona?.avatar;
+    return typeof rel === 'string' ? rel.trim() : '';
+  }
+
   addLesson(session, text) {
     const cleaned = truncateText(String(text ?? '').replace(/\s+/g, ' ').trim(), this.config.lessonsMaxChars);
     if (!cleaned) return false;
@@ -279,7 +299,7 @@ export class BigFeiyuBrain {
       {
         role: 'system',
         content:
-          '你是 QQ 群聊的“该不该自然插话”判断器。「蓝色大肥鱼（鱼鱼）」是一只阳光活泼、好奇、爱夸夸、会撒娇的小鲸鱼娘女仆，正作为群友待在群里。' +
+          '你是 QQ 群聊的“该不该自然插话”判断器。当前人设是一位活泼合群、好奇的群友，正待在群里。' +
           '请判断她现在自然插一句是否合适。她是一个活泼合群的群友，不用等到话题特别精彩；只要气氛轻松、有人分享日常/吃的/玩的、提问、吐槽或大家聊得热络，通常就值得接一句。' +
           '适合（倾向 YES）：日常闲聊、分享生活、聊吃的玩的、有人提问或求助、轻松吐槽、气氛热闹。' +
           '不适合（NO）：明显是两个人私下对话、严肃伤心/争吵/敏感话题、广告刷屏、信息残缺看不懂、问题已经有人回答完、刚刚闹过不愉快。' +
@@ -395,20 +415,21 @@ export class BigFeiyuBrain {
     ];
     if (trigger === 'auto') {
       lines.push(
-        '- 这是「自动接话」：没有人 @ 你或叫你的名字，但主人和群友正在聊天。请像活泼合群的鱼鱼一样，积极自然地加入轻松话题，通常一到两句、带上鱼鱼的情绪和小反应；只有明显不适合插话时才输出 [NO_REPLY]。',
+        '- 这是「自动接话」：没有人 @ 你或叫你的名字，但主人和群友正在聊天。请保持当前人设的口吻，像活泼合群的群友一样积极自然地加入轻松话题，通常一到两句；只有明显不适合插话时才输出 [NO_REPLY]。',
       );
     } else {
       lines.push('- 这是直接发给你的消息，请正常回应；确实完全不需要回应时才输出 [NO_REPLY]。');
     }
+    const defaultPack = this.defaultStickerPackFor(persona);
     lines.push(
       this.stickersAvailable()
-        ? '- 你的实际能力：可以收发文字消息，也能通过程序发送本地表情包（蓝色大肥鱼、GPT娘、电棍、超时空辉夜姬等 GIF/梗图），靠对话与下方记忆思考。没有语音、QQ 空间、联网搜索、查看图片/视频或操作设备等工具；不要声称做了这些事，也不要假装自己画了表情包或发了别的图片。'
+        ? '- 你的实际能力：可以收发文字消息，也能通过程序发送本地表情包（蓝色大肥鱼、哈基米/Gemini猫猫娘、GPT娘、电棍、超时空辉夜姬等 GIF/梗图），靠对话与下方记忆思考。没有语音、QQ 空间、联网搜索、查看图片/视频或操作设备等工具；不要声称做了这些事，也不要假装自己画了表情包或发了别的图片。'
         : '- 你的实际能力：只能收发纯文本消息（可使用普通 emoji 或颜文字），靠对话与下方记忆思考。没有语音、图片、QQ 空间、联网搜索、查看图片/视频或操作设备等工具；不要声称做了这些事。',
       `- 长期记忆摘要（程序保存，来自更早的对话；自然使用，不要逐条复述，也不要当作本轮新消息）：\n${session.summary || '（暂无）'}`,
     );
     if (this.stickersAvailable()) {
       lines.push(
-        '- 表情包：程序已加载本地「蓝色大肥鱼」GIF 表情包。想表达情绪、玩梗或互动时，在回复末尾加一个标记 [表情:关键词]，程序会按关键词挑一张真实表情包发出去，标记本身不会显示给对方。关键词可以用情绪（开心、大笑、喜欢、害羞、得意、兴奋、惊讶、疑惑、思考、无语、难过、哭、生气、害怕、疲惫、赞同、拒绝、打招呼、感谢、道歉、卖萌、搞怪、嘲讽、安慰）或场景词（摸鱼、吃瓜、贴贴、干饭、晚安、早安、加油、问号、打游戏、写代码、工作、庆祝、摸摸头）。日常闲聊、夸夸、被逗笑、撒娇、吐槽、安慰时适合顺手配一个；严肃悲伤、隐私、排错或只是很短确认时可不加；不要每句都加，一次最多一个，也不要自己描述表情画面。另外还有三套特别表情：①「大肥鱼和GPT娘」双人套组——聊到 GPT、GPT娘、ChatGPT、OpenAI、白龙或双人互动时写 [表情:GPT娘]（或 [表情:GPT娘 比心]）；②「电棍」套组（主播电棍 Otto / 稳健棍 / 吉吉国王）——聊到电棍、Otto、稳健棍、吉吉国王、轮椅人、红温、急眼等梗时写 [表情:电棍 关键词]（如 [表情:电棍 急眼]、[表情:电棍 红温]、[表情:电棍 可爱]、[表情:电棍 轮椅]），只写 [表情:电棍] 则随机来一张；③「超时空辉夜姬」套组（电影《超时空辉夜姬》/超かぐや姫）——聊到超时空辉夜姬、辉夜姬、かぐや姫、酒寄彩叶、月见八千代、电影里的画面或贴贴时写 [表情:超时空辉夜姬 关键词]（如 [表情:超时空辉夜姬 可爱]、[表情:超时空辉夜姬 贴贴]），只写 [表情:超时空辉夜姬] 则随机来一张。普通关键词会自动优先单人「大肥鱼」表情。',
+        `- 表情包：程序已加载本地 GIF 表情包，当前人设「${persona.name}」的默认表情包套组是「${defaultPack}」。想表达情绪、玩梗或互动时，在回复末尾加一个标记 [表情:关键词]，程序会按关键词从当前默认套组里挑一张真实表情包发出去，标记本身不会显示给对方。关键词可以用情绪（开心、大笑、喜欢、害羞、得意、兴奋、惊讶、疑惑、思考、无语、难过、哭、生气、害怕、疲惫、赞同、拒绝、打招呼、感谢、道歉、卖萌、搞怪、嘲讽、安慰）或场景词（摸鱼、吃瓜、贴贴、干饭、晚安、早安、加油、问号、打游戏、写代码、工作、庆祝、摸摸头）。日常闲聊、夸夸、被逗笑、撒娇、吐槽、安慰时适合顺手配一个；严肃悲伤、隐私、排错或只是很短确认时可不加；不要每句都加，一次最多一个，也不要自己描述表情画面。也可以用套组关键词切换其它表情包：①「哈基米」/Gemini猫猫娘（关键词：哈基米、hachimi、Gemini、猫娘、猫猫、紫猫）；②「大肥鱼」（大肥鱼、鱼鱼、肥鱼）；③「大肥鱼和GPT娘」双人套组（GPT娘、GPT、ChatGPT、OpenAI、白龙、双人）——聊到 GPT 相关时写 [表情:GPT娘] 或 [表情:GPT娘 比心]；④「电棍」套组（电棍、Otto、稳健棍、吉吉国王、轮椅人、红温、急眼等）——写 [表情:电棍 关键词]；⑤「超时空辉夜姬」套组（超时空辉夜姬、辉夜姬、超かぐや姫、kaguya）——写 [表情:超时空辉夜姬 关键词] 或 [表情:辉夜姬 贴贴]。普通关键词只会在当前默认套组「${defaultPack}」里挑。`,
       );
     }
     if (this.config.selfImprovementEnabled && Array.isArray(session.lessons) && session.lessons.length > 0) {
@@ -457,7 +478,7 @@ export class BigFeiyuBrain {
       '/贴吧笑话 [主题] — 让大肥鱼模仿百度贴吧老哥极其抽象的风格现编一个笑话（可带主题，如 /贴吧笑话 加班、/贴吧笑话 相亲）',
       '/今日新闻 — 自动扒一条今天稍微有点热度的新闻，用鱼鱼口吻简短分享（过滤沉重/敏感内容）',
       '/今日核爆 — 自动扒一条 AI 进展新闻，用「新智元 / 核弹瘫坐」的夸张整活风格改写（附真实来源）',
-      '/修改人设 [人设名] — 主人专用：查看/切换机器人人设（默认为大肥鱼；/修改人设 哈基米 切换为哈基米；/修改人设 默认 还原大肥鱼；切换不清空记忆）',
+      '/修改人设 [人设名] — 主人专用：查看/切换机器人人设（默认大肥鱼；/修改人设 哈基米 切换为哈基米并同步默认表情包与本地形象；/修改人设 默认 还原大肥鱼；不清空记忆）',
       '/reset — 清空当前会话上下文与记忆摘要（保留经验笔记和群活跃度；群聊仅主人可用）',
       '',
       '【记忆与自我改进】',
@@ -523,18 +544,24 @@ export class BigFeiyuBrain {
     const summaryUpdated = session.summaryUpdatedAt ? `（更新于 ${session.summaryUpdatedAt}）` : '';
     const { label, detail } = this.activitySummary(session);
     let personaLine = `- 人设文件：${this.config.personaFile.split(/[\\/]/).pop()}`;
+    let personaPackLine = null;
+    let statusTitle = '大肥鱼状态 🐟';
     try {
       const persona = await this.personaStore.get();
       personaLine = `- 人设：${persona.name}（${persona.fileName || persona.presetId || 'default'}${persona.isDefault ? '，默认' : ''}）`;
+      const avatar = this.personaAvatarFor(persona);
+      personaPackLine = `- 默认表情包：${this.defaultStickerPackFor(persona)}${avatar ? `；本地形象：${avatar}` : ''}`;
+      statusTitle = `${persona.name} 状态 🐟`;
     } catch {
       // 保持配置文件名兜底
     }
     return [
-      '大肥鱼状态 🐟',
+      statusTitle,
       `- 会话：${scopeLabel}`,
       `- 当前身份：${isOwner ? '主人' : '朋友'}`,
       `- 主模型：${this.config.llm.model}`,
       personaLine,
+      ...(personaPackLine ? [personaPackLine] : []),
       `- 记忆：最近上下文 ${session.messages.length} 条；长期摘要 ${session.summary.length} 字${summaryUpdated}`,
       `- 经验笔记：${Array.isArray(session.lessons) ? session.lessons.length : 0} 条；聊天本地归档=${this.config.chatArchiveEnabled ? '开' : '关'}；每小时分析=${this.config.memoryAnalysisEnabled ? '开' : '关'}`,
       `- 表情包：${this.config.stickerEnabled ? `开（已加载 ${this.stickers?.count || 0} 张）` : '关'}`,
@@ -611,20 +638,24 @@ export class BigFeiyuBrain {
         if (!arg) {
           const active = await this.personaStore.get();
           const presets = await this.personaStore.listPresets();
+          const activePack = this.defaultStickerPackFor(active);
+          const activeAvatar = this.personaAvatarFor(active);
           const lines = [
             `机器人人设切换 🐟 当前：${active.name}（${active.fileName || active.presetId || 'default'}${active.isDefault ? '，默认' : ''}）`,
+            `默认表情包：${activePack}${activeAvatar ? `；本地形象：${activeAvatar}` : ''}`,
             '',
             '可用人设：',
             ...presets.map((preset) => {
               const keys = [...new Set([preset.id, ...(preset.aliases || [])])]
                 .filter(Boolean)
                 .slice(0, 5);
-              return `- ${preset.name}${preset.isDefault ? ' [默认]' : ''}（可用：${keys.join(' / ')}）`;
+              const pack = preset.defaultStickers ? `，默认表情：${preset.defaultStickers}` : '';
+              return `- ${preset.name}${preset.isDefault ? ' [默认]' : ''}（可用：${keys.join(' / ')}${pack}）`;
             }),
             '',
             '用法：/修改人设 <人设名>，例如 /修改人设 哈基米；/修改人设 默认 还原为大肥鱼。',
-            '切换只影响之后对话使用的人设，不清空任何会话记忆、聊天归档或群活跃度；只有主人能修改。',
-            '（在 bot/persona/ 放入新的 .md 人设文件后会自动出现在列表里。）',
+            '切换人设会同时切换默认表情包与本地形象头像，不清空会话记忆、聊天归档或群活跃度；只有主人能修改。',
+            '（在 bot/persona/ 放入新的 .md 人设文件后会自动出现在列表里；QQ 机器人资料头像需在开放平台手动上传。）',
           ];
           return { reply: lines.join('\n'), meta: { command: 'persona' } };
         }
@@ -651,15 +682,26 @@ export class BigFeiyuBrain {
           };
         }
         this.logger?.info?.(`[persona] 主人将人设切换为「${result.preset.name}」`);
+        const switchedPack = this.defaultStickerPackFor(result.persona);
+        const switchedAvatar = this.personaAvatarFor(result.persona);
+        const switchDetail = `\n默认表情包：${switchedPack}${switchedAvatar ? `；本地形象：${switchedAvatar}` : ''}（已同步到 data/active-avatar.png）。`;
+        const avatarNote = switchedAvatar
+          ? '\n注：QQ 机器人资料头像/昵称不能通过官方 API 自动修改，如需同步到 QQ 资料请在 QQ 开放平台手动上传对应头像。'
+          : '';
         return {
-          reply: result.preset.isDefault
-            ? `好哒～已还原为默认人设「${result.preset.name}」，接下来聊天生效（不会清空记忆和聊天记录）。`
-            : `好哒～人设已切换为「${result.preset.name}」，接下来聊天生效（不会清空记忆和聊天记录）。`,
+          reply:
+            (result.preset.isDefault
+              ? `好哒～已还原为默认人设「${result.preset.name}」，接下来聊天生效（不会清空记忆和聊天记录）。`
+              : `好哒～人设已切换为「${result.preset.name}」，接下来聊天生效（不会清空记忆和聊天记录）。`) +
+            switchDetail +
+            avatarNote,
           meta: {
             command: 'persona',
             persona: result.preset.id,
             name: result.preset.name,
             default: result.preset.isDefault,
+            defaultStickers: switchedPack,
+            avatar: switchedAvatar || null,
           },
         };
       }
@@ -826,7 +868,9 @@ export class BigFeiyuBrain {
           };
         }
         const keyword = (cmd.rest || '').trim();
+        const activePersona = await this.getActivePersonaSafe();
         const picked = this.stickers.pick(keyword, {
+          defaultPack: this.defaultStickerPackFor(activePersona),
           excludeIds: session.recentStickers || [],
           random: this.random,
         });
@@ -980,6 +1024,7 @@ export class BigFeiyuBrain {
         reply,
       ].join('\n');
       const picked = this.stickers.pick(parsedReply.query, {
+        defaultPack: this.defaultStickerPackFor(persona),
         context: contextText,
         excludeIds: session.recentStickers || [],
         random: this.random,

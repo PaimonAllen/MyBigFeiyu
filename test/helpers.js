@@ -85,6 +85,7 @@ export function makeBrain({
   const { config, tmp } = made;
   const sessions = new SessionStore({ dataDir: config.dataDir, logger: null });
   const personaStore = new PersonaStore(config.personaFile, null, {
+    rootDir: config.rootDir,
     stateFile: path.join(config.dataDir, 'persona-state.json'),
   });
   const fake = llm ?? new FakeLLM('好的。');

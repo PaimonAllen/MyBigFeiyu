@@ -45,6 +45,7 @@ export function createCoreServices({ config, logger }) {
     enabled: config.chatArchiveEnabled,
   });
   const personaStore = new PersonaStore(config.personaFile, logger, {
+    rootDir: config.rootDir,
     stateFile: path.join(config.dataDir, 'persona-state.json'),
   });
   const stickers = new StickerStore({ dir: config.stickerDir, logger });

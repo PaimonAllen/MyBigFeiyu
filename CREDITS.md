@@ -93,12 +93,22 @@ MyBigFeiyu 站在开源社区和官方 SDK 的肩膀上。这里列出实际使�
   - **仅限个人非商业本地使用**；媒体文件 `bot/assets/stickers/kaguya/media/` 已被 `.gitignore` 忽略，不随 Git 仓库公开分发；如权利人要求会删除。
   - 详细来源列表见 [`bot/assets/stickers/kaguya/ATTRIBUTION.md`](bot/assets/stickers/kaguya/ATTRIBUTION.md)。
 
-## 7. 历史版本与调研时参考过的项目
+## 7. 哈基米 / Gemini 猫猫娘表情包（188 张）与哈基米形象头像：社区同人非商业素材
+
+- **内容**：Gemini 拟人化紫猫猫娘「哈基米 / Gemini 猫猫娘」表情包共 188 张（166 张 240×240 透明动态 GIF + 22 张 Q 版静态 PNG，约 89 MB），存放于 `bot/assets/stickers/hachimi/`，`catalog.json` 为本地检索元数据；另含哈基米人设本地形象头像 `bot/assets/personas/hachimi/avatar.png`（640×640）。
+- **角色原设**：**ZipZipPipe（胖次狐）** 的 Gemini 娘设计（蓝紫渐变发、猫耳猫尾、异色瞳、星形发饰、深蓝紫白星辰服饰），版权归原作者所有；外观核对参考萌娘百科「Gemini娘」条目 <https://zh.moegirl.org.cn/Gemini%E5%A8%98>。
+- **动态 GIF（166 张）**：来自 **[YuAiXi0914/gemini-catgirl-stickers](https://github.com/YuAiXi0914/gemini-catgirl-stickers)**（版本 v2026.11.30，`gemini-catgirl-stickers-gif-240-500k.zip`）。仓库说明：外观图层由 Gemini 4 Neon 调用 ChatGPT 6.2sol 完成，素材整理与组装由 Gemini 4 Neon 完成；基础骨架与预设动作来自 **EmoteLab v0.7.0** 的 **CoffeeBean** 内置资源（EmoteLab 渲染导出）。
+- **静态 PNG（22 张）**：来自 **[Pixel-fish-123/gemini-catgirl-stickers](https://github.com/Pixel-fish-123/gemini-catgirl-stickers)**，作者 **Pixel_fish**（使用 Gpt-image2.6 辅助制作），采用 **CC BY-NC-SA 4.0**（<https://creativecommons.org/licenses/by-nc-sa/4.0/deed.zh-hans>），已获原设作者非商业发布授权。
+- **形象头像**：`bot/assets/personas/hachimi/avatar.png` 由 **[StevenYang37/dsh-gemini-cat-theme](https://github.com/StevenYang37/dsh-gemini-cat-theme)** 的 `gemini-sidebar-seated-v1.png` 裁切、缩放并合成浅紫星夜背景制作；该立绘基于 **ApprenTice** 的高清 Gemini 二创（<https://github.com/Apprentice-Geo/AI-Fanworks>，CC BY-NC-SA 4.0），形象原设仍为 ZipZipPipe。继续按 **CC BY-NC-SA 4.0** 保留署名链（ZipZipPipe → ApprenTice → StevenYang37 → 本项目）。
+- **版权与使用限制**：与 Google 官方无关，未获 Google 背书；**仅限个人非商业分享/使用**。再分发或二次创作请保留署名链与许可链接（适用部分沿用 CC BY-NC-SA 4.0）。媒体文件 `media/` 已被 `.gitignore` 忽略，不随 Git 仓库分发；如权利人认为不合适可删除对应本地目录/文件。
+- 详细来源与许可见 [`bot/assets/stickers/hachimi/ATTRIBUTION.md`](bot/assets/stickers/hachimi/ATTRIBUTION.md) 与 [`bot/assets/personas/hachimi/NOTICE.md`](bot/assets/personas/hachimi/NOTICE.md)。
+
+## 8. 历史版本与调研时参考过的项目
 
 - [whyever77/dafeiyu-astrbot](https://github.com/whyever77/dafeiyu-astrbot)（MIT，Copyright (c) 2026 dafeiyu-astrbot contributors）：本仓库 v0.1 版本的人设曾改编自其 `persona/大肥鱼-人格.md`（v2.1）并保留参考；**当前人设已整体切换为上面的 Bai-Cute 蓝色大肥鱼人设**。旧文本与旧快照仅留在 Git 历史中，许可原文仍保存在 [`third_party/licenses/whyever77-dafeiyu-astrbot-LICENSE.txt`](third_party/licenses/whyever77-dafeiyu-astrbot-LICENSE.txt)。上游参考的角色设定作者 YunYueSama（<https://github.com/YunYueSama/codex-deepseek-pet>）亦在此致谢。
 - 选型调研阶段参考过（未复制代码）：[aureth-labs/dsh-aurabot](https://github.com/aureth-labs/dsh-aurabot)、[zou-hong-run/dafeiyu-qqbot](https://github.com/zou-hong-run/dafeiyu-qqbot)、[AstrBotDevs/AstrBot](https://github.com/AstrBotDevs/AstrBot)。
 
-## 8. 许可汇总
+## 9. 许可汇总
 
 | 范围 | 许可 | 说明 |
 |---|---|---|
@@ -109,17 +119,21 @@ MyBigFeiyu 站在开源社区和官方 SDK 的肩膀上。这里列出实际使�
 | `bot/assets/stickers/nekowhale/`（表情目录知识数据与下载的 GIF） | 知识数据 CC BY-NC 4.0；GIF 仅限非商业分享并保留署名，作者 可以叫我云大人 / 雾雪（kiriyuki.com） | 整理自 `Loping151/dsh-nekowhale-stickers`；大肥鱼形象基于 ZipZipPipe 与上善无形；不随 Git 分发 GIF 原图 |
 | `bot/assets/stickers/otto/catalog.json` 与本地 `media/`（电棍 Otto 表情包） | 归原作者/权利人所有，仅限个人非商业使用 | 来源含 `CandaceZcc/otto-pet`（视觉素材 CC BY-NC-SA 4.0）、`WorseFive/Clover_Database`（标注 gengtu.net）及公开网络检索；媒体不随 Git 分发 |
 | `bot/assets/stickers/kaguya/catalog.json` 与本地 `media/`（超时空辉夜姬表情包） | 归电影制作委员会/原作者/整理者所有，仅限个人非商业本地使用 | 整理自 Bilibili 公开专栏与 opus 合集；媒体不随 Git 分发 |
+| `bot/assets/stickers/hachimi/catalog.json` 与本地 `media/`（哈基米 / Gemini 猫猫娘表情包 188 张） | 角色原设归 ZipZipPipe 所有；素材为社区同人非商业创作（Pixel-fish-123 套图 CC BY-NC-SA 4.0） | 动态 GIF 来自 YuAiXi0914/gemini-catgirl-stickers（Gemini 4 Neon / EmoteLab CoffeeBean）；静态 PNG 来自 Pixel-fish-123/gemini-catgirl-stickers；媒体不随 Git 分发 |
+| `bot/assets/personas/hachimi/avatar.png` 与 `NOTICE.md`（哈基米形象头像） | 角色原设归 ZipZipPipe 所有；衍生图 **CC BY-NC-SA 4.0** | 由 StevenYang37/dsh-gemini-cat-theme 的 `gemini-sidebar-seated-v1.png` 衍生（基于 ApprenTice 的 Gemini 二创，CC BY-NC-SA 4.0）；仅限非商业使用 |
 | `bot/assets/big-blue-fish/licenses/Character-MIT.txt`、`Character-pet-MIT.txt` | MIT / 上游原样保留 | 上游额外致谢，随素材保留 |
 | `@tencent-connect/qqbot-nodejs`（npm 依赖） | MIT，© 2026 Tencent Connect | 通过 npm 安装，不随仓库源码分发 |
 | 外部服务（QQ 开放平台、OpenCode API 等） | 各自服务条款 | 不在本仓库中，需自行申请与配置 |
 
 > 说明：MITNC-1.0 是**源码可见的社区许可**，不是 OSI 认证的开源许可；其第 2 节仅排除 Anthropic/Claude 相关主体，不影响其他个人/项目按许可使用。若你不接受该条款，请删除 `bot/assets/big-blue-fish/` 与 `bot/assets/avatar.png`，并把人设文件替换为你自己的原创文本；核心机器人代码仍为 MIT。
 
-## 9. 附加人设：哈基米（Gemini 拟人态）
+## 10. 附加人设：哈基米（Gemini 拟人态 · 紫猫猫娘）
 
-- `bot/persona/hachimi.md` 为项目使用者提供的自定义角色人设（Gemini 拟人化猫耳少女「哈基米」），通过 `/修改人设 哈基米` 切换；非第三方项目搬运，默认人设仍是蓝色大肥鱼（Bai-Cute）。
+- `bot/persona/hachimi.md` 为项目使用者提供的自定义角色人设（Gemini 拟人化紫猫猫娘「哈基米」，蓝紫渐变长发、猫耳猫尾、异色瞳、星形发饰、深蓝紫白星辰服饰），通过 `/修改人设 哈基米` 切换；默认人设仍是蓝色大肥鱼（Bai-Cute）。
+- frontmatter 中 `default_stickers: 哈基米`、`avatar: bot/assets/personas/hachimi/avatar.png`，切换人设时默认表情套组与本地形象头像一起切换（同步到 `data/active-avatar.png`），不清空记忆/归档/活跃度；QQ 资料头像仍需在开放平台手动上传。
+- 人设补充的外观描述参考萌娘百科「Gemini娘」与 ZipZipPipe 原设、`StevenYang37/dsh-gemini-cat-theme` 立绘；`bot/persona/hachimi.md` 其余原始提示词由项目使用者提供。
 
-## 10. 修改声明
+## 11. 修改声明
 
 - 本仓库对 MIT / MITNC 项目的引用均保留了版权与许可声明（本文件 + `third_party/licenses/` + `bot/assets/big-blue-fish/licenses/` + 源码头注释）。
 - 我们自己的修改：独立 Node.js 架构、OpenCode 客户端、会话记忆与摘要、群聊触发与自动接话、聊天归档与每小时记忆分析、本地表情包检索与富媒体发送、诊断与 CLI 工具、人设的 QQ 场景改写、头像去底合成等，详见仓库 Git 历史。

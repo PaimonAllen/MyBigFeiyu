@@ -263,7 +263,7 @@ test('群聊自动接话 llm：用 judge 模型判断，遵守判断间隔，统
   assert.equal(judgeCalls.length, 1);
   assert.equal(judgeCalls[0].options.model, 'judge-x');
   assert.equal(judgeCalls[0].options.temperature, 0);
-  assert.match(judgeCalls[0].messages[0].content, /蓝色大肥鱼（鱼鱼）/);
+  assert.match(judgeCalls[0].messages[0].content, /当前人设是一位活泼合群/);
   assert.match(judgeCalls[0].messages[0].content, /倾向 YES/);
   assert.match(judgeCalls[0].messages[0].content, /只输出 YES 或 NO/);
   assert.match(judgeCalls[0].messages[1].content, /周末有人去爬山吗/);
@@ -729,6 +729,16 @@ function makeTestStickers() {
       use: '聊到超时空辉夜姬时',
       desc: '超时空辉夜姬表情包',
     },
+    {
+      id: '哈基米/png-love',
+      pack: '哈基米',
+      name: '比心',
+      file: 'gif/10.gif',
+      emotion: '喜欢',
+      tags: ['哈基米', 'Gemini娘', 'Gemini猫猫', 'Gemini', '猫娘', '猫猫', '紫猫', '比心', '贴贴', '可爱', '喜欢'],
+      use: '比心贴贴时',
+      desc: '哈基米猫猫比心',
+    },
   ];
   for (const item of items) {
     const file = path.join(dir, ...item.file.split('/'));
@@ -824,7 +834,7 @@ test('表情包指令：/表情 或 /sticker 直接发图且不调用模型，�
   assert.match(help.reply, /\/表情 \[关键词\]/);
   assert.match(help.reply, /\/频率 \[档位\]/);
   const status = await brain.handle(c2cEvent('/status'));
-  assert.match(status.reply, /表情包：开（已加载 6 张）/);
+  assert.match(status.reply, /表情包：开（已加载 7 张）/);
 });
 
 test('表情包：/表情 电棍 xxx（及 Otto 别名/语境）从电棍套组挑图', async () => {
@@ -1170,6 +1180,74 @@ test('指令：/修改人设 仅主人可切换（哈基米/默认），持久�
   assert.match(defaultSystem, /测试用的大肥鱼/);
   assert.doesNotMatch(defaultSystem, /星辰猫耳少女/);
   assert.ok((await sessions.load('c2c', 'owner-1')).messages.length > beforeMessages);
+});
+
+test('人设联动：切换哈基米时默认表情包与本地头像一起切换，还原后恢复大肥鱼', async () => {
+  const root = makeTempDir();
+  fs.writeFileSync(
+    path.join(root, 'persona.md'),
+    '---\nname: 测试鱼\nversion: t1\ndefault_stickers: 大肥鱼\navatar: default-avatar.png\n---\n\n你是测试用的大肥鱼，用自然、口语化的方式回答用户。\n',
+    'utf8',
+  );
+  fs.writeFileSync(path.join(root, 'default-avatar.png'), Buffer.from('default-avatar'));
+  fs.writeFileSync(path.join(root, 'hachimi-avatar.png'), Buffer.from('hachimi-avatar'));
+  fs.writeFileSync(
+    path.join(root, 'hachimi.md'),
+    '---\nname: 哈基米（Gemini 拟人态）\nversion: test\naliases: 哈基米,hachimi\ndefault_stickers: 哈基米\navatar: hachimi-avatar.png\n---\n\n# Role: 哈基米\n\n你是 Gemini 拟人化的星辰猫耳少女“哈基米”，有蓝紫渐变长发、毛茸茸的猫耳和尾巴，自称“本哈基米”，软萌黏人又傲娇。\n',
+    'utf8',
+  );
+  let nextReply = '好的。';
+  const llm = new FakeLLM(() => ({ text: nextReply, model: 'm', usage: null }));
+  const stickers = makeTestStickers();
+  const { brain, llm: fake, config } = makeBrain({ llm, rootDir: root, stickers });
+
+  // 默认大肥鱼人设：普通关键词默认用大肥鱼套组
+  const before = await brain.handle(c2cEvent('/表情 可爱'));
+  assert.equal(before.sticker.pack, '大肥鱼');
+
+  // 切换到哈基米：默认表情包与本地形象头像一起切换
+  const set = await brain.handle(c2cEvent('/修改人设 哈基米'));
+  assert.equal(set.meta.defaultStickers, '哈基米');
+  assert.equal(set.meta.avatar, 'hachimi-avatar.png');
+  assert.match(set.reply, /默认表情包：哈基米/);
+  assert.match(set.reply, /本地形象：hachimi-avatar\.png/);
+  assert.match(set.reply, /官方 API 自动修改/);
+  assert.equal(
+    fs.readFileSync(path.join(config.dataDir, 'active-avatar.png'), 'utf8'),
+    'hachimi-avatar',
+  );
+
+  // /表情 普通关键词默认从哈基米套组挑
+  const after = await brain.handle(c2cEvent('/表情 可爱'));
+  assert.equal(after.sticker.pack, '哈基米');
+  assert.equal(after.sticker.name, '比心');
+  // 显式“大肥鱼”仍可切回大肥鱼套组
+  const explicitFish = await brain.handle(c2cEvent('/表情 大肥鱼 摸鱼'));
+  assert.equal(explicitFish.sticker.pack, '大肥鱼');
+
+  // 模型标记 [表情:关键词] 也走当前默认套组，且系统提示词说明默认套组
+  nextReply = '好耶[表情:可爱]';
+  const chat = await brain.handle(c2cEvent('夸夸我'));
+  assert.equal(chat.reply, '好耶');
+  assert.equal(chat.sticker.pack, '哈基米');
+  const system = fake.chatCalls().at(-1).messages[0].content;
+  assert.match(system, /默认表情包套组是「哈基米」/);
+  assert.match(system, /猫耳和尾巴/);
+
+  // /status 显示默认表情包与本地形象
+  const st = await brain.handle(c2cEvent('/status'));
+  assert.match(st.reply, /默认表情包：哈基米；本地形象：hachimi-avatar\.png/);
+
+  // 还原默认：默认表情包与头像一起切回大肥鱼
+  const reset = await brain.handle(c2cEvent('/修改人设 默认'));
+  assert.match(reset.reply, /还原为默认人设「测试鱼」/);
+  assert.equal(reset.meta.defaultStickers, '大肥鱼');
+  assert.equal(
+    fs.readFileSync(path.join(config.dataDir, 'active-avatar.png'), 'utf8'),
+    'default-avatar',
+  );
+  const restored = await brain.handle(c2cEvent('/表情 可爱'));
+  assert.equal(restored.sticker.pack, '大肥鱼');
 });
 
 test('指令：/今日新闻 与 /今日核爆 抓取新闻并改写，附来源，失败时降级', async () => {

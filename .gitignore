@@ -19,6 +19,8 @@ npm-debug.log*
 /bot/assets/stickers/otto/media/
 # 超时空辉夜姬表情包（约 1GB，版权归电影制作委员会/原作者所有）仅本地保存，不随仓库分发
 /bot/assets/stickers/kaguya/media/
+# 哈基米 / Gemini猫猫娘表情包（188 张，同人非商业素材）媒体本地保存，不随仓库分发
+/bot/assets/stickers/hachimi/media/
 
 # 本地运行时与日志
 /data/

@@ -65,9 +65,16 @@ export class PersonaStore {
     this.filePath = this.defaultFile;
     this.logger = logger;
     this.presetsDir = path.resolve(options.presetsDir || path.dirname(this.defaultFile));
+    this.rootDir = path.resolve(options.rootDir || path.resolve(this.presetsDir, '..', '..'));
     this.stateFile = options.stateFile ? path.resolve(options.stateFile) : null;
+    this.avatarOutFile = options.avatarOutFile
+      ? path.resolve(options.avatarOutFile)
+      : this.stateFile
+        ? path.join(path.dirname(this.stateFile), 'active-avatar.png')
+        : null;
     this.activeId = null;
     this.stateLoaded = false;
+    this.avatarSyncedTo = null;
     this.cache = new Map();
   }
 
@@ -102,8 +109,27 @@ export class PersonaStore {
       name: null,
       version: '',
       aliases: [...DEFAULT_ALIASES],
+      defaultStickers: null,
+      avatar: null,
       isDefault: true,
     };
+  }
+
+  resolveAvatarFile(avatar) {
+    if (!avatar || typeof avatar !== 'string') return null;
+    return path.isAbsolute(avatar) ? avatar : path.resolve(this.rootDir, avatar);
+  }
+
+  async syncActiveAvatar(avatar) {
+    if (!this.avatarOutFile) return;
+    const source = this.resolveAvatarFile(avatar);
+    if (!source) return;
+    try {
+      await fs.promises.mkdir(path.dirname(this.avatarOutFile), { recursive: true });
+      await fs.promises.copyFile(source, this.avatarOutFile);
+    } catch (err) {
+      this.logger?.warn?.(`[persona] 同步当前形象头像失败：${err?.message || err}`);
+    }
   }
 
   normalizeKey(value) {
@@ -129,12 +155,18 @@ export class PersonaStore {
     }
   }
 
-  async saveState() {
+  async saveState(profile = {}) {
     if (!this.stateFile) return;
     await fs.promises.mkdir(path.dirname(this.stateFile), { recursive: true });
     const tmp = `${this.stateFile}.${process.pid}.${Date.now()}.tmp`;
     const payload = JSON.stringify(
-      { active: this.activeId, updatedAt: new Date().toISOString() },
+      {
+        active: this.activeId,
+        name: profile.name || null,
+        default_stickers: profile.defaultStickers || null,
+        avatar: profile.avatar || null,
+        updatedAt: new Date().toISOString(),
+      },
       null,
       2,
     );
@@ -170,6 +202,8 @@ export class PersonaStore {
           aliases: isDefault
             ? [...new Set([...DEFAULT_ALIASES, ...(persona.aliases || [])])]
             : persona.aliases || [],
+          defaultStickers: persona.meta?.default_stickers || null,
+          avatar: persona.meta?.avatar || null,
           isDefault,
         });
       } catch (err) {
@@ -222,6 +256,12 @@ export class PersonaStore {
   async get() {
     const preset = await this.resolveActivePreset();
     const persona = await this.loadPersonaFile(preset.filePath);
+    const defaultStickers = preset.defaultStickers || persona.meta?.default_stickers || null;
+    const avatar = preset.avatar || persona.meta?.avatar || null;
+    if (this.avatarSyncedTo !== avatar) {
+      await this.syncActiveAvatar(avatar);
+      if (avatar) this.avatarSyncedTo = avatar;
+    }
     this.filePath = preset.filePath;
     return {
       ...persona,
@@ -229,6 +269,8 @@ export class PersonaStore {
       filePath: preset.filePath,
       fileName: preset.fileName,
       isDefault: preset.isDefault,
+      defaultStickers,
+      avatar,
     };
   }
 
@@ -238,10 +280,17 @@ export class PersonaStore {
     const preset = this.matchPreset(presets, query);
     if (!preset) return null;
     const persona = await this.loadPersonaFile(preset.filePath);
+    const defaultStickers = preset.defaultStickers || persona.meta?.default_stickers || null;
+    const avatar = preset.avatar || persona.meta?.avatar || null;
     this.stateLoaded = true;
     this.activeId = preset.isDefault ? null : preset.id;
     this.filePath = preset.filePath;
-    await this.saveState();
-    return { preset, persona };
+    await this.saveState({ name: preset.name, defaultStickers, avatar });
+    await this.syncActiveAvatar(avatar);
+    this.avatarSyncedTo = avatar || null;
+    return {
+      preset: { ...preset, defaultStickers, avatar },
+      persona: { ...persona, defaultStickers, avatar },
+    };
   }
 }
