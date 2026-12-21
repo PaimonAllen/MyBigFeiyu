@@ -20,6 +20,8 @@ export function resolveModelsUrl(baseUrl) {
   const base = String(baseUrl ?? '').trim().replace(/\/+$/, '');
   if (!base) throw new Error('OPENCODE_BASE_URL 不能为空');
   if (/\/chat\/completions$/i.test(base)) return base.replace(/\/chat\/completions$/i, '/models');
+  // OpenCode Go 官方模型列表端点在 /inference/go/v1/models（聊天端点是 /inference/go/openai/v1）
+  if (/\/inference\/go\/openai\/v1$/i.test(base)) return base.replace(/\/openai\/v1$/i, '/v1/models');
   return `${base}/models`;
 }
 
@@ -163,7 +165,7 @@ export class OpenCodeClient {
     };
   }
 
-  async request(url, { method = 'POST', body, timeoutMs = this.timeoutMs, signal } = {}) {
+  async request(url, { method = 'POST', body, headers = {}, timeoutMs = this.timeoutMs, signal } = {}) {
     const controller = new AbortController();
     let timedOut = false;
     const timer = setTimeout(() => {
@@ -178,7 +180,7 @@ export class OpenCodeClient {
     try {
       const response = await this.fetchImpl(url, {
         method,
-        headers: this.headers(),
+        headers: this.headers(headers),
         body: body === undefined ? undefined : JSON.stringify(body),
         signal: controller.signal,
       });
@@ -209,7 +211,8 @@ export class OpenCodeClient {
   /**
    * 发起一次对话补全。
    * @param {Array<{role:string, content:string}>} messages
-   * @param {{model?:string, temperature?:number, maxTokens?:number, timeoutMs?:number, signal?:AbortSignal, purpose?:string}} [options]
+   * @param {{model?:string, temperature?:number, maxTokens?:number, timeoutMs?:number, signal?:AbortSignal, purpose?:string, sessionId?:string}} [options]
+   *   sessionId: 同一会话的稳定标识；OpenCode Go 要求客户端发送 `x-opencode-session` 头
    */
   async chat(messages, options = {}) {
     if (!Array.isArray(messages) || messages.length === 0) {
@@ -227,11 +230,18 @@ export class OpenCodeClient {
     };
     const purpose = options.purpose || 'chat';
     const timeoutMs = options.timeoutMs ?? this.timeoutMs;
+    const requestHeaders = options.sessionId ? { 'x-opencode-session': String(options.sessionId) } : {};
 
     for (let attempt = 0; ; attempt += 1) {
       let response;
       try {
-        response = await this.request(url, { method: 'POST', body, timeoutMs, signal: options.signal });
+        response = await this.request(url, {
+          method: 'POST',
+          body,
+          headers: requestHeaders,
+          timeoutMs,
+          signal: options.signal,
+        });
       } catch (err) {
         const abortedByCaller = Boolean(options.signal?.aborted);
         const isTimeout = err?.name === 'TimeoutError';

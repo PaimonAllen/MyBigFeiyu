@@ -12,6 +12,7 @@ test('私聊主人：人设与运行环境注入、回复、上下文持久化',
   assert.equal(result.meta.trigger, 'direct');
 
   const firstCall = fake.chatCalls()[0];
+  assert.match(firstCall.options.sessionId, /^mybigfeiyu-[0-9a-f]{32}$/);
   const system = firstCall.messages[0];
   assert.equal(system.role, 'system');
   assert.match(system.content, /测试用的大肥鱼/);
@@ -33,9 +34,27 @@ test('私聊主人：人设与运行环境注入、回复、上下文持久化',
   assert.equal(second.reply, '哼，我在呢。');
   const secondMessages = fake.chatCalls()[1].messages;
   assert.equal(secondMessages.length, 4); // system + 上一轮 user/assistant + 本轮 user
+  assert.equal(fake.chatCalls()[1].options.sessionId, firstCall.options.sessionId); // 同一会话稳定
   assert.deepEqual(secondMessages[1], { role: 'user', content: '[主人] 在吗' });
   assert.deepEqual(secondMessages[2], { role: 'assistant', content: '哼，我在呢。' });
   assert.deepEqual(secondMessages[3], { role: 'user', content: '[主人] 今天好累' });
+});
+
+test('x-opencode-session 按会话隔离且不暴露 openid', async () => {
+  const llm = new FakeLLM('嗯。');
+  const { brain, llm: fake } = makeBrain({ llm, env: { QQ_C2C_MODE: 'open' } });
+  await brain.handle(c2cEvent('你好', { conversationId: 'U-openid-AAA', senderId: 'U-openid-AAA' }));
+  const a1 = fake.chatCalls()[0].options.sessionId;
+  await brain.handle(c2cEvent('还在吗', { conversationId: 'U-openid-AAA', senderId: 'U-openid-AAA' }));
+  const a2 = fake.chatCalls()[1].options.sessionId;
+  assert.equal(a1, a2);
+  assert.equal(a1.includes('U-openid-AAA'), false);
+  assert.equal(a1, brain.llmSessionId('c2c', 'U-openid-AAA'));
+
+  await brain.handle(c2cEvent('你好', { conversationId: 'U-openid-BBB', senderId: 'U-openid-BBB' }));
+  const b = fake.chatCalls()[2].options.sessionId;
+  assert.notEqual(a1, b);
+  assert.match(b, /^mybigfeiyu-[0-9a-f]{32}$/);
 });
 
 test('访问控制：非白名单私聊静默，/id 与 /help 始终可用', async () => {

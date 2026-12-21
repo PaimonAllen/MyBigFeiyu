@@ -6,7 +6,7 @@
 |---|---|---|
 | `src/config.js` | 解析 `.env`（自带极简解析器）、默认值、列表/数值清洗、占位符检测 | 不依赖 dotenv；只读不抛错，缺失由 `validate*` 报告 |
 | `src/logger.js` | 分级日志、文件追加、密钥脱敏 | 抹掉配置的 API Key/AppSecret、`Bearer xxx`、常见查询参数；适配 QQ SDK 的 Logger |
-| `src/llm/opencode-client.js` | OpenAI 兼容 `/chat/completions` 客户端 | Bearer 鉴权；超时/取消；429/5xx/网络错误指数退避重试；401/404 给出中文排查提示；`listModels()` |
+| `src/llm/opencode-client.js` | OpenAI 兼容 `/chat/completions` 客户端 | Bearer 鉴权；超时/取消；429/5xx/网络错误指数退避重试；401/404 给出中文排查提示；`x-opencode-session` 会话标识；`listModels()` |
 | `src/memory/session-store.js` | 每个会话一份 JSON 持久化 | 文件名 `scope_sha256[:20].json`；临时文件 + rename 原子替换；损坏文件回退新会话；字段规范化 |
 | `src/persona.js` | 读取带 frontmatter 的人设 Markdown | 按 mtime 热加载；正文与元信息分离；空/过短报错 |
 | `src/brain.js` | 平台无关的业务核心 | 会话串行锁 → 访问控制/指令 → 触发判定 → 上下文压缩 → system prompt → 模型 → 解析 `[NO_REPLY]` → 保存历史 |

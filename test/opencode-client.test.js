@@ -19,6 +19,10 @@ test('resolve*Url 处理 base、尾斜杠与完整路径', () => {
     'https://opencode.ai/inference/openai/v1/chat/completions',
   );
   assert.equal(resolveModelsUrl('https://opencode.ai/zen/v1'), 'https://opencode.ai/zen/v1/models');
+  assert.equal(
+    resolveModelsUrl('https://opencode.ai/inference/go/openai/v1'),
+    'https://opencode.ai/inference/go/v1/models',
+  );
   assert.equal(resolveModelsUrl('https://x.test/v1/chat/completions'), 'https://x.test/v1/models');
   assert.throws(() => resolveChatCompletionsUrl(''));
 });
@@ -64,13 +68,15 @@ test('chat 组装请求并通过 Bearer 鉴权，支持覆盖参数与 extraBody
       { role: 'system', content: 'sys' },
       { role: 'user', content: 'hi' },
     ],
-    { model: 'model-b', temperature: 0.2, maxTokens: 64 },
+    { model: 'model-b', temperature: 0.2, maxTokens: 64, sessionId: 'sess-alpha' },
   );
   assert.equal(requests.length, 1);
   assert.equal(requests[0].url, 'https://api.test/v1/chat/completions');
   assert.equal(requests[0].init.method, 'POST');
   assert.equal(requests[0].init.headers.Authorization, 'Bearer sk-secret-key');
   assert.equal(requests[0].init.headers['Content-Type'], 'application/json');
+  assert.equal(requests[0].init.headers['x-opencode-session'], 'sess-alpha');
+  assert.equal(requests[0].init.headers['User-Agent'], 'MyBigFeiyu/0.1.0');
   assert.deepEqual(requests[0].body, {
     model: 'model-b',
     messages: [

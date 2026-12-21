@@ -197,7 +197,7 @@ async function main() {
         if (err?.status === 401 || err?.status === 403 || err?.code === 'AUTH') {
           console.log('       排查：确认 OPENCODE_API_KEY 是 OpenCode Console 创建的 key，未过期、无多余空格。');
         } else if (err?.status === 404 || err?.code === 'NOT_FOUND') {
-          console.log('       排查：检查 OPENCODE_BASE_URL（Zen: https://opencode.ai/zen/v1；Go: https://opencode.ai/zen/go/v1；新网关: https://opencode.ai/inference/openai/v1）和 OPENCODE_MODEL 是否与控制台一致。');
+          console.log('       排查：检查 OPENCODE_BASE_URL（Zen: https://opencode.ai/zen/v1；Go: https://opencode.ai/inference/go/openai/v1；Console: https://opencode.ai/inference/openai/v1）和 OPENCODE_MODEL 是否与控制台一致。');
           console.log('       可运行 `npm run doctor -- --models` 查看该地址返回的模型列表。');
         } else if (err?.status === 429 || err?.code === 'RATE_LIMIT') {
           console.log('       排查：限流或额度不足，稍后再试或到 OpenCode 控制台检查余额。');

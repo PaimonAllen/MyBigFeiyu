@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { KeyedLock } from './util/keyed-lock.js';
 import { stripNoReply, truncateText } from './util/text.js';
 
@@ -105,6 +106,15 @@ export class BigFeiyuBrain {
     return isOwner ? `[主人] ${content}` : `[朋友] ${content}`;
   }
 
+  /** 每个会话一个稳定、不可逆的模型会话标识（发给 OpenCode 的 x-opencode-session；不暴露 openid） */
+  llmSessionId(scope, conversationId) {
+    const digest = createHash('sha256')
+      .update(`${this.config.qq.appId || 'local'}:${scope}:${conversationId}`)
+      .digest('hex')
+      .slice(0, 32);
+    return `mybigfeiyu-${digest}`;
+  }
+
   boundHistory(session) {
     const cap = Math.max(this.config.historyMaxMessages * 2, this.config.historyMaxMessages);
     if (session.messages.length > cap) {
@@ -112,7 +122,7 @@ export class BigFeiyuBrain {
     }
   }
 
-  async maybeChime(session, event, content, { signal } = {}) {
+  async maybeChime(session, event, content, { signal, sessionId } = {}) {
     const cfg = this.config.qq;
     if (cfg.chimeMode === 'off') return false;
     if (event.senderIsBot) return false;
@@ -137,7 +147,7 @@ export class BigFeiyuBrain {
         return false;
       }
       session.lastJudgeAt = now;
-      const ok = await this.judgeChime(session, { signal });
+      const ok = await this.judgeChime(session, { signal, sessionId });
       session.stats = {
         ...(session.stats || {}),
         judgeCalls: (session.stats?.judgeCalls || 0) + 1,
@@ -149,7 +159,7 @@ export class BigFeiyuBrain {
     return false;
   }
 
-  async judgeChime(session, { signal } = {}) {
+  async judgeChime(session, { signal, sessionId } = {}) {
     const recent = session.messages
       .slice(-10)
       .map((m) => `${m.role === 'assistant' ? '大肥鱼' : '群聊消息'}：${truncateText(m.content, 500)}`)
@@ -175,6 +185,7 @@ export class BigFeiyuBrain {
         maxTokens: 32,
         timeoutMs: Math.min(this.config.llm.timeoutMs, 30000),
         signal,
+        sessionId,
         purpose: 'chime-judge',
       });
       const verdict = String(result.text || '').trim();
@@ -187,7 +198,7 @@ export class BigFeiyuBrain {
     }
   }
 
-  async compactIfNeeded(session, { signal } = {}) {
+  async compactIfNeeded(session, { signal, sessionId } = {}) {
     const max = this.config.historyMaxMessages;
     if (session.messages.length <= max) return;
     const keep = Math.max(1, Math.min(this.config.historyKeepRecent, max - 1));
@@ -224,6 +235,7 @@ export class BigFeiyuBrain {
           maxTokens: Math.min(1000, Math.max(200, Math.ceil(this.config.summaryMaxChars * 1.2))),
           timeoutMs: Math.min(this.config.llm.timeoutMs, 45000),
           signal,
+          sessionId,
           purpose: 'memory-summary',
         });
         const summary = truncateText(String(result.text || '').trim(), this.config.summaryMaxChars);
@@ -387,6 +399,7 @@ export class BigFeiyuBrain {
 
     const session = await this.sessions.load(scope, event.conversationId);
     const sessionKey = `${event.platform}:${scope}:${event.conversationId}`;
+    const sessionId = this.llmSessionId(scope, event.conversationId);
 
     if (cmd) {
       if (cmd.name === 'reset') {
@@ -420,7 +433,7 @@ export class BigFeiyuBrain {
       } else if (this.matchesAlias(content)) {
         trigger = 'alias';
       } else {
-        const shouldChime = await this.maybeChime(session, event, content, { signal });
+        const shouldChime = await this.maybeChime(session, event, content, { signal, sessionId });
         if (!shouldChime) {
           this.boundHistory(session);
           await this.sessions.save(session);
@@ -430,7 +443,7 @@ export class BigFeiyuBrain {
       }
     }
 
-    await this.compactIfNeeded(session, { signal });
+    await this.compactIfNeeded(session, { signal, sessionId });
 
     let persona;
     try {
@@ -450,7 +463,7 @@ export class BigFeiyuBrain {
 
     let result;
     try {
-      result = await this.llm.chat(llmMessages, { signal, purpose: 'chat' });
+      result = await this.llm.chat(llmMessages, { signal, purpose: 'chat', sessionId });
     } catch (err) {
       this.logger?.error?.(
         `[brain] 模型调用失败 scope=${scope} trigger=${trigger} status=${err?.status || 0} code=${err?.code || ''}：${err?.message || err}`,

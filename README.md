@@ -87,7 +87,7 @@ npm start
 | `QQ_APP_SECRET` | 同上 |
 | `OPENCODE_API_KEY` | [OpenCode Console](https://opencode.ai/console) 创建的 API Key |
 
-`OPENCODE_BASE_URL` 默认 `https://opencode.ai/zen/v1`；Go 套餐可改 `https://opencode.ai/zen/go/v1`，新网关可试 `https://opencode.ai/inference/openai/v1`。`OPENCODE_MODEL` 默认 `deepseek-v4.1-flash`，以你的控制台/模型列表为准（`npm run doctor -- --models` 可列出）。
+`OPENCODE_BASE_URL` 默认 `https://opencode.ai/zen/v1`（OpenCode Zen）。**Go 套餐**填 `https://opencode.ai/inference/go/openai/v1`；Console 新推理端点可试 `https://opencode.ai/inference/openai/v1`。`OPENCODE_MODEL` 填原始模型 ID（如 `deepseek-v4.1-flash`，不要带 `opencode-go/` 前缀），以你的控制台/模型列表为准（`npm run doctor -- --models` 可列出）。
 
 ### 首次接入 QQ（白名单是默认关闭的，需要按 `/id` 配置）
 
