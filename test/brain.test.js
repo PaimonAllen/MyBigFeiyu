@@ -7,6 +7,7 @@ import { FakeLLM, c2cEvent, cliEvent, groupEvent, makeBrain, makeTempDir } from 
 import { ChatArchive } from '../src/memory/chat-archive.js';
 import { MemoryAnalyzer } from '../src/memory/memory-analyzer.js';
 import { StickerStore } from '../src/stickers/sticker-store.js';
+import { parseCommand, parseStickerCountRequest } from '../src/brain.js';
 
 test('私聊主人：人设与运行环境注入、回复、上下文持久化', async () => {
   const llm = new FakeLLM('哼，我在呢。');
@@ -760,10 +761,11 @@ function makeTestStickers() {
       desc: '奶龙无语凝噎',
     },
   ];
+  const tinyGif = Buffer.from('R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==', 'base64');
   for (const item of items) {
     const file = path.join(dir, ...item.file.split('/'));
     fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file, Buffer.from('GIF89a'));
+    fs.writeFileSync(file, tinyGif);
   }
   fs.writeFileSync(path.join(dir, 'catalog.json'), JSON.stringify({ source: 'test', stickers: items }));
   return new StickerStore({ dir });
@@ -1417,6 +1419,92 @@ test('表情包：奶龙/奶蛙套组（/表情 奶龙 xxx、别名与帮助提�
     const { brain } = makeBrain({ llm: new FakeLLM('x'), stickers: makeTestStickers() });
     const help = await brain.handle(c2cEvent('/help'));
     assert.match(help.reply, /奶龙/);
+  }
+});
+
+test('指令解析：/表情10张 等批量数量前缀与普通关键词兼容', () => {
+  assert.deepEqual(parseCommand('/表情10张'), { name: 'sticker', rest: '10张' });
+  assert.deepEqual(parseCommand('／表情10张 奶龙 大笑'), { name: 'sticker', rest: '10张 奶龙 大笑' });
+  assert.deepEqual(parseCommand('/表情 10张 奶龙'), { name: 'sticker', rest: '10张 奶龙' });
+  assert.deepEqual(parseCommand('/表情包3个 奶龙'), { name: 'sticker', rest: '3个 奶龙' });
+  assert.deepEqual(parseCommand('/sticker5 奶龙'), { name: 'sticker', rest: '5 奶龙' });
+  assert.deepEqual(parseCommand('/表情 奶龙 大笑'), { name: 'sticker', rest: '奶龙 大笑' });
+
+  assert.deepEqual(parseStickerCountRequest('10张 奶龙 大笑'), {
+    count: 10,
+    keyword: '奶龙 大笑',
+    explicit: true,
+  });
+  assert.deepEqual(parseStickerCountRequest('3个'), { count: 3, keyword: '', explicit: true });
+  assert.deepEqual(parseStickerCountRequest('5 奶龙'), { count: 5, keyword: '奶龙', explicit: true });
+  assert.deepEqual(parseStickerCountRequest('奶龙 大笑'), {
+    count: 1,
+    keyword: '奶龙 大笑',
+    explicit: false,
+  });
+  assert.equal(parseStickerCountRequest('').count, 1);
+});
+
+test('表情包：/表情N张 批量发送，合成单张拼图一条消息发出，最多 30 张', async () => {
+  const stickers = makeTestStickers();
+  const { brain, sessions, config } = makeBrain({ llm: new FakeLLM('x'), stickers });
+
+  // 默认套装 /表情2张：从默认大肥鱼里挑 2 张，合成一张 PNG 拼图
+  const batch = await brain.handle(c2cEvent('/表情2张'));
+  assert.equal(batch.reply, '');
+  assert.equal(batch.meta.command, 'sticker');
+  assert.equal(batch.meta.batch, true);
+  assert.equal(batch.meta.batchCount, 2);
+  assert.equal(batch.meta.format, 'png');
+  assert.equal(batch.sticker.composite, true);
+  assert.equal(batch.sticker.name, '2张表情拼图');
+  assert.equal(batch.sticker.batchCount, 2);
+  assert.equal(batch.sticker.stickers.length, 2);
+  assert.ok(batch.sticker.path.startsWith(path.join(config.dataDir, 'sticker-batches')));
+  assert.ok(fs.existsSync(batch.sticker.path));
+  assert.deepEqual([...fs.readFileSync(batch.sticker.path).subarray(0, 4)], [0x89, 0x50, 0x4e, 0x47]);
+  const session = await sessions.load('c2c', 'owner-1');
+  assert.equal(session.stats.stickersUsed, 2);
+  assert.equal(session.recentStickers.length, 2);
+  assert.notEqual(session.recentStickers[0], session.recentStickers[1]);
+
+  // 指定套组 + 无空格写法 /表情2张 奶龙：挑中奶龙套组 2 张
+  const nl = await brain.handle(c2cEvent('/表情2张 奶龙'));
+  assert.equal(nl.meta.batchCount, 2);
+  assert.ok(nl.sticker.stickers.every((s) => s.pack === '奶龙'));
+
+  // 带具体关键词时只挑匹配项：测试集里「奶龙 大笑」只有 1 张 → 不发拼图，直接发原图（用新会话避开最近已用）
+  {
+    const fresh = makeBrain({ llm: new FakeLLM('x'), stickers });
+    const single = await fresh.brain.handle(c2cEvent('/表情10张 奶龙 大笑'));
+    assert.equal(single.reply, '');
+    assert.equal(single.meta.batchCount, 1);
+    assert.equal(single.sticker.composite, undefined);
+    assert.equal(single.sticker.name, '抽象大笑');
+    assert.match(single.sticker.path, /11\.gif$/);
+
+    // /表情1张 与单张行为一致
+    const one = await fresh.brain.handle(c2cEvent('/表情1张 奶龙 无语'));
+    assert.equal(one.meta.batchCount, 1);
+    assert.equal(one.sticker.name, '无语');
+  }
+
+  // 超过上限 / 非法数量
+  const tooMany = await brain.handle(c2cEvent('/表情31张 奶龙'));
+  assert.match(tooMany.reply, /一次最多发 30 张/);
+  assert.equal(tooMany.meta.invalidCount, true);
+  const zero = await brain.handle(c2cEvent('/表情0张'));
+  assert.match(zero.reply, /1~30/);
+  assert.equal(zero.meta.invalidCount, true);
+
+  // 30 张上限命令可解析（新会话避开最近使用后，测试集默认套组 3 张 → 实际合成 3 张，不报错）
+  {
+    const freshMax = makeBrain({ llm: new FakeLLM('x'), stickers });
+    const max = await freshMax.brain.handle(c2cEvent('/表情30张'));
+    assert.equal(max.meta.batchCount, 3);
+    assert.equal(max.meta.requested, 30);
+    assert.equal(max.sticker.composite, true);
+    assert.equal(max.sticker.name, '3张表情拼图');
   }
 });
 

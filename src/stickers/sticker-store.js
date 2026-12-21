@@ -290,7 +290,7 @@ export class StickerStore {
    * - 普通关键词默认只用当前默认套组，语境提到其他套组时才把对应套组加入候选；
    * - 没有命中关键词时会用回复语境辅助，再不行就从候选套组里随机挑一张。
    */
-  pick(query, { context = '', excludeIds = [], random = this.random, defaultPack: preferredPack = null } = {}) {
+  pick(query, { context = '', excludeIds = [], random = this.random, defaultPack: preferredPack = null, strictQuery = false } = {}) {
     if (this.stickers.length === 0) return null;
     const rawQuery = String(query ?? '').trim();
     const exclude = new Set(Array.isArray(excludeIds) ? excludeIds : []);
@@ -353,13 +353,21 @@ export class StickerStore {
       if (explicitPacks.has(sticker.pack) || contextPacks.has(sticker.pack)) return 14;
       return -4;
     };
-    const scored = base.map((sticker) => ({
-      sticker,
-      score: this.score(sticker, terms, scoringQuery, context) + packBonus(sticker),
-    }));
-    const positive = scored.filter((x) => x.score > 0);
+    const scored = base.map((sticker) => {
+      const baseScore = this.score(sticker, terms, scoringQuery, context);
+      return {
+        sticker,
+        baseScore,
+        score: baseScore + packBonus(sticker),
+      };
+    });
+    // 严格模式（批量按关键词挑图）下，带检索词时必须真正命中词条，不能仅靠套组加分混入
+    const positive = scored.filter((x) => (strictQuery && terms.length > 0 ? x.baseScore > 0 : x.score > 0));
     let candidates = positive.filter((x) => !exclude.has(x.sticker.id));
-    if (candidates.length === 0 && positive.length > 0) candidates = positive;
+    if (candidates.length === 0 && positive.length > 0) {
+      if (strictQuery) return null;
+      candidates = positive;
+    }
     if (candidates.length > 0) {
       const best = Math.max(...candidates.map((x) => x.score));
       // 高质量命中（精确 ID/名字/多个标签）时不混入明显弱相关的
@@ -372,9 +380,35 @@ export class StickerStore {
       }
       return finalists[Math.min(finalists.length - 1, Math.floor(random() * finalists.length))].sticker;
     }
+    if (strictQuery && terms.length > 0) return null;
     let fallback = base.filter((s) => !exclude.has(s.id));
     if (fallback.length === 0) fallback = base.slice();
     return fallback[Math.min(fallback.length - 1, Math.floor(random() * fallback.length))];
+  }
+
+  /**
+   * 一次挑多张不重复的表情（最多 30 张）。
+   * - 带关键词时只从命中的表情里挑（不拿无关的补齐）；关键词仅指定套组或为空时从该套组随机挑；
+   * - 仍会避开 excludeIds 中最近用过的表情（除非候选已用尽）。
+   */
+  pickMany(query, count, options = {}) {
+    const limit = Math.max(1, Math.min(30, Math.floor(Number(count) || 1)));
+    const exclude = new Set(Array.isArray(options.excludeIds) ? options.excludeIds : []);
+    const hasQuery = Boolean(String(query ?? '').trim());
+    const seen = new Set();
+    const picked = [];
+    for (let i = 0; i < limit; i += 1) {
+      const one = this.pick(query, {
+        ...options,
+        excludeIds: [...exclude],
+        strictQuery: hasQuery,
+      });
+      if (!one || seen.has(one.id)) break;
+      picked.push(one);
+      seen.add(one.id);
+      exclude.add(one.id);
+    }
+    return picked;
   }
 
   /** 给 prompt 用的简短可用关键词提示（可按需调整） */

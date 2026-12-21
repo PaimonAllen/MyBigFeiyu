@@ -1,6 +1,6 @@
 # third_party
 
-当前版本不再内嵌任何第三方源码快照。运行时依赖（官方 QQ SDK）通过 `npm install` 安装；
+当前版本不再内嵌任何第三方源码快照。运行时依赖（官方 QQ SDK、批量表情拼图用的 sharp）通过 `npm install` 安装；
 被改编的 MIT 代码片段已经写入 `src/` 并在文件头部注明来源；角色素材放在 `bot/assets/big-blue-fish/`（各自许可随附）。
 
 `licenses/` 保存所用上游项目的许可原文，供合规核对：

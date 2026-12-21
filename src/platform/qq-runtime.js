@@ -176,7 +176,7 @@ export function createQqRuntime({ config, brain, logger }) {
         logger.warn?.(`[brain] 回复为错误提示 code=${result.meta.code || ''} status=${result.meta.status || 0}`);
       } else {
         logger.info(
-          `[qq] 回复 ${event.scope === 'group' ? '群聊' : '私聊'} sender=${event.senderId} trigger=${result.meta?.trigger || result.meta?.command || '?'} chars=${(result.reply || '').length} model=${result.meta?.model || config.llm.model}${result.sticker ? ` sticker=${result.sticker.name}` : ''}`,
+          `[qq] 回复 ${event.scope === 'group' ? '群聊' : '私聊'} sender=${event.senderId} trigger=${result.meta?.trigger || result.meta?.command || '?'} chars=${(result.reply || '').length} model=${result.meta?.model || config.llm.model}${result.sticker ? ` sticker=${result.sticker.name}` : ''}${result.meta?.batchCount ? ` batch=${result.meta.batchCount}` : ''}`,
         );
       }
 

@@ -287,4 +287,17 @@ test('StickerStore 支持从根目录扫描多个套组子目录（catalog.json�
   assert.equal(store.pick('可爱', { defaultPack: '哈基米' }).name, '比心');
   assert.equal(store.pick('大肥鱼 吃瓜', { defaultPack: '哈基米' }).pack, '大肥鱼');
   assert.equal(store.pick('哈基米 贴贴', { defaultPack: '大肥鱼' }).pack, '哈基米');
+
+  // pickMany：批量挑不重复的表情；带关键词严格只取命中的，套组名/空关键词则随机挑
+  const many = store.pickMany('奶龙', 5, { random: () => 0 });
+  assert.equal(many.length, 2);
+  assert.equal(new Set(many.map((s) => s.id)).size, 2);
+  assert.ok(many.every((s) => s.pack === '奶龙'));
+  const laugh = store.pickMany('奶龙 大笑', 5, { random: () => 0 });
+  assert.equal(laugh.length, 1);
+  assert.equal(laugh[0].name, '抽象大笑');
+  const defaultBatch = store.pickMany('', 3, { defaultPack: '大肥鱼', random: () => 0 });
+  assert.equal(defaultBatch.length, 1); // 该测试固件的默认套组只有 1 张
+  assert.ok(defaultBatch.every((s) => s.pack === '大肥鱼'));
+  assert.ok(store.pickMany('', 100, { defaultPack: '奶龙', random: () => 0 }).length <= 30);
 });
