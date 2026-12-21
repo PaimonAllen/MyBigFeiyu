@@ -33,8 +33,9 @@
 | 群聊触发 | @ 必回；消息包含称呼（默认「大肥鱼 / 肥鱼」）必回；其余可配置 `QQ_GROUP_CHIME_MODE=random` 或 `llm` 自动接话 |
 | 防刷屏 | 自动接话有概率、冷却时间、每小时上限、最短长度、判断间隔；支持回复分片与长度上限 |
 | 被动回复规则 | 自动跟踪每条消息最多 4 次被动回复；超限/过期自动降级为主动消息；群/私聊都安全 |
-| 今日新闻 / 今日核爆 | `/今日新闻` 自动抓一条当天有点热度的新闻并用鱼鱼口吻分享；`/今日核爆` 抓一条 AI 进展新闻，用「新智元 / 核弹瘫坐」的夸张整活风格改写并附真实来源 | 放行的会话 |
-| 指令 | `/id` `/help` `/菜单` `/ping` `/status` `/reset` `/learn` `/lessons` `/表情 [N张] [关键词]` `/贴吧笑话 [主题]` `/今日新闻` `/今日核爆` `/修改人设 [人设名]` `/频率 [档位]` |
+| 今日新闻 / 今日核爆 | `/今日新闻` 自动抓一条当天有点热度的新闻并用鱼鱼口吻分享；`/今日核爆` 抓一条 AI 进展新闻，用「新智元 / 核弹瘫坐」的夸张整活风格改写并附真实来源 |
+| 天气查询 | `/天气 城市名`（也支持 `/weather`、`/查天气`）通过 Open-Meteo 免费免密钥接口查询当前天气（天气现象/气温/体感/湿度/风向风速/降水）与今日温度范围、降水概率；带 10 分钟内存缓存与常见外国城市中文名别名（如 `/天气 北京`、`/天气 上海`、`/天气 东京`、`/天气 纽约`），回复注明数据来源 Open-Meteo |
+| 指令 | `/id` `/help` `/菜单` `/ping` `/status` `/reset` `/learn` `/lessons` `/表情 [N张] [关键词]` `/贴吧笑话 [主题]` `/今日新闻` `/今日核爆` `/天气 [城市名]` `/修改人设 [人设名]` `/频率 [档位]` |
 | 本地工具 | `npm run doctor`（体检 + `--online` 真连测试）；`npm run chat`（终端里直接和大肥鱼聊天，不需要 QQ 凭证）；`node scripts/fetch-nekowhale-stickers.mjs`（下载大肥鱼表情包） |
 | 安全 | 私聊/群聊白名单（默认关闭陌生人）；日志密钥脱敏；`.env` / `data/` / `logs/` / 大体积素材全部 gitignore |
 
@@ -174,6 +175,7 @@ npm start
 | `/今日新闻`（或 `/news`、`/今日热点`） | 自动抓取当天有点热度的新闻：优先 Google 新闻中文头条（过滤政治/战争/灾难/案件等沉重内容），回退 IT之家/中新网；让模型用鱼鱼口吻写 60~160 字简短分享并附来源链接；抓取失败不编造新闻 | 放行的会话 |
 | `/今日核爆`（或 `/核爆`、`/ainews`、`/ai核爆`） | 自动抓取 AI 进展新闻（量子位、Google 新闻科技/AI、IT之家等，过滤广告/政策/非进展内容），让模型以「新智元 / 核弹瘫坐」风格写夸张整活快讯，强制附「夸张整活风格演绎；事实来源：…」；模型失败回退原文标题摘要 | 放行的会话 |
 | `/表情N张 [关键词]`（或 `/表情 N张 [关键词]`、`/表情N [关键词]`） | **批量发表情（N=1~30，一次最多 30 张）**：如 `/表情10张`、`/表情10张 奶龙`、`/表情5张 奶龙 大笑`、`/表情 10张 哈基米`。程序会把挑出的 N 张表情**按顺序逐张发送原始文件**（不缩放、不拼图、不转码，保留原图画质与 GIF 动图，对方可逐张查看保存）。⚠️ **受 QQ 官方 Bot API 限制**：一条富媒体消息（`msg_type=7`）只能携带一个 `file_info`，无法把多张独立原图放进同一个气泡/同一条消息；因此这里是**同一条指令触发连发 N 条原图消息**（间隔约 350ms；每条消息前 4 条走被动回复，之后自动降级为主动消息，需要机器人有主动发言权限）。带具体关键词时只挑命中的表情（不足 N 张按实际张数发，1 张时直接发单张原图）；不带关键词或只带套组名则从当前默认套组/指定套组随机挑 N 张不重复的；超过 30 张会提示上限 | 放行的会话 |
+| `/天气 <城市名>`（或 `/weather`、`/查天气`） | 查询城市当前天气与今日预报：显示天气现象/图标、当前气温与体感温度、湿度、风向风速、当前降水，以及今日天气、最低~最高温、降水概率；数据来自 Open-Meteo（免密钥，10 分钟缓存，失败/找不到城市有友好提示）。示例：`/天气 北京`、`/weather 上海`、`/查天气 东京`、`/天气 纽约`；不带城市名会返回用法提示 | 放行的会话 |
 | `/修改人设 [人设名]`（或 `/人设`、`/persona`） | 查看/切换机器人全局人设：`/修改人设` 查看当前人设、默认表情包与可选列表；`/修改人设 默认` 还原为大肥鱼；`/修改人设 哈基米`（也支持 `hachimi` 等别名）切换为「哈基米（Gemini 拟人态 · 紫猫猫娘）」；`bot/persona/` 下新增 `*.md`（frontmatter 可带 `name`/`aliases`/`default_stickers`/`avatar`）会自动出现在列表。**切换人设会同时切换默认表情包（大肥鱼↔哈基米）与本地形象头像**（复制到 `data/active-avatar.png`），只影响之后的对话，不清空会话记忆、聊天归档、经验笔记或群活跃度；选择结果保存在 `data/persona-state.json`，重启不丢。注：QQ 官方机器人 API **不能**自动修改 QQ 资料头像/昵称，实际 QQ 头像需自行在开放平台手动上传对应图片 | 查看：放行的会话；修改：仅主人 |
 | `/频率 [档位]` | 查看/设置本群大肥鱼活跃度五档：`1 安静`（不自动接话）、`2 低`（冷却45s·8次/时·判断20s）、`3 中`（25s·15次/时·12s）、`4 高`（15s·25次/时·6s）、`5 拉满`（6s·50次/时·3s）；支持数字/中文档位名/别名（如 `/频率 4`、`/频率 高`、`/频率 拉满`、`/频率 话痨`）；`/频率 默认` 恢复跟随 `.env` 全局配置。**只调节不 @ 时的自动接话**：@、叫名字、斜线指令始终不受频率限制，也不影响聊天归档和每小时记忆分析；设置按群保存在会话文件里，重启不丢，`/reset` 不清活跃度 | 查看：放行的会话；修改：主人 / 群主 / 管理员 |
 
@@ -266,6 +268,7 @@ MyBigFeiyu/
 │   ├── brain.js                 消息决策、指令、记忆压缩、人设 prompt、LLM 调用
 │   ├── activity.js              群聊活跃度五档预设、/频率 参数解析与生效配置
 │   ├── news.js                  新闻 RSS 抓取/过滤（/今日新闻 热点、/今日核爆 AI 进展）与提示词
+│   ├── weather.js               天气查询（Open-Meteo 地理编码 + 当前/今日预报）、WMO 文案与格式化
 │   ├── llm/opencode-client.js   OpenCode / OpenAI 兼容客户端（超时/重试/错误分级）
 │   ├── memory/session-store.js  会话持久化（原子写入 JSON，含摘要与经验笔记）
 │   ├── memory/chat-archive.js   本地聊天归档（按天 JSONL，串行追加 / 范围读取）
@@ -315,6 +318,7 @@ MyBigFeiyu/
 - **电棍（Otto）表情包（33 张）**：直播切片与网络二创梗图，部分来自 **[CandaceZcc/otto-pet](https://github.com/CandaceZcc/otto-pet)**（视觉素材 CC BY-NC-SA 4.0）与 **[WorseFive/Clover_Database](https://github.com/WorseFive/Clover_Database/tree/main/otto)**（标注来源 gengtu.net），其余来自公开网络检索。**仅限个人非商业使用，版权归原作者/权利人所有**；媒体文件不随 Git 分发，详见 [`bot/assets/stickers/otto/ATTRIBUTION.md`](bot/assets/stickers/otto/ATTRIBUTION.md)。
 - **超时空辉夜姬表情包（617 张）**：2026 年动画电影《超时空辉夜姬》（超かぐや姫！）相关表情包/动图，整理自哔哩哔哩公开专栏与 opus 合集（如 cv45161921、cv45162022、cv46122505、cv45386211、cv45088548 及多个 GIF 表情包合集等）。**角色与画面版权归电影制作委员会、原作者及各位整理者所有，仅限个人非商业本地使用**；媒体文件不随 Git 分发，详见 [`bot/assets/stickers/kaguya/ATTRIBUTION.md`](bot/assets/stickers/kaguya/ATTRIBUTION.md)。
 - **哈基米 / Gemini 猫猫娘表情包（188 张）与哈基米头像**：角色原设归 **ZipZipPipe（胖次狐）** 所有；动态 GIF（166 张）来自 **[YuAiXi0914/gemini-catgirl-stickers](https://github.com/YuAiXi0914/gemini-catgirl-stickers)**（外观图层 Gemini 4 Neon / ChatGPT 6.2sol，基础骨架与预设动作 EmoteLab CoffeeBean）；静态 PNG（22 张）来自 **[Pixel-fish-123/gemini-catgirl-stickers](https://github.com/Pixel-fish-123/gemini-catgirl-stickers)**（作者 Pixel_fish，**CC BY-NC-SA 4.0**）；形象立绘/头像参考 **[StevenYang37/dsh-gemini-cat-theme](https://github.com/StevenYang37/dsh-gemini-cat-theme)** 与 **ApprenTice** 的 Gemini 二创（**CC BY-NC-SA 4.0**）。**仅限个人非商业使用**，媒体文件不随 Git 分发，详见 [`bot/assets/stickers/hachimi/ATTRIBUTION.md`](bot/assets/stickers/hachimi/ATTRIBUTION.md) 与 [`bot/assets/personas/hachimi/NOTICE.md`](bot/assets/personas/hachimi/NOTICE.md)。
+- **天气数据**：`/天气` 使用 **[Open-Meteo](https://open-meteo.com/)** 免费天气与地理编码 API（数据许可 CC BY 4.0，回复中保留「数据来源：Open-Meteo」署名）；本项目不存储离线天气数据。
 - **奶龙 / 奶蛙表情包（1494 张）**：本地收集的奶龙、奶蛙（Naiwa）社区表情包（327 GIF + 519 WebP + 496 JPG + 152 PNG，约 394 MB）；主要来自 **[fisher-byte/NaiwaHub](https://github.com/fisher-byte/NaiwaHub)** 公开社区档案（[naiwahub.com](https://naiwahub.com/zh)）1479 张，以及 **[Nailong-Studio/NaiWa-Wallpaper](https://github.com/Nailong-Studio/NaiWa-Wallpaper)** 去重后 15 张（含奶蛙艺术圣殿自制 MIT 素材与 TarelX/Milk-Frog MIT 素材）。**奶龙角色版权归原权利人所有，奶蛙为社区二创形象；仅限个人非商业本地使用**，媒体文件不随 Git 分发，详见 [`bot/assets/stickers/nailong/ATTRIBUTION.md`](bot/assets/stickers/nailong/ATTRIBUTION.md)。
 - 历史版本（v0.1）人设曾改编自 **[whyever77/dafeiyu-astrbot](https://github.com/whyever77/dafeiyu-astrbot)**（MIT）；该版本已保留在 Git 历史中。
 - 完整清单、许可原文与「大肥鱼」非官方声明见 **[CREDITS.md](CREDITS.md)**。

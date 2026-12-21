@@ -1276,6 +1276,74 @@ test('人设联动：切换哈基米时默认表情包与本地头像一起切�
   assert.equal(restored.sticker.pack, '大肥鱼');
 });
 
+test('指令：/天气 城市名 查询当前与今日天气，支持别名/用法/容错', async () => {
+  const calls = [];
+  const sample = {
+    city: '北京',
+    place: { name: '北京', admin1: '北京市', country: '中国' },
+    current: {
+      emoji: '🌤️',
+      text: '晴间多云',
+      temperature: -3.9,
+      apparent: -7.5,
+      humidity: 51,
+      precipitation: 0,
+      windSpeed: 0.4,
+      windDirection: 277,
+    },
+    today: {
+      emoji: '🌤️',
+      text: '晴间多云',
+      min: -6.1,
+      max: 2.3,
+      precipitationProbability: 5,
+    },
+  };
+  const weather = {
+    async getByCity(city) {
+      calls.push(city);
+      if (city === '不存在') return null;
+      if (city === '故障') throw new Error('timeout');
+      return { ...sample, city };
+    },
+  };
+  const { brain, llm } = makeBrain({ llm: new FakeLLM('不应调用模型'), weather });
+
+  const r = await brain.handle(c2cEvent('/天气 北京'));
+  assert.equal(r.meta.command, 'weather');
+  assert.equal(r.meta.city, '北京');
+  assert.match(r.reply, /北京 当前天气 🌤️ 晴间多云，气温 -4°C（体感 -7°C）/);
+  assert.match(r.reply, /今天 🌤️ 晴间多云，-6~2°C，降水概率 5%/);
+  assert.match(r.reply, /Open-Meteo/);
+  assert.equal(llm.chatCalls().length, 0);
+
+  // 同义词 /weather、/查天气，以及末尾带“天气”
+  const r2 = await brain.handle(c2cEvent('/weather 上海'));
+  assert.equal(r2.meta.city, '上海');
+  const r3 = await brain.handle(c2cEvent('/查天气 北京天气'));
+  assert.equal(r3.meta.city, '北京');
+  assert.deepEqual(calls, ['北京', '上海', '北京']);
+
+  // 群聊普通成员也可用
+  const grp = await brain.handle(groupEvent('/天气 北京'));
+  assert.equal(grp.meta.command, 'weather');
+  assert.match(grp.reply, /北京 当前天气/);
+
+  // 缺城市名 / 找不到城市 / 接口失败
+  const usage = await brain.handle(c2cEvent('/天气'));
+  assert.match(usage.reply, /用法：\/天气 城市名/);
+  const missing = await brain.handle(c2cEvent('/天气 不存在'));
+  assert.match(missing.reply, /没有找到城市「不存在」/);
+  assert.equal(missing.meta.found, false);
+  const failed = await brain.handle(c2cEvent('/天气 故障'));
+  assert.match(failed.reply, /天气查询失败了/);
+  assert.equal(failed.meta.error, true);
+
+  // 菜单包含天气指令
+  const menu = await brain.handle(c2cEvent('/菜单'));
+  assert.match(menu.reply, /\/天气 城市名/);
+});
+
 test('指令：/今日新闻 与 /今日核爆 抓取新闻并改写，附来源，失败时降级', async () => {
   const hotItem = {
     title: '“蛟龙”号迭代升级后7000米级海试成功',

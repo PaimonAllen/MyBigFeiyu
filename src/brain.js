@@ -9,6 +9,7 @@ import {
   parseActivityLevel,
 } from './activity.js';
 import { buildAiNukeMessages, buildHotNewsMessages } from './news.js';
+import { formatWeather } from './weather.js';
 
 const COMMAND_ALIASES = new Map([
   ['id', 'id'],
@@ -43,6 +44,10 @@ const COMMAND_ALIASES = new Map([
   ['核爆', 'ainuke'],
   ['ainews', 'ainuke'],
   ['ai核爆', 'ainuke'],
+  ['天气', 'weather'],
+  ['weather', 'weather'],
+  ['查天气', 'weather'],
+  ['气温', 'weather'],
   ['修改人设', 'persona'],
   ['切换人设', 'persona'],
   ['人设', 'persona'],
@@ -127,6 +132,7 @@ export class BigFeiyuBrain {
     archive = null,
     stickers = null,
     news = null,
+    weather = null,
     now = () => new Date(),
     clock = () => Date.now(),
     random = Math.random,
@@ -142,6 +148,7 @@ export class BigFeiyuBrain {
     this.archive = archive;
     this.stickers = stickers;
     this.news = news;
+    this.weather = weather;
     this.now = now;
     this.clock = clock;
     this.random = random;
@@ -502,6 +509,7 @@ export class BigFeiyuBrain {
       '/贴吧笑话 [主题] — 让大肥鱼模仿百度贴吧老哥极其抽象的风格现编一个笑话（可带主题，如 /贴吧笑话 加班、/贴吧笑话 相亲）',
       '/今日新闻 — 自动扒一条今天稍微有点热度的新闻，用鱼鱼口吻简短分享（过滤沉重/敏感内容）',
       '/今日核爆 — 自动扒一条 AI 进展新闻，用「新智元 / 核弹瘫坐」的夸张整活风格改写（附真实来源）',
+      '/天气 城市名 — 查询城市当前天气与今日温度/降水概率（如 /天气 北京、/天气 上海；也支持 /weather 城市名）',
       '/修改人设 [人设名] — 主人专用：查看/切换机器人人设（默认大肥鱼；/修改人设 哈基米 切换为哈基米并同步默认表情包与本地形象；/修改人设 默认 还原大肥鱼；不清空记忆）',
       '/reset — 清空当前会话上下文与记忆摘要（保留经验笔记和群活跃度；群聊仅主人可用）',
       '',
@@ -873,6 +881,41 @@ export class BigFeiyuBrain {
           reply: `好哒～本群活跃度已切到 ${preset.level} 档「${preset.name}」：${preset.desc}（${detail}）。`,
           meta: { command: 'activity', level: preset.level },
         };
+      }
+      if (cmd.name === 'weather') {
+        const rawCity = (cmd.rest || '').trim();
+        const city = rawCity.replace(/^(查询|查一下|查)\s*/, '').replace(/天气$/, '').trim();
+        if (!city) {
+          return {
+            reply: '用法：/天气 城市名，例如 /天气 北京 或 /天气 上海。',
+            meta: { command: 'weather', usage: true },
+          };
+        }
+        if (city.length > 40) {
+          return { reply: '城市名太长啦～例如 /天气 北京', meta: { command: 'weather' } };
+        }
+        if (!this.weather) {
+          return { reply: '天气服务还没配置好，稍后再试试吧…', meta: { command: 'weather', error: true } };
+        }
+        try {
+          const data = await this.weather.getByCity(city);
+          if (!data) {
+            return {
+              reply: `没有找到城市「${truncateText(city, 20)}」呢，换个城市名试试（例如 /天气 北京）。`,
+              meta: { command: 'weather', found: false, city },
+            };
+          }
+          return {
+            reply: formatWeather(data),
+            meta: { command: 'weather', city: data.city || city, place: data.place?.name || '' },
+          };
+        } catch (err) {
+          this.logger?.warn?.(`[weather] 查询失败 city=${city}：${err?.message || err}`);
+          return {
+            reply: '天气查询失败了，稍后再试试吧…',
+            meta: { command: 'weather', error: true },
+          };
+        }
       }
       if (cmd.name === 'sticker') {
         if (!this.stickersAvailable()) {
