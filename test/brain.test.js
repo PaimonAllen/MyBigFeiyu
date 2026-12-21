@@ -223,6 +223,7 @@ test('群聊自动接话 llm：用 judge 模型判断，遵守判断间隔，统
   assert.equal(judgeCalls.length, 1);
   assert.equal(judgeCalls[0].options.model, 'judge-x');
   assert.equal(judgeCalls[0].options.temperature, 0);
+  assert.match(judgeCalls[0].messages[0].content, /蓝色大肥鱼（鱼鱼）/);
   assert.match(judgeCalls[0].messages[0].content, /只输出 YES 或 NO/);
   assert.match(judgeCalls[0].messages[1].content, /周末有人去爬山吗/);
   assert.equal(fake.chatCalls().length, 1);
