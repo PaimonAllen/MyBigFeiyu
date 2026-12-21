@@ -10,7 +10,7 @@
 | `src/memory/session-store.js` | 每个会话一份 JSON 持久化 | 文件名 `scope_sha256[:20].json`；临时文件 + rename 原子替换；损坏文件回退新会话；字段规范化；保存 `summary` / `lessons` / `stats` |
 | `src/memory/chat-archive.js` | 本地聊天归档 | `data/chatlogs/chat-YYYY-MM-DD.jsonl`（北京时间按天）；串行队列追加入站消息与回复；按时间范围读取并容忍损坏行 |
 | `src/memory/memory-analyzer.js` | 每小时记忆分析 + 学习式自我改进 | 读取归档增量 → 按会话汇总 transcript → 模型返回 `{summary, lessons}` → 更新会话文件；`analysis-state.json` 记录上次游标；启动补跑 + 定时器 |
-| `src/stickers/sticker-store.js` | 本地大肥鱼表情包目录与检索 | 加载 `catalog.json` 与 GIF 路径；按情绪/同义词/标签/场景/语境评分；避开最近用过的表情；普通关键词只用单人 286 张，关键词/语境提到 GPT娘等才启用双人 36 张 |
+| `src/stickers/sticker-store.js` | 本地表情包目录（多套组）与检索 | 扫描 `STICKER_DIR` 下各子目录 `catalog.json`（也兼容单目录）；按套组/情绪/同义词/标签/场景/语境评分；避开最近用过的；默认只挑大肥鱼单人 286 张，关键词或语境命中 GPT娘 / 电棍（Otto）等才启用对应套组（36 / 33 张） |
 | `src/persona.js` | 读取带 frontmatter 的人设 Markdown | 按 mtime 热加载；正文与元信息分离；空/过短报错 |
 | `src/brain.js` | 平台无关的业务核心 | 会话串行锁 → 访问控制/指令 → 触发判定 → 上下文压缩 → system prompt → 模型 → 解析 `[NO_REPLY]` → 保存历史 |
 | `src/platform/qq-event.js` | QQ SDK 入站消息 → Brain 事件 | 仅支持 `c2c` / `group`；@ 判定；昵称回退；清理 `<@...>` 与附件标记 |
@@ -151,7 +151,7 @@
 | `test/reply-limiter.test.js` | 次数/过期/淘汰、被动错误码判定 |
 | `test/session-store.test.js` | 原子持久化、跨实例恢复、隔离、损坏回退、reset（保留经验）、字段规范化 |
 | `test/chat-archive.test.js` | 北京时间分天、追加/范围读取、并发写入、损坏行容忍、禁用 |
-| `test/sticker.test.js` | 标记提取、目录加载/缺失过滤、情绪/同义词/标签/ID 检索、去重与语境辅助 |
+| `test/sticker.test.js` | 标记提取、单/多目录加载与缺失过滤、情绪/同义词/标签/ID 检索、去重与语境辅助、GPT娘/电棍套组切换 |
 | `test/memory-analyzer.test.js` | 增量游标、按会话更新摘要与经验、纯文本兜底、失败保留旧摘要、关闭自我改进 |
 | `test/opencode-client.test.js` | URL 解析、请求体、401/404/429/500/网络/超时/取消、listModels |
 | `test/qq-event.test.js` | SDK 事件字段映射、@ 判定、附件、机器人标记、不支持类型 |

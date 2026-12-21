@@ -15,6 +15,8 @@ npm-debug.log*
 # 约 388MB 的大肥鱼 GIF 表情包同样按需下载（catalog 与署名许可已提交）
 # node scripts/fetch-nekowhale-stickers.mjs
 /bot/assets/stickers/nekowhale/gif/
+# 电棍（Otto）表情包媒体文件仅供本地个人使用，版权归原作者/权利人所有，不随仓库分发
+/bot/assets/stickers/otto/media/
 
 # 本地运行时与日志
 /data/

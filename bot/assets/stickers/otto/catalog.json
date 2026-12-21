@@ -1,0 +1,693 @@
+{
+  "source": "网络公开合集（CandaceZcc/otto-pet、WorseFive/Clover_Database、百度图片公开检索）",
+  "site": "https://github.com/CandaceZcc/otto-pet",
+  "author": "电棍（Otto/侯国玉）直播切片与网络二创作者；本项目仅作本地个人整理",
+  "pack": "电棍",
+  "attribution": "电棍（Otto/侯国玉）直播切片与网络二创梗图；部分素材来自 CandaceZcc/otto-pet（CC BY-NC-SA 4.0）与 WorseFive/Clover_Database（标注来源 gengtu.net），其余来自公开网络检索。",
+  "license": "仅限个人非商业使用；版权归原作者/权利人所有；如权利人要求可删除。详见 ATTRIBUTION.md。",
+  "generatedAt": "2026-12-21T09:13:18Z",
+  "stickers": [
+    {
+      "id": "电棍/破防了",
+      "pack": "电棍",
+      "name": "破防了",
+      "file": "media/01-pofang.gif",
+      "emotion": "难过",
+      "tags": [
+        "破防",
+        "失败",
+        "委屈",
+        "哭",
+        "急了",
+        "难过",
+        "崩溃",
+        "绷不住",
+        "红温",
+        "输了"
+      ],
+      "text": "",
+      "use": "输了、失败、委屈想哭或破防时",
+      "desc": "电棍戴着耳机在镜头前崩溃捂脸的动态表情",
+      "source": "https://github.com/CandaceZcc/otto-pet"
+    },
+    {
+      "id": "电棍/轮椅冲刺",
+      "pack": "电棍",
+      "name": "轮椅冲刺",
+      "file": "media/02-lunyi-chong.gif",
+      "emotion": "搞怪",
+      "tags": [
+        "轮椅",
+        "冲刺",
+        "出发",
+        "冲",
+        "整活",
+        "速度",
+        "开冲"
+      ],
+      "text": "",
+      "use": "冲刺、出发、开干或玩轮椅梗时",
+      "desc": "电棍坐在轮椅上冲出去的动态表情",
+      "source": "https://github.com/CandaceZcc/otto-pet"
+    },
+    {
+      "id": "电棍/发呆等待",
+      "pack": "电棍",
+      "name": "发呆等待",
+      "file": "media/03-daidai.gif",
+      "emotion": "疑惑",
+      "tags": [
+        "等待",
+        "发呆",
+        "在吗",
+        "无语",
+        "疑惑",
+        "凝视",
+        "等回复",
+        "困",
+        "累了",
+        "睡觉",
+        "晚安",
+        "无聊",
+        "摸鱼"
+      ],
+      "text": "",
+      "use": "等人回复、发呆、困了/想睡或无语时",
+      "desc": "电棍戴着耳机坐在电竞椅上发呆等待的动态表情",
+      "source": "https://github.com/CandaceZcc/otto-pet"
+    },
+    {
+      "id": "电棍/吹唢呐",
+      "pack": "电棍",
+      "name": "吹唢呐",
+      "file": "media/04-suona.gif",
+      "emotion": "搞怪",
+      "tags": [
+        "唢呐",
+        "送走",
+        "音乐",
+        "整活",
+        "吃席",
+        "起哄",
+        "吹"
+      ],
+      "text": "",
+      "use": "起哄、送走、热闹整活时",
+      "desc": "电棍吹唢呐的动态表情",
+      "source": "https://github.com/CandaceZcc/otto-pet"
+    },
+    {
+      "id": "电棍/急眼",
+      "pack": "电棍",
+      "name": "急眼",
+      "file": "media/05-jiyan.gif",
+      "emotion": "生气",
+      "tags": [
+        "急眼",
+        "红温",
+        "生气",
+        "破防",
+        "急了",
+        "崩溃",
+        "抓狂"
+      ],
+      "text": "",
+      "use": "急了、红温、破防时",
+      "desc": "电棍戴着耳机急眼抓狂的动态表情",
+      "source": "https://github.com/CandaceZcc/otto-pet"
+    },
+    {
+      "id": "电棍/急眼2",
+      "pack": "电棍",
+      "name": "急眼2",
+      "file": "media/06-jiyan2.gif",
+      "emotion": "生气",
+      "tags": [
+        "急眼",
+        "红温",
+        "抓狂",
+        "崩溃",
+        "破防",
+        "急了",
+        "生气"
+      ],
+      "text": "",
+      "use": "更激动地急眼、抓狂时",
+      "desc": "电棍更加激动地急眼的动态表情",
+      "source": "https://github.com/CandaceZcc/otto-pet"
+    },
+    {
+      "id": "电棍/唐笑",
+      "pack": "电棍",
+      "name": "唐笑",
+      "file": "media/07-tangxiao.jpg",
+      "emotion": "开心",
+      "tags": [
+        "唐笑",
+        "笑",
+        "开心",
+        "绷不住",
+        "乐",
+        "大笑",
+        "嘻"
+      ],
+      "text": "",
+      "use": "被逗笑、开心、看乐子时",
+      "desc": "电棍笑得眯起眼睛的直播表情",
+      "source": "https://github.com/WorseFive/Clover_Database/tree/main/otto"
+    },
+    {
+      "id": "电棍/急眼特写",
+      "pack": "电棍",
+      "name": "急眼特写",
+      "file": "media/08-jiyan-texie.jpg",
+      "emotion": "生气",
+      "tags": [
+        "急眼",
+        "红温",
+        "破防",
+        "崩溃",
+        "哭",
+        "生气",
+        "急"
+      ],
+      "text": "",
+      "use": "急眼、破防、快哭了时",
+      "desc": "电棍皱眉咧嘴的急眼特写",
+      "source": "https://github.com/WorseFive/Clover_Database/tree/main/otto"
+    },
+    {
+      "id": "电棍/我有国玉证",
+      "pack": "电棍",
+      "name": "我有国玉证",
+      "file": "media/09-guoyuzheng.jpg",
+      "emotion": "得意",
+      "tags": [
+        "国玉证",
+        "我有证",
+        "得意",
+        "整活",
+        "抽象",
+        "炫耀",
+        "证明"
+      ],
+      "text": "我有国玉证",
+      "use": "炫耀、自证、玩国玉梗时",
+      "desc": "熊猫头与电棍头像配字「我有国玉证」",
+      "source": "https://github.com/WorseFive/Clover_Database/tree/main/otto"
+    },
+    {
+      "id": "电棍/副作用",
+      "pack": "电棍",
+      "name": "副作用",
+      "file": "media/10-fuzuoyong.jpg",
+      "emotion": "搞怪",
+      "tags": [
+        "副作用",
+        "对社会有副作用",
+        "自嘲",
+        "整活",
+        "抽象",
+        "搞怪",
+        "对社会有用",
+        "上班",
+        "打工",
+        "摸鱼",
+        "打工人"
+      ],
+      "text": "做一个对社会有副作用的人",
+      "use": "自嘲、说自己对社会有副作用时",
+      "desc": "电棍球衣照配字「做一个对社会有副作用的人」",
+      "source": "https://github.com/WorseFive/Clover_Database/tree/main/otto"
+    },
+    {
+      "id": "电棍/螺旋丸",
+      "pack": "电棍",
+      "name": "螺旋丸",
+      "file": "media/11-luoxuanwan.jpg",
+      "emotion": "搞怪",
+      "tags": [
+        "螺旋丸",
+        "放大招",
+        "开大",
+        "整活",
+        "技能",
+        "得意",
+        "搓丸子"
+      ],
+      "text": "",
+      "use": "放技能、开大、整活时",
+      "desc": "电棍伸手搓出蓝色螺旋丸的搞笑图",
+      "source": "https://github.com/WorseFive/Clover_Database/tree/main/otto"
+    },
+    {
+      "id": "电棍/身残志坚",
+      "pack": "电棍",
+      "name": "身残志坚",
+      "file": "media/12-shencanzhijian.jpg",
+      "emotion": "搞怪",
+      "tags": [
+        "轮椅",
+        "身残志坚",
+        "努力",
+        "打工",
+        "自嘲",
+        "坚持",
+        "努力前行",
+        "上班",
+        "干活",
+        "搬砖",
+        "搬砖人",
+        "打工人"
+      ],
+      "text": "这样的我 依然在努力前行",
+      "use": "打工、努力、自嘲或玩轮椅梗时",
+      "desc": "电棍坐轮椅配字「这样的我 依然在努力前行」",
+      "source": "https://github.com/WorseFive/Clover_Database/tree/main/otto"
+    },
+    {
+      "id": "电棍/亚托莉",
+      "pack": "电棍",
+      "name": "亚托莉",
+      "file": "media/13-yatuoli.jpg",
+      "emotion": "搞怪",
+      "tags": [
+        "亚托莉",
+        "二次元",
+        "凝视",
+        "抽象",
+        "整活",
+        "对比",
+        "动画"
+      ],
+      "text": "",
+      "use": "二次元、抽象或玩亚托莉梗时",
+      "desc": "亚托莉动画与电棍直播画面的四格对比梗图",
+      "source": "https://github.com/WorseFive/Clover_Database/tree/main/otto"
+    },
+    {
+      "id": "电棍/世界第一中单",
+      "pack": "电棍",
+      "name": "世界第一中单",
+      "file": "media/14-haibao.jpg",
+      "emotion": "得意",
+      "tags": [
+        "海报",
+        "中单",
+        "世界第一中单",
+        "牌面",
+        "奶龙",
+        "电棍",
+        "排面"
+      ],
+      "text": "电棍 世界第一中单",
+      "use": "吹捧牌面、玩中单或奶龙梗时",
+      "desc": "电棍海报配字「电棍 世界第一中单」和「以后发奶龙直接t」",
+      "source": "https://github.com/WorseFive/Clover_Database/tree/main/otto"
+    },
+    {
+      "id": "电棍/冲刺",
+      "pack": "电棍",
+      "name": "冲刺",
+      "file": "media/15-chongci.jpg",
+      "emotion": "兴奋",
+      "tags": [
+        "冲刺",
+        "轮椅",
+        "冲",
+        "出发",
+        "兴奋",
+        "♿",
+        "快冲"
+      ],
+      "text": "冲刺!",
+      "use": "冲刺、出发、兴奋时",
+      "desc": "电棍笑脸P在轮椅上配字「冲刺!♿」",
+      "source": "https://image.baidu.com/search/index?tn=baiduimage&word=%E7%94%B5%E6%A3%8D%20%E8%A1%A8%E6%83%85%E5%8C%85"
+    },
+    {
+      "id": "电棍/轮椅竞速",
+      "pack": "电棍",
+      "name": "轮椅竞速",
+      "file": "media/16-lunyi-jingsu.jpg",
+      "emotion": "搞怪",
+      "tags": [
+        "轮椅",
+        "竞速",
+        "比赛",
+        "冲",
+        "整活",
+        "抽象",
+        "运动会"
+      ],
+      "text": "",
+      "use": "轮椅竞速、比赛、抽象整活时",
+      "desc": "电棍笑脸P在轮椅竞速卡通图上",
+      "source": "https://image.baidu.com/search/index?tn=baiduimage&word=%E7%94%B5%E6%A3%8D%20%E8%A1%A8%E6%83%85%E5%8C%85"
+    },
+    {
+      "id": "电棍/他都已经这样了",
+      "pack": "电棍",
+      "name": "他都已经这样了",
+      "file": "media/17-tadouyizheyang.jpg",
+      "emotion": "无语",
+      "tags": [
+        "顺从",
+        "无奈",
+        "无语",
+        "围观",
+        "算了",
+        "他都已经这样了",
+        "摆烂"
+      ],
+      "text": "他都已经这样了 你为什么不顺从他呢?",
+      "use": "无语、懒得争、劝人顺从他时",
+      "desc": "电棍红温流汗+猫咪配字「他都已经这样了 你为什么不顺从他呢?」",
+      "source": "https://image.baidu.com/search/index?tn=baiduimage&word=%E7%94%B5%E6%A3%8D%20%E8%A1%A8%E6%83%85%E5%8C%85"
+    },
+    {
+      "id": "电棍/可爱滴捏",
+      "pack": "电棍",
+      "name": "可爱滴捏",
+      "file": "media/18-keaidienie.jpg",
+      "emotion": "卖萌",
+      "tags": [
+        "可爱",
+        "卖萌",
+        "滴捏",
+        "夸夸",
+        "喜欢",
+        "撒娇",
+        "可爱滴捏",
+        "卡哇伊",
+        "贴贴"
+      ],
+      "text": "可爱滴捏！",
+      "use": "夸可爱、卖萌、撒娇时",
+      "desc": "电棍笑脸配气泡「可爱滴捏！」",
+      "source": "https://image.baidu.com/search/index?tn=baiduimage&word=%E7%94%B5%E6%A3%8D%20%E8%A1%A8%E6%83%85%E5%8C%85"
+    },
+    {
+      "id": "电棍/你存在的意义",
+      "pack": "电棍",
+      "name": "你存在的意义",
+      "file": "media/19-cunzaiyiyi.jpg",
+      "emotion": "嘲讽",
+      "tags": [
+        "攻击性",
+        "存在意义",
+        "反击",
+        "无语",
+        "抽象",
+        "嘲讽",
+        "好强的攻击性"
+      ],
+      "text": "你存在的意义，就和我妈一样",
+      "use": "被冒犯、反击、抽象整活时",
+      "desc": "三格漫画：电棍「你存在的意义，就和我妈一样」→「好强的攻击性」→「我走就是了」",
+      "source": "https://image.baidu.com/search/index?tn=baiduimage&word=%E7%94%B5%E6%A3%8D%20%E8%A1%A8%E6%83%85%E5%8C%85"
+    },
+    {
+      "id": "电棍/我明白了",
+      "pack": "电棍",
+      "name": "我明白了",
+      "file": "media/20-womingbai.jpg",
+      "emotion": "嘲讽",
+      "tags": [
+        "我明白了",
+        "吐槽",
+        "嘲讽",
+        "抽象",
+        "反击",
+        "没受过教育"
+      ],
+      "text": "我明白了！",
+      "use": "吐槽、阴阳怪气、抽象反击时",
+      "desc": "电棍「我明白了！你就是那种没叠没麻没受过教育的人！我也是！」",
+      "source": "https://image.baidu.com/search/index?tn=baiduimage&word=%E7%94%B5%E6%A3%8D%20%E8%A1%A8%E6%83%85%E5%8C%85"
+    },
+    {
+      "id": "电棍/My Best OTTO",
+      "pack": "电棍",
+      "name": "My Best OTTO",
+      "file": "media/21-mybestotto.jpg",
+      "emotion": "得意",
+      "tags": [
+        "自信",
+        "得意",
+        "MyBestOTTO",
+        "招牌",
+        "打招呼",
+        "牌面"
+      ],
+      "text": "My Best OTTO",
+      "use": "自信、打招呼、亮出招牌时",
+      "desc": "黑色背景上电棍笑脸与像素英文「My Best OTTO」",
+      "source": "https://image.baidu.com/search/index?tn=baiduimage&word=%E7%94%B5%E6%A3%8D%20%E8%A1%A8%E6%83%85%E5%8C%85"
+    },
+    {
+      "id": "电棍/很酷不说道理",
+      "pack": "电棍",
+      "name": "很酷不说道理",
+      "file": "media/22-henku.jpg",
+      "emotion": "得意",
+      "tags": [
+        "酷",
+        "墨镜",
+        "不说道理",
+        "高冷",
+        "装酷",
+        "耍帅",
+        "很酷"
+      ],
+      "text": "很酷 不说道理",
+      "use": "装酷、耍帅、不想讲道理时",
+      "desc": "电棍脸戴墨镜配字「很酷 不说道理」",
+      "source": "https://image.baidu.com/search/index?tn=baiduimage&word=%E7%94%B5%E6%A3%8D%20%E8%A1%A8%E6%83%85%E5%8C%85"
+    },
+    {
+      "id": "电棍/今晚猎个痛快",
+      "pack": "电棍",
+      "name": "今晚猎个痛快",
+      "file": "media/23-jinwanlie.jpg",
+      "emotion": "兴奋",
+      "tags": [
+        "打游戏",
+        "开黑",
+        "兴奋",
+        "猎杀",
+        "今晚猎个痛快",
+        "晚上",
+        "上号",
+        "游戏"
+      ],
+      "text": "今晚猎个痛快",
+      "use": "开黑、打游戏、晚上兴奋时",
+      "desc": "电棍头像+猫+武器配字「今晚猎个痛快」",
+      "source": "https://image.baidu.com/search/index?tn=baiduimage&word=%E7%94%B5%E6%A3%8D%20%E8%A1%A8%E6%83%85%E5%8C%85"
+    },
+    {
+      "id": "电棍/笑嘻了",
+      "pack": "电棍",
+      "name": "笑嘻了",
+      "file": "media/24-xiaoxile.jpg",
+      "emotion": "开心",
+      "tags": [
+        "笑",
+        "大笑",
+        "开心",
+        "捧场",
+        "乐",
+        "笑嘻了",
+        "被逗笑"
+      ],
+      "text": "",
+      "use": "被逗笑、开心捧场时",
+      "desc": "电棍戴着耳机笑得很开心的直播截图",
+      "source": "https://image.baidu.com/search/index?tn=baiduimage&word=%E7%94%B5%E6%A3%8D%20%E8%A1%A8%E6%83%85%E5%8C%85"
+    },
+    {
+      "id": "电棍/红温",
+      "pack": "电棍",
+      "name": "红温",
+      "file": "media/25-hongwen.jpg",
+      "emotion": "生气",
+      "tags": [
+        "红温",
+        "生气",
+        "急眼",
+        "破防",
+        "破防了",
+        "脸红",
+        "气死了",
+        "气鼓鼓"
+      ],
+      "text": "",
+      "use": "红温、生气、急眼时",
+      "desc": "电棍满脸通红的直播截图",
+      "source": "https://image.baidu.com/search/index?tn=baiduimage&word=%E7%94%B5%E6%A3%8D%20%E8%A1%A8%E6%83%85%E5%8C%85"
+    },
+    {
+      "id": "电棍/轮椅人",
+      "pack": "电棍",
+      "name": "轮椅人",
+      "file": "media/26-lunyiren.jpg",
+      "emotion": "搞怪",
+      "tags": [
+        "轮椅",
+        "轮椅人",
+        "标志",
+        "梗",
+        "抽象",
+        "♿"
+      ],
+      "text": "",
+      "use": "轮椅梗、抽象整活时",
+      "desc": "蓝色轮椅标志改图（轮椅人梗）",
+      "source": "https://image.baidu.com/search/index?tn=baiduimage&word=%E7%94%B5%E6%A3%8D%20%E8%A1%A8%E6%83%85%E5%8C%85"
+    },
+    {
+      "id": "电棍/凝视",
+      "pack": "电棍",
+      "name": "凝视",
+      "file": "media/27-ningShi.jpg",
+      "emotion": "无语",
+      "tags": [
+        "凝视",
+        "无语",
+        "疑惑",
+        "沉默",
+        "盯",
+        "发呆",
+        "问号"
+      ],
+      "text": "",
+      "use": "无语、沉默凝视、疑惑时",
+      "desc": "绿幕前电棍放大的凝视表情",
+      "source": "https://image.baidu.com/search/index?tn=baiduimage&word=%E7%94%B5%E6%A3%8D%20%E8%A1%A8%E6%83%85%E5%8C%85"
+    },
+    {
+      "id": "电棍/轮椅出行",
+      "pack": "电棍",
+      "name": "轮椅出行",
+      "file": "media/28-lunyi-chuxing.jpg",
+      "emotion": "搞怪",
+      "tags": [
+        "轮椅",
+        "出行",
+        "出发",
+        "开摆",
+        "抽象",
+        "整活",
+        "♿",
+        "下班",
+        "累了",
+        "摸鱼",
+        "上班",
+        "打工",
+        "摆烂"
+      ],
+      "text": "",
+      "use": "轮椅出行、下班开摆、抽象整活时",
+      "desc": "绿幕前电棍坐在电动轮椅上",
+      "source": "https://image.baidu.com/search/index?tn=baiduimage&word=%E7%94%B5%E6%A3%8D%20%E8%A1%A8%E6%83%85%E5%8C%85"
+    },
+    {
+      "id": "电棍/绿幕笑",
+      "pack": "电棍",
+      "name": "绿幕笑",
+      "file": "media/29-lvmu-xiao.jpg",
+      "emotion": "开心",
+      "tags": [
+        "大笑",
+        "开心",
+        "绿幕",
+        "整活",
+        "笑",
+        "乐"
+      ],
+      "text": "",
+      "use": "开心、大笑、整活时",
+      "desc": "绿幕前电棍大笑的表情",
+      "source": "https://image.baidu.com/search/index?tn=baiduimage&word=%E7%94%B5%E6%A3%8D%20%E8%A1%A8%E6%83%85%E5%8C%85"
+    },
+    {
+      "id": "电棍/蓝底凝视",
+      "pack": "电棍",
+      "name": "蓝底凝视",
+      "file": "media/30-landi-ning.jpg",
+      "emotion": "疑惑",
+      "tags": [
+        "凝视",
+        "无语",
+        "疑惑",
+        "迷茫",
+        "盯",
+        "蓝底",
+        "发呆"
+      ],
+      "text": "",
+      "use": "疑惑、发呆、无语凝视时",
+      "desc": "蓝色背景前电棍放大的模糊凝视脸",
+      "source": "https://image.baidu.com/search/index?tn=baiduimage&word=%E7%94%B5%E6%A3%8D%20%E8%A1%A8%E6%83%85%E5%8C%85"
+    },
+    {
+      "id": "电棍/西游寄",
+      "pack": "电棍",
+      "name": "西游寄",
+      "file": "media/31-xiyouji.jpg",
+      "emotion": "搞怪",
+      "tags": [
+        "西游",
+        "西游寄",
+        "抽象",
+        "整活",
+        "搞笑",
+        "悟空"
+      ],
+      "text": "西游寄",
+      "use": "抽象、整活、搞笑时",
+      "desc": "电棍笑脸P在孙悟空身上配字「西游寄」",
+      "source": "https://image.baidu.com/search/index?tn=baiduimage&word=%E7%94%B5%E6%A3%8D%20%E8%A1%A8%E6%83%85%E5%8C%85"
+    },
+    {
+      "id": "电棍/向前奔去",
+      "pack": "电棍",
+      "name": "向前奔去",
+      "file": "media/32-xiangqian.jpg",
+      "emotion": "搞怪",
+      "tags": [
+        "海报",
+        "出发",
+        "轮椅",
+        "OTTO",
+        "中二",
+        "整活",
+        "奔跑"
+      ],
+      "text": "OTTO",
+      "use": "中二出发、整活时",
+      "desc": "电棍轮椅主题海报，配「向…奔去」与 OTTO 字样",
+      "source": "https://image.baidu.com/search/index?tn=baiduimage&word=%E7%94%B5%E6%A3%8D%20%E8%A1%A8%E6%83%85%E5%8C%85"
+    },
+    {
+      "id": "电棍/这是我们的约定",
+      "pack": "电棍",
+      "name": "这是我们的约定",
+      "file": "media/33-yueding.jpg",
+      "emotion": "搞怪",
+      "tags": [
+        "约定",
+        "中二",
+        "威胁",
+        "动漫",
+        "整活",
+        "乖乖等着"
+      ],
+      "text": "这是我们的约定 你给我乖乖等着",
+      "use": "中二威胁、约定、整活时",
+      "desc": "电棍脸P在动漫忍者角色上配字「这是我们的约定 你给我乖乖等着」",
+      "source": "https://image.baidu.com/search/index?tn=baiduimage&word=%E7%94%B5%E6%A3%8D%20%E8%A1%A8%E6%83%85%E5%8C%85"
+    }
+  ]
+}

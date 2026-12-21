@@ -229,7 +229,7 @@ export function loadConfig({ env = process.env, rootDir = ROOT_DIR } = {}) {
     stickerEnabled: bool(env, 'STICKER_ENABLED', true),
     stickerDir: path.resolve(
       rootDir,
-      str(env, 'STICKER_DIR', 'bot/assets/stickers/nekowhale') || 'bot/assets/stickers/nekowhale',
+      str(env, 'STICKER_DIR', 'bot/assets/stickers') || 'bot/assets/stickers',
     ),
     stickerMaxRecent: int(env, 'STICKER_MAX_RECENT', 8, { min: 0, max: 50 }),
   };

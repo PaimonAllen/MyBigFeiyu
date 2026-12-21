@@ -698,6 +698,26 @@ function makeTestStickers() {
       use: '准备睡觉时',
       desc: '大肥鱼盖着被子睡觉',
     },
+    {
+      id: '电棍/急眼',
+      pack: '电棍',
+      name: '急眼',
+      file: 'gif/7.gif',
+      emotion: '生气',
+      tags: ['急眼', '红温', '破防', '生气'],
+      use: '急眼红温时',
+      desc: '电棍急眼抓狂',
+    },
+    {
+      id: '电棍/可爱滴捏',
+      pack: '电棍',
+      name: '可爱滴捏',
+      file: 'gif/8.gif',
+      emotion: '卖萌',
+      tags: ['可爱', '卖萌', '滴捏'],
+      use: '夸可爱时',
+      desc: '电棍配字可爱滴捏',
+    },
   ];
   for (const item of items) {
     const file = path.join(dir, ...item.file.split('/'));
@@ -731,6 +751,7 @@ test('表情包：模型带 [表情:关键词] 时挑本地表情，正文/历�
   assert.match(systemPrompt, /\[表情:关键词\]/);
   assert.match(systemPrompt, /不要每句都加/);
   assert.match(systemPrompt, /GPT娘/);
+  assert.match(systemPrompt, /电棍/);
 
   let session = await sessions.load('c2c', 'owner-1');
   assert.equal(session.messages[1].content, '好耶，鱼鱼也来围观～\n[表情:吃瓜]');
@@ -790,7 +811,38 @@ test('表情包指令：/表情 或 /sticker 直接发图且不调用模型，�
   const help = await brain.handle(c2cEvent('/help'));
   assert.match(help.reply, /\/表情 \[关键词\]/);
   const status = await brain.handle(c2cEvent('/status'));
-  assert.match(status.reply, /表情包：开（已加载 3 张）/);
+  assert.match(status.reply, /表情包：开（已加载 5 张）/);
+});
+
+test('表情包：/表情 电棍 xxx（及 Otto 别名/语境）从电棍套组挑图', async () => {
+  {
+    const { brain } = makeBrain({ llm: new FakeLLM('x'), stickers: makeTestStickers() });
+    const r = await brain.handle(c2cEvent('/表情 电棍 急眼'));
+    assert.equal(r.reply, '');
+    assert.equal(r.meta.command, 'sticker');
+    assert.equal(r.sticker.pack, '电棍');
+    assert.equal(r.sticker.name, '急眼');
+  }
+  {
+    const { brain } = makeBrain({ llm: new FakeLLM('x'), stickers: makeTestStickers() });
+    const r = await brain.handle(c2cEvent('/表情 Otto 可爱'));
+    assert.equal(r.sticker.pack, '电棍');
+    assert.equal(r.sticker.name, '可爱滴捏');
+  }
+  {
+    const { brain } = makeBrain({ llm: new FakeLLM('x'), stickers: makeTestStickers() });
+    const r = await brain.handle(c2cEvent('/表情 急眼'));
+    assert.notEqual(r.sticker.pack, '电棍'); // 没带电棍/Otto 时不会混入电棍套组
+  }
+  {
+    const llm = new FakeLLM('急眼什么呀[表情:电棍 急眼]');
+    const { brain, llm: fake } = makeBrain({ llm, stickers: makeTestStickers() });
+    const r = await brain.handle(c2cEvent('电棍又急了'));
+    assert.equal(r.reply, '急眼什么呀');
+    assert.equal(r.sticker.pack, '电棍');
+    assert.equal(r.sticker.name, '急眼');
+    assert.match(fake.chatCalls()[0].messages[0].content, /\[表情:电棍/);
+  }
 });
 
 test('关闭表情包时：提示词不提供标记能力，模型误写标记也会被剥离', async () => {

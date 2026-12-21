@@ -22,6 +22,7 @@
 | 人设 | `bot/persona/dafeiyu.md`（可热改，保存后下一条消息生效）；蓝色大肥鱼「鱼鱼」：阳光活泼、软萌亲近的小鲸鱼娘女仆，称呼与语气随主人/群友身份区分 |
 | 头像与角色素材 | `bot/assets/avatar.png`（640×640 可爱大肥鱼头像）；`bot/assets/big-blue-fish/` 常服/冬装立绘、图标、预览图、动作清单；完整 440 段 WebM 动作约 943MB，按需用脚本下载 |
 | 大肥鱼表情包 | 本地收集 **322 张**大肥鱼 GIF 表情（286 张单人 + 36 张与 GPT娘双人，约 388MB，由 `node scripts/fetch-nekowhale-stickers.mjs` 下载，不随 Git 提交）；带情绪/标签/场景知识库，模型回复时可自动配一张合适的表情包（通过 QQ 官方富媒体图片消息发送） |
+| 电棍表情包 | 本地收集 **33 张**主播「电棍」（Otto / 稳健棍 / 吉吉国王）表情包（6 张 GIF 动图 + 27 张梗图，约 4.9MB，媒体本地保存不随 Git 提交）；`/表情 电棍 [关键词]`、`/表情 Otto [关键词]` 或聊天提到电棍相关梗时触发，和大肥鱼套组互不混淆 |
 | 记忆 | 每个私聊用户 / 每个群独立 JSON 会话；上下文超限自动让模型压缩为长期摘要；重启后保留 |
 | 本地聊天归档 | 所有放行会话的入站消息与鱼鱼回复追加保存到 `data/chatlogs/chat-YYYY-MM-DD.jsonl`（北京时间按天分文件，不参与上下文裁剪） |
 | 每小时记忆分析 | 后台定时读取上次分析后的新归档，按会话更新长期摘要与「相处经验笔记」；启动时若距上次已满一小时会自动补跑 |
@@ -33,7 +34,7 @@
 | 本地工具 | `npm run doctor`（体检 + `--online` 真连测试）；`npm run chat`（终端里直接和大肥鱼聊天，不需要 QQ 凭证）；`node scripts/fetch-nekowhale-stickers.mjs`（下载大肥鱼表情包） |
 | 安全 | 私聊/群聊白名单（默认关闭陌生人）；日志密钥脱敏；`.env` / `data/` / `logs/` / 大体积素材全部 gitignore |
 
-**文字 + 本地 GIF 表情包**：普通消息仍以文字为主；表情包通过模型在回复末尾标记 `[表情:关键词]` 触发，程序从本地 322 张「大肥鱼」表情里按情绪/标签/语境挑一张，用 QQ 官方富媒体图片接口（`msg_type=7`）发出。语音、视频、QQ 空间、戳一戳、自定义 QQ 表情等仍不在官方机器人文本/图片能力内，人设会如实说明，不会假装做了做不到的事。
+**文字 + 本地 GIF 表情包**：普通消息仍以文字为主；表情包通过模型在回复末尾标记 `[表情:关键词]` 触发，程序从本地 **355 张**表情（大肥鱼 286 张单人 + GPT娘双人 36 张 + 电棍 33 张）里按套组/情绪/标签/语境挑一张，用 QQ 官方富媒体图片接口（`msg_type=7`）发出。语音、视频、QQ 空间、戳一戳、自定义 QQ 表情等仍不在官方机器人文本/图片能力内，人设会如实说明，不会假装做了做不到的事。
 
 ---
 
@@ -53,7 +54,7 @@ MyBigFeiyu（Node.js）
    ├─ 记忆：data/sessions/*.json；超过上限自动生成长期摘要
    ├─ 聊天归档：data/chatlogs/chat-YYYY-MM-DD.jsonl（所有放行会话入站 + 回复）
    ├─ 每小时分析：MemoryAnalyzer 定时读新归档 → 更新摘要 + 经验笔记（学习式自我改进）
-   ├─ 表情包：StickerStore 读本地 322 张目录 → 按 [表情:关键词] 检索（避开最近用过）
+   ├─ 表情包：StickerStore 扫描本地 355 张套组目录 → 按套组/[表情:关键词] 检索（避开最近用过）
    ├─ 人设：bot/persona/dafeiyu.md + 本轮运行信息 + 记忆摘要 + 经验笔记
    └─ 模型：OpenCode API（OpenAI 兼容 /chat/completions，自备 Key）
    │
@@ -78,6 +79,7 @@ Copy-Item .env.example .env        # bash / macOS: cp .env.example .env
 
 # 2.5 下载本地大肥鱼表情包（322 张 GIF，约 388MB；不随 Git 提交，可断点续传）
 node scripts/fetch-nekowhale-stickers.mjs
+# 电棍（Otto）表情包 33 张：媒体文件需本地收集/备份到 bot/assets/stickers/otto/media/（不随 Git 提交）
 
 # 3. 体检（先看缺什么；加 --online 会真实请求 OpenCode 与 QQ token 接口）
 npm run doctor
@@ -139,7 +141,7 @@ npm start
 | `MEMORY_ANALYSIS_MIN_MESSAGES` | `2` | 一个会话在分析窗口内至少多少条记录才调用模型 |
 | `SELF_IMPROVEMENT_ENABLED` | `true` | 学习式自我改进：分析维护经验笔记并注入对话；关闭后 `/learn` 不可用且不注入 |
 | `LESSONS_MAX_ITEMS` / `LESSONS_MAX_CHARS` | `8` / `80` | 每个会话经验笔记的最大条数与单条字数上限 |
-| `STICKER_ENABLED` / `STICKER_DIR` | `true` / `bot/assets/stickers/nekowhale` | 是否启用本地大肥鱼表情包，以及目录（含 `catalog.json` 与 `gif/`） |
+| `STICKER_ENABLED` / `STICKER_DIR` | `true` / `bot/assets/stickers` | 是否启用本地表情包，以及根目录（自动扫描各套组子目录的 `catalog.json`：`nekowhale/`、`otto/`；也可直接指向单个套组目录） |
 | `STICKER_MAX_RECENT` | `8` | 每个会话记住最近用过的表情数量，避免连续重复 |
 | `PERSONA_FILE` | `bot/persona/dafeiyu.md` | 人设文件（热加载） |
 | `REPLY_CHUNK_LIMIT` / `REPLY_MAX_CHUNKS` | `1800` / `4` | 长回复切分上限与最多发送段数 |
@@ -158,7 +160,7 @@ npm start
 | `/reset` | 清空当前会话上下文 + 记忆摘要（**保留经验笔记**） | 私聊：放行用户；群聊：仅主人 |
 | `/learn <内容>` | 教鱼鱼一条本会话的相处偏好，写入经验笔记 | 仅主人 |
 | `/lessons` | 查看本会话当前的经验笔记 | 仅主人 |
-| `/表情 [关键词]`（或 `/sticker`） | 直接让鱼鱼发一张大肥鱼表情包；可带情绪/场景词（如 `/表情 摸鱼`、`/sticker 开心`），不带关键词则随机挑一张。关键词里带 **`GPT娘` / `GPT` / `ChatGPT` / `OpenAI` / `白龙` / `双人`** 时改从 36 张「大肥鱼和 GPT娘」双人表情里挑，例如 `/表情 GPT娘 比心`、`/表情 GPT娘 干杯`；普通关键词默认只用 286 张单人表情 | 放行的会话 |
+| `/表情 [关键词]`（或 `/sticker`） | 直接让鱼鱼发一张表情包：默认从大肥鱼套组挑（如 `/表情 摸鱼`、`/sticker 开心`），不带关键词随机一张。关键词带 **`GPT娘` / `GPT` / `ChatGPT` / `OpenAI` / `白龙` / `双人`** 时从 36 张双人表情里挑（如 `/表情 GPT娘 比心`）；带 **`电棍` / `Otto` / `稳健棍` / `吉吉国王` / `侯国玉`** 时从 33 张电棍表情里挑（如 `/表情 电棍 急眼`、`/表情 电棍 红温`、`/表情 电棍 可爱`、`/表情 Otto 轮椅`） | 放行的会话 |
 
 未知的 `/xxx` 会当普通消息交给模型。
 
@@ -181,8 +183,8 @@ npm run analyze-memory -- --hours 1
 - `logs/mybigfeiyu.log`：默认只记录元信息（会话、字数、触发方式、耗时等），`LOG_CONTENT=false` 不写聊天正文。
 - 你发送的消息、记忆摘要与经验笔记会发给你配置的 OpenCode 接口（以及 QQ 官方服务器），请按各自隐私政策与群规使用。
 - `data/sessions/` 里的会话文件还会保存最近用过的表情 ID（`recentStickers`，用于避免连续重复）；`/reset` 会一并清空。
-- 表情包分两套：**大肥鱼单人 286 张**（默认）与 **大肥鱼和 GPT娘双人 36 张**（关键词或语境提到 `GPT娘`/`GPT`/`ChatGPT`/`OpenAI`/`白龙`/`双人` 时启用）。两套都已下载在本地；只补下载双人套组可运行 `node scripts/fetch-nekowhale-stickers.mjs --pack "大肥鱼和GPT娘"`。
-- 表情包素材从 `bot/assets/stickers/nekowhale/gif/` 读取（被 `.gitignore` 忽略），仅在机器人本机使用；使用时请遵守作者的非商业分享许可，详见 [`bot/assets/stickers/nekowhale/ATTRIBUTION.md`](bot/assets/stickers/nekowhale/ATTRIBUTION.md)。
+- 表情包分三套：**大肥鱼单人 286 张**（默认）、**大肥鱼和 GPT娘双人 36 张**（关键词或语境提到 `GPT娘`/`GPT`/`ChatGPT`/`OpenAI`/`白龙`/`双人` 时启用）、**电棍（Otto）33 张**（关键词或语境提到 `电棍`/`Otto`/`稳健棍`/`吉吉国王`/`侯国玉` 等时启用）。大肥鱼两套由脚本下载；只补双人套组可运行 `node scripts/fetch-nekowhale-stickers.mjs --pack "大肥鱼和GPT娘"`。
+- 表情包素材分别从 `bot/assets/stickers/nekowhale/gif/` 与 `bot/assets/stickers/otto/media/` 读取（均被 `.gitignore` 忽略，仅在机器人本机使用）。大肥鱼素材请遵守作者的非商业分享许可（详见 [`bot/assets/stickers/nekowhale/ATTRIBUTION.md`](bot/assets/stickers/nekowhale/ATTRIBUTION.md)）；电棍素材来源与版权说明见 [`bot/assets/stickers/otto/ATTRIBUTION.md`](bot/assets/stickers/otto/ATTRIBUTION.md)。
 - 建议只在自己的可信群使用；机器人输出由模型生成，平台要求开发者对内容负责，请遵守 QQ 机器人运营规范并做好内容管理。
 
 ---
@@ -225,8 +227,8 @@ npm run analyze-memory -- --hours 1
 | 想重新开始记忆 | 私聊/群里发 `/reset`（保留经验笔记）；或删 `data/sessions/` 下对应文件（先停进程）；想清空原始归档就删 `data/chatlogs/` 对应日期文件 |
 | 想看/改经验笔记 | 主人私聊或群里发 `/lessons` 查看、`/learn 内容` 手动添加；自动总结由每小时分析更新 |
 | 定时分析没跑 | 检查 `.env` 里 `MEMORY_ANALYSIS_ENABLED=true`，看日志中 `[memory]` 行；也可手动 `npm run analyze-memory` |
-| 表情包没发出/日志提示未加载 | 先跑 `node scripts/fetch-nekowhale-stickers.mjs` 下载 GIF；看日志 `[sticker] 表情包已加载：322 张`；若提示上传/发送失败，检查日志中的 `bizCode`（群主是否允许机器人发言/主动消息） |
-| 想关闭或更换表情包 | `.env` 设 `STICKER_ENABLED=false` 重启即可；或替换 `STICKER_DIR` 下的 `catalog.json` 与 GIF |
+| 表情包没发出/日志提示未加载 | 大肥鱼套组先跑 `node scripts/fetch-nekowhale-stickers.mjs` 下载 GIF；电棍套组需确认 `bot/assets/stickers/otto/media/` 有文件；看日志 `[sticker] 表情包已加载：355 张（大肥鱼 286 / 大肥鱼和GPT娘 36 / 电棍 33）`；若提示上传/发送失败，检查日志中的 `bizCode`（群主是否允许机器人发言/主动消息） |
+| 想关闭或更换表情包 | `.env` 设 `STICKER_ENABLED=false` 重启即可；或替换 `STICKER_DIR` 下各套组的 `catalog.json` 与媒体文件 |
 
 > 官方机器人有账号安全与内容规范约束，**个人主体不能公开发布机器人、只能拉进自己管理的群**；不要用主号去试非官方协议端（这个项目也不需要）。
 
@@ -264,7 +266,8 @@ MyBigFeiyu/
 │   ├── assets/avatar.png        可爱大肥鱼头像（640×640，由上游 regular.png 去底合成）
 │   ├── assets/big-blue-fish/    上游立绘/冬装/图标/预览图/动作清单/人设原文与许可
 │   │   └── animations/          （gitignore）完整 440 段 WebM，按需运行脚本下载
-│   └── assets/stickers/nekowhale/ 大肥鱼表情包 catalog.json + ATTRIBUTION.md；gif/（gitignore，322 张，按需脚本下载）
+│   ├── assets/stickers/nekowhale/ 大肥鱼表情包（322 张）catalog.json + ATTRIBUTION.md；gif/（gitignore，按需脚本下载）
+│   └── assets/stickers/otto/    电棍表情包（33 张）catalog.json + ATTRIBUTION.md；media/（gitignore，本地保存）
 ├── test/                        node:test 离线单测（无需网络/真实凭证）
 ├── docs/                        平台配置、OpenCode 配置、架构、启动清单、来源说明
 ├── scripts/fetch-big-blue-fish-animations.ps1  按需拉取完整角色动作包
@@ -283,6 +286,7 @@ MyBigFeiyu/
 - 回复限额/分片思路改编自 **[tencent-connect/dsh-qqbot](https://github.com/tencent-connect/dsh-qqbot)**（MIT）。
 - **当前蓝色大肥鱼人设 + 立绘/图标/预览图/动作清单**：搬运并改编自 **[Bai-Cute/big-blue-fish-desktop-pet](https://github.com/Bai-Cute/big-blue-fish-desktop-pet)**（**MIT + NO CLAUDE License / MITNC-1.0**，© 2026 Bai-Cute；包含 NO CLAUDE 第 2 节，再分发/衍生必须保留）。角色动画来源 **[PC2005-cloud/dsh-pet](https://github.com/PC2005-cloud/dsh-pet)**（MIT，© 2026 PC2005-cloud）。
 - **大肥鱼表情包（322 张 GIF）**：整理自 **[Loping151/dsh-nekowhale-stickers](https://github.com/Loping151/dsh-nekowhale-stickers)**（知识库 CC BY-NC 4.0，代码 Apache-2.0）；表情包作者 **可以叫我云大人 / 雾雪**（[Bilibili](https://space.bilibili.com/103739) · [kiriyuki.com](https://kiriyuki.com)）；大肥鱼形象基于 **ZipZipPipe** 与 **上善无形**。表情 GIF 与知识数据**仅限非商业分享**并须保留署名与链接，详见 [`bot/assets/stickers/nekowhale/ATTRIBUTION.md`](bot/assets/stickers/nekowhale/ATTRIBUTION.md)。
+- **电棍（Otto）表情包（33 张）**：直播切片与网络二创梗图，部分来自 **[CandaceZcc/otto-pet](https://github.com/CandaceZcc/otto-pet)**（视觉素材 CC BY-NC-SA 4.0）与 **[WorseFive/Clover_Database](https://github.com/WorseFive/Clover_Database/tree/main/otto)**（标注来源 gengtu.net），其余来自公开网络检索。**仅限个人非商业使用，版权归原作者/权利人所有**；媒体文件不随 Git 分发，详见 [`bot/assets/stickers/otto/ATTRIBUTION.md`](bot/assets/stickers/otto/ATTRIBUTION.md)。
 - 历史版本（v0.1）人设曾改编自 **[whyever77/dafeiyu-astrbot](https://github.com/whyever77/dafeiyu-astrbot)**（MIT）；该版本已保留在 Git 历史中。
 - 完整清单、许可原文与「大肥鱼」非官方声明见 **[CREDITS.md](CREDITS.md)**。
 

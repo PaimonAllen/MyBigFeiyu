@@ -68,6 +68,26 @@ function makeStore() {
       use: '和GPT娘一起整活时',
       desc: '大肥鱼和GPT娘互动整活',
     },
+    {
+      id: '电棍/急眼',
+      pack: '电棍',
+      name: '急眼',
+      file: 'gif/7.gif',
+      emotion: '生气',
+      tags: ['急眼', '红温', '破防', '生气'],
+      use: '急眼红温时',
+      desc: '电棍急眼抓狂',
+    },
+    {
+      id: '电棍/可爱滴捏',
+      pack: '电棍',
+      name: '可爱滴捏',
+      file: 'gif/8.gif',
+      emotion: '卖萌',
+      tags: ['可爱', '卖萌', '滴捏'],
+      use: '夸可爱时',
+      desc: '电棍配字可爱滴捏',
+    },
   ];
   for (const item of items) {
     const file = path.join(dir, ...item.file.split('/'));
@@ -113,7 +133,7 @@ test('StickerStore 加载目录、跳过缺失文件并可按情绪/同义词/�
   fs.writeFileSync(catalogPath, JSON.stringify(catalog));
   await store.load();
   assert.equal(store.available, true);
-  assert.equal(store.count, 6);
+  assert.equal(store.count, 8);
   assert.equal(store.catalogInfo.author, 'tester');
   assert.ok(missingDir);
 
@@ -130,6 +150,14 @@ test('StickerStore 加载目录、跳过缺失文件并可按情绪/同义词/�
   assert.equal(store.pick('整活').pack, '大肥鱼'); // 普通关键词默认只用单人表情
   assert.equal(store.pick('整活', { context: '他们在聊GPT娘' }).pack, '大肥鱼和GPT娘'); // 语境提到 GPT娘才启用双人
 
+  // 电棍套组：/表情 电棍 xxx 或 /表情 Otto xxx 只从电棍套组挑
+  assert.equal(store.pick('电棍').pack, '电棍');
+  assert.equal(store.pick('电棍 急眼').id, '电棍/急眼');
+  assert.equal(store.pick('电棍 可爱').id, '电棍/可爱滴捏');
+  assert.equal(store.pick('Otto 红温').id, '电棍/急眼');
+  assert.equal(store.pick('急眼').pack, '大肥鱼'); // 不带套组关键词时默认不混入电棍
+  assert.equal(store.pick('急眼', { context: '群里在聊电棍' }).pack, '电棍'); // 语境提到电棍时才启用
+
   // 最近用过的会被避开（没有其他同分强匹配时改挑其他表情）
   const next = store.pick('吃瓜', { excludeIds: ['大肥鱼/101_吃瓜'] });
   assert.notEqual(next.id, '大肥鱼/101_吃瓜');
@@ -145,4 +173,45 @@ test('StickerStore 加载目录、跳过缺失文件并可按情绪/同义词/�
   assert.equal(ctxPick.id, '大肥鱼/102_开心');
 
   assert.equal(new StickerStore({ dir: missingDir }).pick('吃瓜'), null);
+});
+
+test('StickerStore 支持从根目录扫描多个套组子目录（catalog.json）', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mbf-multi-'));
+  const writePack = (folder, items) => {
+    const base = path.join(root, folder);
+    fs.mkdirSync(path.join(base, 'media'), { recursive: true });
+    for (const item of items) {
+      fs.writeFileSync(path.join(base, ...item.file.split('/')), Buffer.from('GIF89a'));
+    }
+    fs.writeFileSync(path.join(base, 'catalog.json'), JSON.stringify({ source: folder, stickers: items }));
+  };
+  writePack('fish', [
+    {
+      id: '大肥鱼/吃瓜',
+      pack: '大肥鱼',
+      name: '吃瓜',
+      file: 'media/a.gif',
+      emotion: '搞怪',
+      tags: ['吃瓜'],
+      use: '吃瓜时',
+    },
+  ]);
+  writePack('otto', [
+    {
+      id: '电棍/红温',
+      pack: '电棍',
+      name: '红温',
+      file: 'media/b.gif',
+      emotion: '生气',
+      tags: ['红温', '急眼'],
+      use: '红温时',
+    },
+  ]);
+  const store = new StickerStore({ dir: root });
+  await store.load();
+  assert.equal(store.count, 2);
+  assert.equal(store.catalogMetas.length, 2);
+  assert.equal(store.pick('吃瓜').pack, '大肥鱼');
+  assert.equal(store.pick('电棍 红温').pack, '电棍');
+  assert.equal(store.pick('电棍 红温').name, '红温');
 });
