@@ -9,7 +9,7 @@ import {
   parseActivityLevel,
 } from './activity.js';
 import { buildAiNukeMessages, buildHotNewsMessages } from './news.js';
-import { formatWeather } from './weather.js';
+import { formatWeather, formatWebSearchReply } from './weather.js';
 
 const COMMAND_ALIASES = new Map([
   ['id', 'id'],
@@ -509,7 +509,7 @@ export class BigFeiyuBrain {
       '/贴吧笑话 [主题] — 让大肥鱼模仿百度贴吧老哥极其抽象的风格现编一个笑话（可带主题，如 /贴吧笑话 加班、/贴吧笑话 相亲）',
       '/今日新闻 — 自动扒一条今天稍微有点热度的新闻，用鱼鱼口吻简短分享（过滤沉重/敏感内容）',
       '/今日核爆 — 自动扒一条 AI 进展新闻，用「新智元 / 核弹瘫坐」的夸张整活风格改写（附真实来源）',
-      '/天气 城市名 — 查询城市当前天气与今日温度/降水概率（如 /天气 北京、/天气 上海；也支持 /weather 城市名）',
+      '/天气 城市名 — 查询全球城市/区县当前天气与今天/明天/后天预报（支持模糊匹配与联网搜索兜底，如 /天气 北京、/天气 杭州西湖区、/天气 姜堰；也支持 /weather 城市名）',
       '/修改人设 [人设名] — 主人专用：查看/切换机器人人设（默认大肥鱼；/修改人设 哈基米 切换为哈基米并同步默认表情包与本地形象；/修改人设 默认 还原大肥鱼；不清空记忆）',
       '/reset — 清空当前会话上下文与记忆摘要（保留经验笔记和群活跃度；群聊仅主人可用）',
       '',
@@ -898,7 +898,27 @@ export class BigFeiyuBrain {
           return { reply: '天气服务还没配置好，稍后再试试吧…', meta: { command: 'weather', error: true } };
         }
         try {
-          const data = await this.weather.getByCity(city);
+          const result =
+            typeof this.weather.lookup === 'function'
+              ? await this.weather.lookup(city)
+              : await (async () => {
+                  const data = await this.weather.getByCity(city);
+                  return data ? { found: true, data } : { found: false, city, searched: false, webResults: [] };
+                })();
+          if (!result || result.found === false) {
+            const webResults = Array.isArray(result?.webResults) ? result.webResults : [];
+            if (result?.searched || webResults.length > 0) {
+              return {
+                reply: formatWebSearchReply(city, webResults),
+                meta: { command: 'weather', found: false, searched: true, city },
+              };
+            }
+            return {
+              reply: `没有找到城市「${truncateText(city, 20)}」呢，换个城市名试试（例如 /天气 北京）。`,
+              meta: { command: 'weather', found: false, city },
+            };
+          }
+          const data = result.data;
           if (!data) {
             return {
               reply: `没有找到城市「${truncateText(city, 20)}」呢，换个城市名试试（例如 /天气 北京）。`,
@@ -907,7 +927,14 @@ export class BigFeiyuBrain {
           }
           return {
             reply: formatWeather(data),
-            meta: { command: 'weather', city: data.city || city, place: data.place?.name || '' },
+            meta: {
+              command: 'weather',
+              city: data.city || city,
+              place: data.place?.name || '',
+              matchedName: data.matchedName || data.place?.name || '',
+              fuzzyHint: data.matchHint || null,
+              locationVia: data.locationVia || 'open-meteo',
+            },
           };
         } catch (err) {
           this.logger?.warn?.(`[weather] 查询失败 city=${city}：${err?.message || err}`);

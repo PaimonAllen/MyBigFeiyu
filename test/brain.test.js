@@ -1324,11 +1324,31 @@ test('指令：/天气 城市名 查询当前与今日天气，支持别名/用�
     dayAfterTomorrow: days[2],
   };
   const weather = {
-    async getByCity(city) {
+    async lookup(city) {
       calls.push(city);
-      if (city === '不存在') return null;
+      if (city === '不存在') return { found: false, city, searched: true, webResults: [] };
+      if (city === '火星基地') {
+        return {
+          found: false,
+          city,
+          searched: true,
+          webResults: [{ title: '火星基地_百度百科', snippet: '火星基地是设想中的火星居住设施。' }],
+        };
+      }
       if (city === '故障') throw new Error('timeout');
-      return { ...sample, city };
+      if (city === '姜堰') {
+        return {
+          found: true,
+          data: {
+            ...sample,
+            city: '姜堰',
+            matchedName: '姜堰区',
+            matchHint: '已按「姜堰区」自动匹配',
+            locationVia: 'nominatim',
+          },
+        };
+      }
+      return { found: true, data: { ...sample, city, matchedName: city, matchHint: null, locationVia: 'open-meteo' } };
     },
   };
   const { brain, llm } = makeBrain({ llm: new FakeLLM('不应调用模型'), weather });
@@ -1355,12 +1375,24 @@ test('指令：/天气 城市名 查询当前与今日天气，支持别名/用�
   assert.equal(grp.meta.command, 'weather');
   assert.match(grp.reply, /北京 12月21日（周一） 当前天气/);
 
-  // 缺城市名 / 找不到城市 / 接口失败
+  // 模糊匹配小提示（如 姜堰 → 姜堰区）
+  const fuzzy = await brain.handle(c2cEvent('/天气 姜堰'));
+  assert.match(fuzzy.reply, /（小提示：已按「姜堰区」自动匹配）/);
+  assert.equal(fuzzy.meta.fuzzyHint, '已按「姜堰区」自动匹配');
+  assert.equal(fuzzy.meta.locationVia, 'nominatim');
+
+  // 缺城市名 / 找不到城市（联网搜索无结果）/ 联网搜索有结果 / 接口失败
   const usage = await brain.handle(c2cEvent('/天气'));
   assert.match(usage.reply, /用法：\/天气 城市名/);
   const missing = await brain.handle(c2cEvent('/天气 不存在'));
   assert.match(missing.reply, /没有找到城市「不存在」/);
+  assert.match(missing.reply, /联网搜索也没有找到可靠结果/);
   assert.equal(missing.meta.found, false);
+  assert.equal(missing.meta.searched, true);
+  const searched = await brain.handle(c2cEvent('/天气 火星基地'));
+  assert.match(searched.reply, /没有找到城市「火星基地」的天气信息，已立即联网搜索/);
+  assert.match(searched.reply, /火星基地_百度百科：火星基地是设想中的火星居住设施/);
+  assert.equal(searched.meta.searched, true);
   const failed = await brain.handle(c2cEvent('/天气 故障'));
   assert.match(failed.reply, /天气查询失败了/);
   assert.equal(failed.meta.error, true);
