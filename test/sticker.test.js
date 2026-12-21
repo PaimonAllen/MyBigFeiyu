@@ -213,19 +213,30 @@ test('StickerStore 支持从根目录扫描多个套组子目录（catalog.json�
       pack: '超时空辉夜姬',
       name: '辉夜姬-0001',
       file: 'media/c.gif',
-      emotion: '其他',
-      tags: ['超时空辉夜姬', '辉夜姬', '超かぐや姫', '可爱'],
+      emotion: '卖萌',
+      tags: ['超时空辉夜姬', '辉夜姬', '超かぐや姫', '可爱', '贴贴'],
+      use: '聊到超时空辉夜姬时',
+    },
+    {
+      id: '超时空辉夜姬/辉夜姬-0002',
+      pack: '超时空辉夜姬',
+      name: '辉夜姬-0002',
+      file: 'media/d.gif',
+      emotion: '生气',
+      tags: ['超时空辉夜姬', '辉夜姬', '超かぐや姫', '生气', '气鼓鼓'],
       use: '聊到超时空辉夜姬时',
     },
   ]);
   const store = new StickerStore({ dir: root });
   await store.load();
-  assert.equal(store.count, 3);
+  assert.equal(store.count, 4);
   assert.equal(store.catalogMetas.length, 3);
   assert.equal(store.pick('吃瓜').pack, '大肥鱼');
   assert.equal(store.pick('电棍 红温').pack, '电棍');
   assert.equal(store.pick('电棍 红温').name, '红温');
   assert.equal(store.pick('超时空辉夜姬 可爱').pack, '超时空辉夜姬');
+  assert.equal(store.pick('超时空辉夜姬 可爱').name, '辉夜姬-0001'); // 按二级标签准确命中
+  assert.equal(store.pick('辉夜姬 生气').name, '辉夜姬-0002');
   assert.equal(store.pick('辉夜姬 贴贴').pack, '超时空辉夜姬');
   assert.equal(store.pick('kaguya').pack, '超时空辉夜姬');
   assert.equal(store.pick('可爱').pack, '大肥鱼'); // 没带套组关键词时不混入
