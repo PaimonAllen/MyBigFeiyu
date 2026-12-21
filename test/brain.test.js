@@ -5,6 +5,7 @@ import path from 'node:path';
 import { LLMError } from '../src/llm/opencode-client.js';
 import { FakeLLM, c2cEvent, cliEvent, groupEvent, makeBrain, makeTempDir } from './helpers.js';
 import { ChatArchive } from '../src/memory/chat-archive.js';
+import { MemoryAnalyzer } from '../src/memory/memory-analyzer.js';
 import { StickerStore } from '../src/stickers/sticker-store.js';
 
 test('私聊主人：人设与运行环境注入、回复、上下文持久化', async () => {
@@ -955,6 +956,71 @@ test('活跃度 /频率：查看五档、权限校验、按群持久化并真正
   assert.equal((await sessions.load('group', 'group-1')).activityLevel, 5);
   await brain.handle(groupEvent('/reset', { senderId: 'owner-1', senderName: '主人', senderRole: 'member' }));
   assert.equal((await sessions.load('group', 'group-1')).activityLevel, 5);
+});
+
+test('频率只限制自动接话：@/叫名字/斜线指令不受限，聊天归档与每小时记忆分析照常', async () => {
+  const archiveDir = makeTempDir();
+  const archive = new ChatArchive({ dir: archiveDir });
+  let now = Date.parse('2026-12-21T08:00:00Z');
+  const llm = new FakeLLM((_messages, options) => {
+    if (options.purpose === 'chime-judge') return { text: 'YES', model: 'm', usage: null };
+    return { text: '鱼鱼来啦～', model: 'm', usage: null };
+  });
+  const { brain, sessions, config } = makeBrain({
+    llm,
+    archive,
+    clock: () => now,
+    env: { QQ_GROUP_CHIME_MODE: 'llm' },
+  });
+
+  // 切到最低档安静：自动接话完全关闭
+  const quiet = await brain.handle(
+    groupEvent('/频率 安静', { senderId: 'owner-1', senderName: '主人', senderRole: 'owner' }),
+  );
+  assert.match(quiet.reply, /1 档「安静」/);
+
+  // 普通消息不自动接话，但仍写入归档与会话上下文
+  const skipped = await brain.handle(
+    groupEvent('今天吃了火锅', { senderId: 'member-2', senderName: '小红', messageId: 'm-skip' }),
+  );
+  assert.equal(skipped, null);
+
+  // @ 与叫名字不受频率限制
+  const mention = await brain.handle(
+    groupEvent('大肥鱼在吗', { senderId: 'member-2', senderName: '小红', mentioned: true, messageId: 'm-mention' }),
+  );
+  assert.equal(mention?.reply, '鱼鱼来啦～');
+  const alias = await brain.handle(
+    groupEvent('肥鱼今天吃什么', { senderId: 'member-2', senderName: '小红', messageId: 'm-alias' }),
+  );
+  assert.equal(alias?.reply, '鱼鱼来啦～');
+
+  // 斜线指令不受频率限制（普通过滤/安静模式下照常执行）
+  assert.equal((await brain.handle(groupEvent('/ping', { senderId: 'member-2' }))).reply, 'pong 🐟');
+  assert.match((await brain.handle(groupEvent('/菜单', { senderId: 'member-2' }))).reply, /大肥鱼指令菜单/);
+  assert.match((await brain.handle(groupEvent('/频率', { senderId: 'member-2' }))).reply, /当前（本群）：1 档「安静」/);
+  assert.match((await brain.handle(groupEvent('/表情 吃瓜', { senderId: 'member-2' }))).reply, /表情包还没准备好/);
+
+  // 未触发自动接话的群消息也照常归档
+  const rows = await archive.readRange(now - 10_000, now + 10_000);
+  assert.ok(rows.some((r) => r.role === 'user' && r.content === '今天吃了火锅'));
+  assert.ok(rows.some((r) => r.role === 'user' && r.content === '大肥鱼在吗'));
+  assert.ok(rows.some((r) => r.role === 'assistant' && r.content === '鱼鱼来啦～'));
+
+  // 每小时记忆分析照常读取归档并更新记忆，且保留活跃度档位
+  const analyzeLlm = new FakeLLM(() => ({
+    text: JSON.stringify({ summary: '群里聊了火锅和鱼鱼', lessons: ['群友喜欢聊吃的'] }),
+    model: 'm',
+    usage: null,
+  }));
+  const analyzer = new MemoryAnalyzer({ config, llm: analyzeLlm, archive, sessions, logger: null });
+  const stats = await analyzer.runOnce({ sinceMs: now - 10_000, untilMs: now + 10_000 });
+  assert.equal(stats.failed, 0);
+  assert.ok(stats.updated >= 1);
+  const session = await sessions.load('group', 'group-1');
+  assert.equal(session.summary, '群里聊了火锅和鱼鱼');
+  assert.deepEqual(session.lessons, ['群友喜欢聊吃的']);
+  assert.equal(session.activityLevel, 1);
 });
 
 test('指令：/菜单（/menu）列出所有 /xxx 指令简介，未放行会话也能用且不调用模型', async () => {

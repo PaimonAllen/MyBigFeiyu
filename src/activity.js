@@ -1,6 +1,9 @@
 /**
  * 大肥鱼群聊活跃度五档预设（通过 /频率 指令按群设置，保存在群会话的 activityLevel 字段）。
  * 未设置（activityLevel=null）时跟随 .env 的 QQ_GROUP_CHIME_* 全局配置。
+ *
+ * 注意：活跃度档位只影响「不 @ 时的自动接话」（maybeChime）；@、叫名字、斜线指令始终不受限制，
+ * 也不影响聊天归档（ChatArchive）和每小时记忆分析（MemoryAnalyzer）。
  */
 export const ACTIVITY_LEVELS = [
   {
