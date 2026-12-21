@@ -31,7 +31,7 @@
 | 群聊触发 | @ 必回；消息包含称呼（默认「大肥鱼 / 肥鱼」）必回；其余可配置 `QQ_GROUP_CHIME_MODE=random` 或 `llm` 自动接话 |
 | 防刷屏 | 自动接话有概率、冷却时间、每小时上限、最短长度、判断间隔；支持回复分片与长度上限 |
 | 被动回复规则 | 自动跟踪每条消息最多 4 次被动回复；超限/过期自动降级为主动消息；群/私聊都安全 |
-| 指令 | `/id` `/help` `/ping` `/status` `/reset` `/learn` `/lessons` `/表情 [关键词]` `/频率 [档位]` |
+| 指令 | `/id` `/help` `/菜单` `/ping` `/status` `/reset` `/learn` `/lessons` `/表情 [关键词]` `/频率 [档位]` |
 | 本地工具 | `npm run doctor`（体检 + `--online` 真连测试）；`npm run chat`（终端里直接和大肥鱼聊天，不需要 QQ 凭证）；`node scripts/fetch-nekowhale-stickers.mjs`（下载大肥鱼表情包） |
 | 安全 | 私聊/群聊白名单（默认关闭陌生人）；日志密钥脱敏；`.env` / `data/` / `logs/` / 大体积素材全部 gitignore |
 
@@ -49,7 +49,7 @@ QQ 官方开放平台（WebSocket / Webhook 事件）
    │  @tencent-connect/qqbot-nodejs 官方 SDK（token / 心跳 / 重连 / 去重）
    ▼
 MyBigFeiyu（Node.js）
-   ├─ 访问控制：/id、/help 免鉴权；其余按白名单 / 主人
+   ├─ 访问控制：/id、/help、/菜单 免鉴权；其余按白名单 / 主人
    ├─ 指令：/reset、/ping、/status、/learn、/lessons、/表情、/频率
    ├─ 触发：@ / 叫名字 / random 或 llm 自动接话（冷却 + 每小时上限）
    ├─ 记忆：data/sessions/*.json；超过上限自动生成长期摘要
@@ -157,7 +157,8 @@ npm start
 | 指令 | 作用 | 权限 |
 |---|---|---|
 | `/id` | 返回当前发送者 openid、会话 openid 和该填到哪个配置项 | 任何人（首次配置用） |
-| `/help` | 显示指令列表 | 任何人 |
+| `/help` | 显示指令菜单 | 任何人 |
+| `/菜单`（或 `/menu`） | 列出所有 `/xxx` 指令及简要介绍（基础/群聊/记忆分组） | 任何人 |
 | `/ping` | 返回 `pong 🐟` | 放行的会话 |
 | `/status` | 显示会话类型、模型、上下文条数、摘要长度、经验笔记数量与归档/分析开关 | 放行的会话 |
 | `/reset` | 清空当前会话上下文 + 记忆摘要（**保留经验笔记与群活跃度档位**） | 私聊：放行用户；群聊：仅主人 |

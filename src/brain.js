@@ -13,6 +13,10 @@ const COMMAND_ALIASES = new Map([
   ['id', 'id'],
   ['help', 'help'],
   ['帮助', 'help'],
+  ['菜单', 'menu'],
+  ['menu', 'menu'],
+  ['指令', 'menu'],
+  ['commands', 'menu'],
   ['ping', 'ping'],
   ['reset', 'reset'],
   ['new', 'reset'],
@@ -409,21 +413,32 @@ export class BigFeiyuBrain {
     return lines.join('\n');
   }
 
-  helpReply() {
+  menuReply() {
     return [
-      '大肥鱼指令 🐟',
-      '/id — 查看当前 openid，用来配置主人/白名单',
-      '/reset — 清空当前会话的对话上下文与记忆摘要（经验笔记会保留）',
-      '/ping — 连通测试',
-      '/status — 查看当前会话与模型状态',
-      '/learn <内容> — 主人专用：教鱼鱼一条相处偏好，写入本会话经验笔记',
-      '/lessons — 主人专用：查看本会话学到的经验笔记',
-      '/表情 [关键词]（或 /sticker）— 让鱼鱼发一张表情包：默认大肥鱼（如“摸鱼”“开心”）；加“GPT娘”要双人表情；加“电棍 xxx”要电棍表情；加“超时空辉夜姬 xxx”或“辉夜姬 xxx”要辉夜姬表情',
-      '/频率 [档位] — 查看/设置本群活跃度（1 安静 / 2 低 / 3 中 / 4 高 / 5 拉满；主人/群主/管理员可改；/频率 默认 恢复全局）',
-      '/help — 显示本帮助',
+      '大肥鱼指令菜单 🐟',
       '',
-      '平时直接聊天就好。群里 @ 我或叫我“大肥鱼/肥鱼/鱼鱼”会回复；自动接话按当前配置工作。',
+      '【基础】',
+      '/help — 显示本菜单',
+      '/菜单（/menu）— 查看所有 /xxx 指令的简要介绍',
+      '/id — 查看当前 openid，用来配置主人/白名单（不受白名单限制）',
+      '/ping — 连通测试，返回 pong 🐟',
+      '/status — 查看模型、上下文、记忆摘要、经验笔记、表情包与当前群活跃度',
+      '',
+      '【对话与群聊】',
+      '/频率 [档位] — 查看/设置本群活跃度：1 安静 / 2 低 / 3 中 / 4 高 / 5 拉满；/频率 默认 恢复全局配置（修改需主人/群主/管理员）',
+      '/表情 [关键词]（或 /sticker）— 发一张本地表情包：默认大肥鱼；关键词带 GPT娘 / 电棍 / 超时空辉夜姬(辉夜姬) 可切换对应套组',
+      '/reset — 清空当前会话上下文与记忆摘要（保留经验笔记和群活跃度；群聊仅主人可用）',
+      '',
+      '【记忆与自我改进】',
+      '/learn <内容> — 主人专用：教鱼鱼一条本会话的相处偏好，写入经验笔记',
+      '/lessons — 主人专用：查看本会话学到的经验笔记',
+      '',
+      '提示：未知的 /xxx 会当普通消息交给模型。平时直接聊天就好；群里 @ 我或叫我“大肥鱼/肥鱼/鱼鱼”必回，自动接话按当前活跃度配置工作。',
     ].join('\n');
+  }
+
+  helpReply() {
+    return this.menuReply();
   }
 
   activitySummary(session) {
@@ -534,8 +549,11 @@ export class BigFeiyuBrain {
     if (cmd?.name === 'id') {
       return { reply: this.idReply(event, isOwner), meta: { command: 'id' } };
     }
-    if (cmd?.name === 'help') {
-      return { reply: this.helpReply(), meta: { command: 'help' } };
+    if (cmd?.name === 'help' || cmd?.name === 'menu') {
+      return {
+        reply: this.menuReply(),
+        meta: { command: cmd.name === 'menu' ? 'menu' : 'help' },
+      };
     }
 
     if (!this.isAllowed(event)) {

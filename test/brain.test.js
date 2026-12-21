@@ -957,6 +957,32 @@ test('活跃度 /频率：查看五档、权限校验、按群持久化并真正
   assert.equal((await sessions.load('group', 'group-1')).activityLevel, 5);
 });
 
+test('指令：/菜单（/menu）列出所有 /xxx 指令简介，未放行会话也能用且不调用模型', async () => {
+  const llm = new FakeLLM('好的。');
+  const { brain, llm: fake } = makeBrain({ llm });
+  const menu = await brain.handle(c2cEvent('/菜单'));
+  assert.equal(menu.meta.command, 'menu');
+  assert.match(menu.reply, /大肥鱼指令菜单/);
+  for (const cmd of ['/id', '/help', '/菜单', '/ping', '/status', '/reset', '/learn', '/lessons', '/表情', '/频率']) {
+    assert.ok(menu.reply.includes(cmd), `菜单缺少 ${cmd}`);
+  }
+  assert.match(menu.reply, /安静/);
+  assert.match(menu.reply, /拉满/);
+  assert.equal(fake.calls.length, 0);
+
+  const viaAlias = await brain.handle(c2cEvent('/menu'));
+  assert.match(viaAlias.reply, /大肥鱼指令菜单/);
+  const help = await brain.handle(c2cEvent('/help'));
+  assert.match(help.reply, /大肥鱼指令菜单/);
+
+  // 不在白名单里的陌生会话也能查看菜单
+  const stranger = await brain.handle(
+    c2cEvent('/菜单', { conversationId: 'stranger-menu', senderId: 'stranger-menu' }),
+  );
+  assert.match(stranger.reply, /\/频率/);
+  assert.equal(fake.calls.length, 0);
+});
+
 test('表情包：超时空辉夜姬套组（/表情 辉夜姬 xxx 与上下文触发）', async () => {
   for (const cmd of ['/表情 超时空辉夜姬 可爱', '/表情 辉夜姬 贴贴', '/表情 超かぐや姫', '/sticker kaguya']) {
     const { brain } = makeBrain({ llm: new FakeLLM('x'), stickers: makeTestStickers() });

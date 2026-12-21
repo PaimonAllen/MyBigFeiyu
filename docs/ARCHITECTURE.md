@@ -35,11 +35,11 @@
    ▼
  BigFeiyuBrain.handle() — KeyedLock 按 "platform:scope:conversationId" 串行
    │
-   ├─ 1. 解析已知指令（/id /help 不受白名单限制）
+   ├─ 1. 解析已知指令（/id /help /菜单 不受白名单限制）
    ├─ 2. 访问控制：isAllowed() / isOwner()
    │      私聊：open 或 OWNER_OPENID 或 QQ_C2C_ALLOWLIST
    │      群聊：open 或 QQ_GROUP_ALLOWLIST
-   ├─ 3. /learn /lessons /reset /ping /status /频率（/learn /lessons 与群 /reset 仅主人；
+   ├─ 3. /菜单 /learn /lessons /reset /ping /status /频率（/learn /lessons 与群 /reset 仅主人；
    │      /频率 修改需主人/群主/管理员，按群写入 session.activityLevel）
    ├─ 4. 入站消息写入本地聊天归档（platform != cli）；追加本轮 user 消息（带身份标签）
    ├─ 5. 群聊触发判定
@@ -163,6 +163,6 @@
 | `test/opencode-client.test.js` | URL 解析、请求体、401/404/429/500/网络/超时/取消、listModels |
 | `test/qq-event.test.js` | SDK 事件字段映射、@ 判定、附件、机器人标记、不支持类型 |
 | `test/qq-send.test.js` | 文本分片发送、被动降级、限制、截断标记；表情包被动/降级/限额发送 |
-| `test/brain.test.js` | 私聊/群聊/别名/@、chime random/llm、冷却/上限/最短长度、`/频率` 五档与自动接话联动、`[NO_REPLY]`、摘要、指令、归档、`/learn`、`/表情`（含电棍/超时空辉夜姬套组）与 `[表情:关键词]` 挑图、错误提示限频、CLI、并发串行 |
+| `test/brain.test.js` | 私聊/群聊/别名/@、chime random/llm、冷却/上限/最短长度、`/频率` 五档与自动接话联动、`/菜单`、`[NO_REPLY]`、摘要、指令、归档、`/learn`、`/表情`（含电棍/超时空辉夜姬套组）与 `[表情:关键词]` 挑图、错误提示限频、CLI、并发串行 |
 
 后续如果平台字段或 SDK 行为变化，优先补对应离线用例，再用 `npm run doctor -- --online` 与真实机器人冒烟。
