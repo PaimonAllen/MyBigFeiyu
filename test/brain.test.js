@@ -1042,6 +1042,7 @@ test('指令：/菜单（/menu）列出所有 /xxx 指令简介，未放行会�
     '/贴吧笑话',
     '/今日新闻',
     '/今日核爆',
+    '/修改人设',
     '/频率',
   ]) {
     assert.ok(menu.reply.includes(cmd), `菜单缺少 ${cmd}`);
@@ -1106,6 +1107,69 @@ test('指令：/贴吧笑话 用贴吧抽象风格生成笑话，支持主题且
   // 菜单里有 /贴吧笑话 介绍
   const menu = await brain.handle(c2cEvent('/菜单'));
   assert.match(menu.reply, /\/贴吧笑话 \[主题\]/);
+});
+
+test('指令：/修改人设 仅主人可切换（哈基米/默认），持久化且不影响会话记忆', async () => {
+  const root = makeTempDir();
+  fs.writeFileSync(
+    path.join(root, 'hachimi.md'),
+    '---\nname: 哈基米（Gemini 拟人态）\nversion: test\n---\n\n# Role: 哈基米\n\n你是 Gemini 拟人化的星辰猫耳少女“哈基米”，自称“本哈基米”，软萌黏人又傲娇。\n',
+    'utf8',
+  );
+  const llm = new FakeLLM('好的。');
+  const { brain, sessions, llm: fake, config } = makeBrain({ llm, rootDir: root });
+  const { PersonaStore } = await import('../src/persona.js');
+
+  // 先聊一句积累上下文/记忆
+  await brain.handle(c2cEvent('记住我最喜欢草莓'));
+  const beforeMessages = (await sessions.load('c2c', 'owner-1')).messages.length;
+
+  // 普通群友不能改
+  const denied = await brain.handle(groupEvent('/修改人设 哈基米', { senderId: 'member-2', senderName: '小红' }));
+  assert.match(denied.reply, /只有主人/);
+  assert.equal(denied.meta.denied, true);
+
+  // 查看当前与列表
+  const list = await brain.handle(c2cEvent('/修改人设'));
+  assert.match(list.reply, /当前：测试鱼/);
+  assert.match(list.reply, /哈基米（Gemini 拟人态）/);
+
+  // 主人切换到哈基米
+  const set = await brain.handle(c2cEvent('/修改人设 哈基米'));
+  assert.equal(set.meta.command, 'persona');
+  assert.equal(set.meta.persona, 'hachimi');
+  assert.match(set.reply, /已切换为「哈基米（Gemini 拟人态）」/);
+
+  // 下一条消息使用哈基米人设；上下文记忆仍然保留
+  await brain.handle(c2cEvent('在吗'));
+  const system = fake.chatCalls().at(-1).messages[0].content;
+  assert.match(system, /星辰猫耳少女/);
+  assert.match(system, /本哈基米/);
+  assert.equal((await sessions.load('c2c', 'owner-1')).messages.length, beforeMessages + 2);
+
+  // /status 显示当前人设
+  const status = await brain.handle(c2cEvent('/status'));
+  assert.match(status.reply, /人设：哈基米（Gemini 拟人态）/);
+
+  // 持久化到磁盘：新的 PersonaStore 仍读到哈基米
+  const reloaded = await new PersonaStore(config.personaFile, null, {
+    stateFile: path.join(config.dataDir, 'persona-state.json'),
+  }).get();
+  assert.equal(reloaded.presetId, 'hachimi');
+
+  // 未知人设提示
+  const unknown = await brain.handle(c2cEvent('/修改人设 不存在的猫'));
+  assert.match(unknown.reply, /没有找到「不存在的猫」这个人设/);
+  assert.equal((await new PersonaStore(config.personaFile, null, { stateFile: path.join(config.dataDir, 'persona-state.json') }).get()).presetId, 'hachimi');
+
+  // 还原默认：之后不再注入哈基米正文，但记忆仍在
+  const reset = await brain.handle(c2cEvent('/修改人设 默认'));
+  assert.match(reset.reply, /还原为默认人设「测试鱼」/);
+  await brain.handle(c2cEvent('再来一句'));
+  const defaultSystem = fake.chatCalls().at(-1).messages[0].content;
+  assert.match(defaultSystem, /测试用的大肥鱼/);
+  assert.doesNotMatch(defaultSystem, /星辰猫耳少女/);
+  assert.ok((await sessions.load('c2c', 'owner-1')).messages.length > beforeMessages);
 });
 
 test('指令：/今日新闻 与 /今日核爆 抓取新闻并改写，附来源，失败时降级', async () => {

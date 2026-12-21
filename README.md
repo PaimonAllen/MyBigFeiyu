@@ -19,7 +19,7 @@
 |---|---|
 | QQ 官方通道 | WebSocket（默认，本机即可无需公网）或 Webhook；SDK 负责 access_token、心跳、断线重连、事件去重 |
 | 模型 | OpenCode Zen / Go / Console inference 或任意 OpenAI 兼容 `/chat/completions` 网关；默认 `deepseek-v4.1-flash`，可改任意模型 |
-| 人设 | `bot/persona/dafeiyu.md`（可热改，保存后下一条消息生效）；蓝色大肥鱼「鱼鱼」：阳光活泼、软萌亲近的小鲸鱼娘女仆，称呼与语气随主人/群友身份区分 |
+| 人设 | 默认 `bot/persona/dafeiyu.md` 蓝色大肥鱼「鱼鱼」；内置可选 `bot/persona/hachimi.md`「哈基米（Gemini 拟人态）」等，`bot/persona/` 下新增 `*.md` 会自动成为可切换人设；文件可热改；`/修改人设` 全局切换并持久化，不清空记忆 |
 | 头像与角色素材 | `bot/assets/avatar.png`（640×640 可爱大肥鱼头像）；`bot/assets/big-blue-fish/` 常服/冬装立绘、图标、预览图、动作清单；完整 440 段 WebM 动作约 943MB，按需用脚本下载 |
 | 大肥鱼表情包 | 本地收集 **322 张**大肥鱼 GIF 表情（286 张单人 + 36 张与 GPT娘双人，约 388MB，由 `node scripts/fetch-nekowhale-stickers.mjs` 下载，不随 Git 提交）；带情绪/标签/场景知识库，模型回复时可自动配一张合适的表情包（通过 QQ 官方富媒体图片消息发送） |
 | 电棍表情包 | 本地收集 **33 张**主播「电棍」（Otto / 稳健棍 / 吉吉国王）表情包（6 张 GIF 动图 + 27 张梗图，约 4.9MB，媒体本地保存不随 Git 提交）；`/表情 电棍 [关键词]`、`/表情 Otto [关键词]` 或聊天提到电棍相关梗时触发，和大肥鱼套组互不混淆 |
@@ -32,7 +32,7 @@
 | 防刷屏 | 自动接话有概率、冷却时间、每小时上限、最短长度、判断间隔；支持回复分片与长度上限 |
 | 被动回复规则 | 自动跟踪每条消息最多 4 次被动回复；超限/过期自动降级为主动消息；群/私聊都安全 |
 | 今日新闻 / 今日核爆 | `/今日新闻` 自动抓一条当天有点热度的新闻并用鱼鱼口吻分享；`/今日核爆` 抓一条 AI 进展新闻，用「新智元 / 核弹瘫坐」的夸张整活风格改写并附真实来源 | 放行的会话 |
-| 指令 | `/id` `/help` `/菜单` `/ping` `/status` `/reset` `/learn` `/lessons` `/表情 [关键词]` `/贴吧笑话 [主题]` `/今日新闻` `/今日核爆` `/频率 [档位]` |
+| 指令 | `/id` `/help` `/菜单` `/ping` `/status` `/reset` `/learn` `/lessons` `/表情 [关键词]` `/贴吧笑话 [主题]` `/今日新闻` `/今日核爆` `/修改人设 [人设名]` `/频率 [档位]` |
 | 本地工具 | `npm run doctor`（体检 + `--online` 真连测试）；`npm run chat`（终端里直接和大肥鱼聊天，不需要 QQ 凭证）；`node scripts/fetch-nekowhale-stickers.mjs`（下载大肥鱼表情包） |
 | 安全 | 私聊/群聊白名单（默认关闭陌生人）；日志密钥脱敏；`.env` / `data/` / `logs/` / 大体积素材全部 gitignore |
 
@@ -51,7 +51,7 @@ QQ 官方开放平台（WebSocket / Webhook 事件）
    ▼
 MyBigFeiyu（Node.js）
    ├─ 访问控制：/id、/help、/菜单 免鉴权；其余按白名单 / 主人
-   ├─ 指令：/reset、/ping、/status、/learn、/lessons、/表情、/贴吧笑话、/今日新闻、/今日核爆、/频率
+   ├─ 指令：/reset、/ping、/status、/learn、/lessons、/表情、/贴吧笑话、/今日新闻、/今日核爆、/修改人设、/频率
    ├─ 触发：@ / 叫名字 / random 或 llm 自动接话（冷却 + 每小时上限）
    ├─ 记忆：data/sessions/*.json；超过上限自动生成长期摘要
    ├─ 聊天归档：data/chatlogs/chat-YYYY-MM-DD.jsonl（所有放行会话入站 + 回复）
@@ -169,6 +169,7 @@ npm start
 | `/贴吧笑话 [主题]`（或 `/tieba`） | 让大肥鱼模仿百度贴吧老哥极其抽象的风格现编一个笑话（会提示模型使用贴吧抽象文学/楼层回复/标题党/锐评等写法，40~180 字，带反转；可选主题如 `/贴吧笑话 加班`、`/贴吧笑话 相亲`；内容做了安全边界） | 放行的会话 |
 | `/今日新闻`（或 `/news`、`/今日热点`） | 自动抓取当天有点热度的新闻：优先 Google 新闻中文头条（过滤政治/战争/灾难/案件等沉重内容），回退 IT之家/中新网；让模型用鱼鱼口吻写 60~160 字简短分享并附来源链接；抓取失败不编造新闻 | 放行的会话 |
 | `/今日核爆`（或 `/核爆`、`/ainews`、`/ai核爆`） | 自动抓取 AI 进展新闻（量子位、Google 新闻科技/AI、IT之家等，过滤广告/政策/非进展内容），让模型以「新智元 / 核弹瘫坐」风格写夸张整活快讯，强制附「夸张整活风格演绎；事实来源：…」；模型失败回退原文标题摘要 | 放行的会话 |
+| `/修改人设 [人设名]`（或 `/人设`、`/persona`） | 查看/切换机器人全局人设：`/修改人设` 查看当前人设与可选列表；`/修改人设 默认` 还原为大肥鱼；`/修改人设 哈基米`（也支持 `hachimi` 等别名）切换为「哈基米（Gemini 拟人态）」；`bot/persona/` 下新增 `*.md`（frontmatter 可带 `name`/`aliases`）会自动出现在列表。切换只影响之后的对话，不清空会话记忆、聊天归档、经验笔记或群活跃度；选择结果保存在 `data/persona-state.json`，重启不丢 | 查看：放行的会话；修改：仅主人 |
 | `/频率 [档位]` | 查看/设置本群大肥鱼活跃度五档：`1 安静`（不自动接话）、`2 低`（冷却45s·8次/时·判断20s）、`3 中`（25s·15次/时·12s）、`4 高`（15s·25次/时·6s）、`5 拉满`（6s·50次/时·3s）；支持数字/中文档位名/别名（如 `/频率 4`、`/频率 高`、`/频率 拉满`、`/频率 话痨`）；`/频率 默认` 恢复跟随 `.env` 全局配置。**只调节不 @ 时的自动接话**：@、叫名字、斜线指令始终不受频率限制，也不影响聊天归档和每小时记忆分析；设置按群保存在会话文件里，重启不丢，`/reset` 不清活跃度 | 查看：放行的会话；修改：主人 / 群主 / 管理员 |
 
 未知的 `/xxx` 会当普通消息交给模型。
@@ -192,6 +193,7 @@ npm run analyze-memory -- --hours 1
 - `logs/mybigfeiyu.log`：默认只记录元信息（会话、字数、触发方式、耗时等），`LOG_CONTENT=false` 不写聊天正文。
 - 你发送的消息、记忆摘要与经验笔记会发给你配置的 OpenCode 接口（以及 QQ 官方服务器），请按各自隐私政策与群规使用。
 - `data/sessions/` 里的会话文件还会保存最近用过的表情 ID（`recentStickers`，用于避免连续重复）以及群活跃度档位（`activityLevel`）；`/reset` 会清空 `recentStickers`，但保留 `activityLevel` 与经验笔记。
+- `data/persona-state.json`：保存 `/修改人设` 选择的当前人设（如 `hachimi`，默认/大肥鱼为 `null`）；删除该文件或发 `/修改人设 默认` 即可还原大肥鱼。人设文件在 `bot/persona/`，可放入新的 `.md` 人设文件并配 frontmatter `aliases` 扩展。
 - 表情包分四套：**大肥鱼单人 286 张**（默认）、**大肥鱼和 GPT娘双人 36 张**（关键词或语境提到 `GPT娘`/`GPT`/`ChatGPT`/`OpenAI`/`白龙`/`双人` 时启用）、**电棍（Otto）33 张**（关键词或语境提到 `电棍`/`Otto`/`稳健棍`/`吉吉国王`/`侯国玉` 等时启用）、**超时空辉夜姬 617 张**（关键词或语境提到 `超时空辉夜姬`/`辉夜姬`/`超かぐや姫`/`かぐや`/`kaguya` 时启用）。大肥鱼两套由脚本下载；只补双人套组可运行 `node scripts/fetch-nekowhale-stickers.mjs --pack "大肥鱼和GPT娘"`。
 - 表情包素材分别从 `bot/assets/stickers/nekowhale/gif/`、`bot/assets/stickers/otto/media/` 与 `bot/assets/stickers/kaguya/media/` 读取（均被 `.gitignore` 忽略，仅在机器人本机使用）。大肥鱼素材请遵守作者的非商业分享许可（详见 [`bot/assets/stickers/nekowhale/ATTRIBUTION.md`](bot/assets/stickers/nekowhale/ATTRIBUTION.md)）；电棍素材见 [`bot/assets/stickers/otto/ATTRIBUTION.md`](bot/assets/stickers/otto/ATTRIBUTION.md)；超时空辉夜姬素材整理自 B 站公开合集，版权归电影制作委员会/原作者所有，详见 [`bot/assets/stickers/kaguya/ATTRIBUTION.md`](bot/assets/stickers/kaguya/ATTRIBUTION.md)。
 - 建议只在自己的可信群使用；机器人输出由模型生成，平台要求开发者对内容负责，请遵守 QQ 机器人运营规范并做好内容管理。
@@ -273,7 +275,8 @@ MyBigFeiyu/
 │   ├── analyze-memory.js        手动立即分析最近 N 小时聊天归档（npm run analyze-memory）
 │   └── fetch-nekowhale-stickers.mjs 下载 322 张大肥鱼 GIF 表情包并校验 SHA-1
 ├── bot/
-│   ├── persona/dafeiyu.md       蓝色大肥鱼（鱼鱼）人设（改编自 Bai-Cute 桌宠，MITNC-1.0）
+│   ├── persona/dafeiyu.md       蓝色大肥鱼（鱼鱼）人设（默认；改编自 Bai-Cute 桌宠，MITNC-1.0）
+│   ├── persona/hachimi.md       哈基米（Gemini 拟人态）人设（/修改人设 哈基米 切换）
 │   ├── persona/NOTICE.md        人设来源、署名与许可
 │   ├── assets/avatar.png        可爱大肥鱼头像（640×640，由上游 regular.png 去底合成）
 │   ├── assets/big-blue-fish/    上游立绘/冬装/图标/预览图/动作清单/人设原文与许可

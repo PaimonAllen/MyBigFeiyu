@@ -44,7 +44,9 @@ export function createCoreServices({ config, logger }) {
     logger,
     enabled: config.chatArchiveEnabled,
   });
-  const personaStore = new PersonaStore(config.personaFile, logger);
+  const personaStore = new PersonaStore(config.personaFile, logger, {
+    stateFile: path.join(config.dataDir, 'persona-state.json'),
+  });
   const stickers = new StickerStore({ dir: config.stickerDir, logger });
   const news = new NewsFetcher({ logger });
   const brain = new BigFeiyuBrain({

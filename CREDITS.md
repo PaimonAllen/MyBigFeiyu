@@ -115,7 +115,11 @@ MyBigFeiyu 站在开源社区和官方 SDK 的肩膀上。这里列出实际使�
 
 > 说明：MITNC-1.0 是**源码可见的社区许可**，不是 OSI 认证的开源许可；其第 2 节仅排除 Anthropic/Claude 相关主体，不影响其他个人/项目按许可使用。若你不接受该条款，请删除 `bot/assets/big-blue-fish/` 与 `bot/assets/avatar.png`，并把人设文件替换为你自己的原创文本；核心机器人代码仍为 MIT。
 
-## 9. 修改声明
+## 9. 附加人设：哈基米（Gemini 拟人态）
+
+- `bot/persona/hachimi.md` 为项目使用者提供的自定义角色人设（Gemini 拟人化猫耳少女「哈基米」），通过 `/修改人设 哈基米` 切换；非第三方项目搬运，默认人设仍是蓝色大肥鱼（Bai-Cute）。
+
+## 10. 修改声明
 
 - 本仓库对 MIT / MITNC 项目的引用均保留了版权与许可声明（本文件 + `third_party/licenses/` + `bot/assets/big-blue-fish/licenses/` + 源码头注释）。
 - 我们自己的修改：独立 Node.js 架构、OpenCode 客户端、会话记忆与摘要、群聊触发与自动接话、聊天归档与每小时记忆分析、本地表情包检索与富媒体发送、诊断与 CLI 工具、人设的 QQ 场景改写、头像去底合成等，详见仓库 Git 历史。

@@ -84,7 +84,9 @@ export function makeBrain({
   const made = makeTestConfig(env, rootDir);
   const { config, tmp } = made;
   const sessions = new SessionStore({ dataDir: config.dataDir, logger: null });
-  const personaStore = new PersonaStore(config.personaFile, null);
+  const personaStore = new PersonaStore(config.personaFile, null, {
+    stateFile: path.join(config.dataDir, 'persona-state.json'),
+  });
   const fake = llm ?? new FakeLLM('好的。');
   const brain = new BigFeiyuBrain({
     config,

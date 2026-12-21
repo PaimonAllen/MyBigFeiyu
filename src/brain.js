@@ -43,6 +43,10 @@ const COMMAND_ALIASES = new Map([
   ['核爆', 'ainuke'],
   ['ainews', 'ainuke'],
   ['ai核爆', 'ainuke'],
+  ['修改人设', 'persona'],
+  ['切换人设', 'persona'],
+  ['人设', 'persona'],
+  ['persona', 'persona'],
   ['频率', 'activity'],
   ['活跃度', 'activity'],
   ['活跃', 'activity'],
@@ -453,6 +457,7 @@ export class BigFeiyuBrain {
       '/贴吧笑话 [主题] — 让大肥鱼模仿百度贴吧老哥极其抽象的风格现编一个笑话（可带主题，如 /贴吧笑话 加班、/贴吧笑话 相亲）',
       '/今日新闻 — 自动扒一条今天稍微有点热度的新闻，用鱼鱼口吻简短分享（过滤沉重/敏感内容）',
       '/今日核爆 — 自动扒一条 AI 进展新闻，用「新智元 / 核弹瘫坐」的夸张整活风格改写（附真实来源）',
+      '/修改人设 [人设名] — 主人专用：查看/切换机器人人设（默认为大肥鱼；/修改人设 哈基米 切换为哈基米；/修改人设 默认 还原大肥鱼；切换不清空记忆）',
       '/reset — 清空当前会话上下文与记忆摘要（保留经验笔记和群活跃度；群聊仅主人可用）',
       '',
       '【记忆与自我改进】',
@@ -513,16 +518,23 @@ export class BigFeiyuBrain {
     return lines.join('\n');
   }
 
-  statusReply(event, session, isOwner) {
+  async statusReply(event, session, isOwner) {
     const scopeLabel = event.platform === 'cli' ? '本地终端' : event.scope === 'group' ? 'QQ 群聊' : 'QQ 私聊';
     const summaryUpdated = session.summaryUpdatedAt ? `（更新于 ${session.summaryUpdatedAt}）` : '';
     const { label, detail } = this.activitySummary(session);
+    let personaLine = `- 人设文件：${this.config.personaFile.split(/[\\/]/).pop()}`;
+    try {
+      const persona = await this.personaStore.get();
+      personaLine = `- 人设：${persona.name}（${persona.fileName || persona.presetId || 'default'}${persona.isDefault ? '，默认' : ''}）`;
+    } catch {
+      // 保持配置文件名兜底
+    }
     return [
       '大肥鱼状态 🐟',
       `- 会话：${scopeLabel}`,
       `- 当前身份：${isOwner ? '主人' : '朋友'}`,
       `- 主模型：${this.config.llm.model}`,
-      `- 人设文件：${this.config.personaFile.split(/[\\/]/).pop()}`,
+      personaLine,
       `- 记忆：最近上下文 ${session.messages.length} 条；长期摘要 ${session.summary.length} 字${summaryUpdated}`,
       `- 经验笔记：${Array.isArray(session.lessons) ? session.lessons.length : 0} 条；聊天本地归档=${this.config.chatArchiveEnabled ? '开' : '关'}；每小时分析=${this.config.memoryAnalysisEnabled ? '开' : '关'}`,
       `- 表情包：${this.config.stickerEnabled ? `开（已加载 ${this.stickers?.count || 0} 张）` : '关'}`,
@@ -594,6 +606,63 @@ export class BigFeiyuBrain {
     if (this.config.stickerEnabled && this.stickers) await this.stickers.ensureLoaded();
 
     if (cmd) {
+      if (cmd.name === 'persona') {
+        const arg = (cmd.rest || '').trim();
+        if (!arg) {
+          const active = await this.personaStore.get();
+          const presets = await this.personaStore.listPresets();
+          const lines = [
+            `机器人人设切换 🐟 当前：${active.name}（${active.fileName || active.presetId || 'default'}${active.isDefault ? '，默认' : ''}）`,
+            '',
+            '可用人设：',
+            ...presets.map((preset) => {
+              const keys = [...new Set([preset.id, ...(preset.aliases || [])])]
+                .filter(Boolean)
+                .slice(0, 5);
+              return `- ${preset.name}${preset.isDefault ? ' [默认]' : ''}（可用：${keys.join(' / ')}）`;
+            }),
+            '',
+            '用法：/修改人设 <人设名>，例如 /修改人设 哈基米；/修改人设 默认 还原为大肥鱼。',
+            '切换只影响之后对话使用的人设，不清空任何会话记忆、聊天归档或群活跃度；只有主人能修改。',
+            '（在 bot/persona/ 放入新的 .md 人设文件后会自动出现在列表里。）',
+          ];
+          return { reply: lines.join('\n'), meta: { command: 'persona' } };
+        }
+        if (!isOwner) {
+          return { reply: '修改人设只有主人能用哦。', meta: { command: 'persona', denied: true } };
+        }
+        let result = null;
+        try {
+          result = await this.personaStore.setActive(arg);
+        } catch (err) {
+          this.logger?.error?.(`[persona] 切换人设失败：${err?.message || err}`);
+          return {
+            reply: `切换人设失败：${truncateText(err?.message || String(err), 120)}`,
+            meta: { command: 'persona', error: true },
+          };
+        }
+        if (!result) {
+          const presets = await this.personaStore.listPresets();
+          return {
+            reply: `没有找到「${truncateText(arg, 20)}」这个人设呢…可用：${presets
+              .map((preset) => preset.name)
+              .join(' / ')}（例如 /修改人设 哈基米；/修改人设 默认 还原大肥鱼）。`,
+            meta: { command: 'persona' },
+          };
+        }
+        this.logger?.info?.(`[persona] 主人将人设切换为「${result.preset.name}」`);
+        return {
+          reply: result.preset.isDefault
+            ? `好哒～已还原为默认人设「${result.preset.name}」，接下来聊天生效（不会清空记忆和聊天记录）。`
+            : `好哒～人设已切换为「${result.preset.name}」，接下来聊天生效（不会清空记忆和聊天记录）。`,
+          meta: {
+            command: 'persona',
+            persona: result.preset.id,
+            name: result.preset.name,
+            default: result.preset.isDefault,
+          },
+        };
+      }
       if (cmd.name === 'hotnews' || cmd.name === 'ainuke') {
         const isNuke = cmd.name === 'ainuke';
         const commandName = cmd.name;
@@ -816,7 +885,7 @@ export class BigFeiyuBrain {
         return { reply: 'pong 🐟', meta: { command: 'ping' } };
       }
       if (cmd.name === 'status') {
-        return { reply: this.statusReply(event, session, isOwner), meta: { command: 'status' } };
+        return { reply: await this.statusReply(event, session, isOwner), meta: { command: 'status' } };
       }
     }
 
