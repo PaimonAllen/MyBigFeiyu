@@ -3,7 +3,9 @@ param(
   [switch]$CompatOnly,
   [switch]$Force,
   [ValidateSet("all", "regular", "winter")]
-  [string]$Outfit = "all"
+  [string]$Outfit = "all",
+  [ValidateRange(1, 32)]
+  [int]$ThrottleLimit = 8
 )
 
 $ErrorActionPreference = "Stop"
@@ -42,28 +44,66 @@ if ($todo.Count -eq 0) {
 
 $done = 0
 $failed = @()
-foreach ($item in $todo) {
-  $dir = Split-Path -Parent $item.Dest
-  New-Item -ItemType Directory -Force -Path $dir | Out-Null
-  $encoded = (($item.Rel -split "/") | ForEach-Object { [uri]::EscapeDataString($_) }) -join "/"
-  $url = $base + $encoded
-  $ok = $false
-  for ($try = 1; $try -le 3 -and -not $ok; $try++) {
-    try {
-      Invoke-WebRequest -Uri $url -OutFile $item.Dest -TimeoutSec 180 -UseBasicParsing -ErrorAction Stop
-      if ((Test-Path $item.Dest) -and ((Get-Item $item.Dest).Length -gt 0)) { $ok = $true }
-    } catch {
-      if (Test-Path $item.Dest) { Remove-Item $item.Dest -Force -ErrorAction SilentlyContinue }
-      if ($try -lt 3) { Start-Sleep -Seconds ($try * 2) }
+
+if ($PSVersionTable.PSVersion.Major -ge 7 -and $todo.Count -gt 1) {
+  Write-Host "使用 PowerShell 7 并行下载（并发 $ThrottleLimit）..."
+  $todo | ForEach-Object -Parallel {
+    $rel = $_.Rel
+    $dest = $_.Dest
+    $baseUrl = $using:base
+    $encoded = (($rel -split "/") | ForEach-Object { [uri]::EscapeDataString($_) }) -join "/"
+    $url = $baseUrl + $encoded
+    $dir = Split-Path -Parent $dest
+    New-Item -ItemType Directory -Force -Path $dir | Out-Null
+    $ok = $false
+    for ($try = 1; $try -le 3 -and -not $ok; $try++) {
+      try {
+        Invoke-WebRequest -Uri $url -OutFile $dest -TimeoutSec 180 -UseBasicParsing -ErrorAction Stop
+        if ((Test-Path $dest) -and ((Get-Item $dest).Length -gt 0)) { $ok = $true }
+      } catch {
+        if (Test-Path $dest) { Remove-Item $dest -Force -ErrorAction SilentlyContinue }
+        if ($try -lt 3) { Start-Sleep -Seconds ($try * 2) }
+      }
+    }
+    [pscustomobject]@{ Rel = $rel; Ok = $ok }
+  } -ThrottleLimit $ThrottleLimit | ForEach-Object {
+    if ($_.Ok) {
+      $done += 1
+      if ($done % 10 -eq 0 -or $done -eq $todo.Count) {
+        Write-Host "进度：$done / $($todo.Count)"
+      }
+    } else {
+      $failed += $_.Rel
+      Write-Host "失败：$($_.Rel)"
     }
   }
-  if ($ok) {
-    $done += 1
-    if ($done % 10 -eq 0 -or $done -eq $todo.Count) {
-      Write-Host "进度：$done / $($todo.Count)"
+} else {
+  Write-Host "逐文件下载（当前 PowerShell $($PSVersionTable.PSVersion.Major)，PowerShell 7+ 可并行加速）..."
+  foreach ($item in $todo) {
+    $dest = $item.Dest
+    $dir = Split-Path -Parent $dest
+    New-Item -ItemType Directory -Force -Path $dir | Out-Null
+    $encoded = (($item.Rel -split "/") | ForEach-Object { [uri]::EscapeDataString($_) }) -join "/"
+    $url = $base + $encoded
+    $ok = $false
+    for ($try = 1; $try -le 3 -and -not $ok; $try++) {
+      try {
+        Invoke-WebRequest -Uri $url -OutFile $dest -TimeoutSec 180 -UseBasicParsing -ErrorAction Stop
+        if ((Test-Path $dest) -and ((Get-Item $dest).Length -gt 0)) { $ok = $true }
+      } catch {
+        if (Test-Path $dest) { Remove-Item $dest -Force -ErrorAction SilentlyContinue }
+        if ($try -lt 3) { Start-Sleep -Seconds ($try * 2) }
+      }
     }
-  } else {
-    $failed += $item.Rel
+    if ($ok) {
+      $done += 1
+      if ($done % 10 -eq 0 -or $done -eq $todo.Count) {
+        Write-Host "进度：$done / $($todo.Count)"
+      }
+    } else {
+      $failed += $item.Rel
+      Write-Host "失败：$($item.Rel)"
+    }
   }
 }
 
