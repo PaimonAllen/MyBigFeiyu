@@ -8,6 +8,10 @@
 node_modules/
 npm-debug.log*
 
+# GitHub 不适合放约 943MB 的上游 WebM 动作包：完整动画按需用
+# scripts/fetch-big-blue-fish-animations.ps1 下载到本地（断点续传）
+/bot/assets/big-blue-fish/animations/
+
 # 本地运行时与日志
 /data/
 /logs/

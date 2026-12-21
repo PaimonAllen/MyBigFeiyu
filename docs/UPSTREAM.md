@@ -10,25 +10,32 @@
 |---|---|
 | `aureth-labs/dsh-aurabot` / `dsh-aurabot-qq`（大肥鱼 AuraBot） | 功能全，但运行依赖 DeepSeek Harness 宿主与 DSH 模型/provider 配置；与“独立项目 + 直连 OpenCode API”的目标不符，未采用 |
 | `tencent-connect/dsh-qqbot` | 官方 DSH 插件，MIT；协议细节与被动回复限额/分片实现很成熟，**参考并改编了其中部分逻辑**（见 CREDITS）；整体仍依赖 DSH，未直接作为运行时 |
-| `whyever77/dafeiyu-astrbot`（旧方案） | 依赖 AstrBot + NapCat 个人号协议端；其大肥鱼人格为 MIT，**改编人设文本**继续使用；旧方案快照已从当前版本移除 |
+| `whyever77/dafeiyu-astrbot`（旧方案 / v0.1 人设来源） | 依赖 AstrBot + NapCat 个人号协议端；旧快照已从当前版本移除。v0.1 人设曾改编自其 MIT 大肥鱼人格，**当前人设已切换为 Bai-Cute 蓝色大肥鱼** |
+| `Bai-Cute/big-blue-fish-desktop-pet`（角色与当前人设） | **已搬运并改编**：完整蓝色大肥鱼人设、常服/冬装立绘、图标、预览图、动作清单与许可；完整 440 段 WebM（约 943MB）用脚本按需下载。许可 MITNC-1.0（含 NO CLAUDE 第 2 节），动画源为 PC2005-cloud/dsh-pet（MIT） |
 | `tencent-connect/qqbot-nodejs`（官方 SDK） | MIT，npm 包 `@tencent-connect/qqbot-nodejs@1.1.0`，直接提供 QQ 官方 WebSocket/Webhook/鉴权/消息/去重等协议层；**采用为协议依赖** |
 | 自研轻量核心 | 负责 Brain（触发/记忆/摘要/指令/人设）、OpenCode 客户端、会话存储、CLI 与诊断；约 1000 行 JS，零额外中间件 |
 
 最终运行时结构：
 - 协议层：`@tencent-connect/qqbot-nodejs`（npm，`^1.1.0`）
 - 业务层：本仓库 `src/brain.js` 等自有代码
-- 关键适配代码改编（MIT，保留声明）：
-  - `tencent-connect/dsh-qqbot` → `src/platform/reply-limiter.js`、`src/util/text.js` 的 `chunkMarkdownText`
-  - `whyever77/dafeiyu-astrbot` → `bot/persona/dafeiyu.md`（大肥鱼人设 v2.1 文本改编）
+- 关键适配/导入内容：
+  - `tencent-connect/dsh-qqbot` → `src/platform/reply-limiter.js`、`src/util/text.js` 的 `chunkMarkdownText`（MIT）
+  - `Bai-Cute/big-blue-fish-desktop-pet` → `bot/persona/dafeiyu.md`（完整人设改编）、`bot/assets/avatar.png`（由 `regular.png` 去底合成）、`bot/assets/big-blue-fish/*`（立绘 `regular.png` / `winter.png`、`icon.ico`、`animations.json`、展示图、人设原文、许可与 `animations-manifest.txt`）。原始文件未改动，许可 MITNC-1.0（含 NO CLAUDE 第 2 节）；动画源 PC2005-cloud/dsh-pet（MIT）
 
 ## 版本与校验
 
 - `package.json` 依赖：`@tencent-connect/qqbot-nodejs: ^1.1.0`（lockfile 固定实际版本）
-- 许可原文：`third_party/licenses/`
+- 许可原文：`third_party/licenses/`（另在 `bot/assets/big-blue-fish/licenses/` 保留一份）
   - `tencent-connect-qqbot-nodejs-LICENSE.txt`（MIT, Copyright (c) 2026 Tencent Connect）
   - `tencent-connect-dsh-qqbot-LICENSE.txt`（MIT, Copyright (c) 2026 Tencent Connect）
-  - `whyever77-dafeiyu-astrbot-LICENSE.txt`（MIT, Copyright (c) 2026 dafeiyu-astrbot contributors）
-- 人设来源快照：`whyever77/dafeiyu-astrbot` commit `64274354c4331591620a925b3df498725df4564f` 的 `persona/大肥鱼-人格.md`（v2.1）
+  - `whyever77-dafeiyu-astrbot-LICENSE.txt`（MIT, Copyright (c) 2026 dafeiyu-astrbot contributors；历史版本人设备查）
+  - `big-blue-fish-desktop-pet-LICENSE.txt`（**MITNC-1.0**，Copyright (c) 2026 Bai-Cute；必须随导入素材/人设保留第 2 节 NO CLAUDE）
+  - `PC2005-cloud-dsh-pet-LICENSE.txt`（MIT，Copyright (c) 2026 PC2005-cloud；角色动画源）
+- 旧人设来源快照：`whyever77/dafeiyu-astrbot` commit `64274354c4331591620a925b3df498725df4564f` 的 `persona/大肥鱼-人格.md`（v2.1；仅历史提交 `e5fb4a4`/`0703eb1` 使用）
+- 当前人设/素材来源：`Bai-Cute/big-blue-fish-desktop-pet` 1.1.7，main 快照（导入时 HEAD `0a28a9aed5f41c06b495794d702bdf16ce760d20`）
+  - 人设原文 `docs/CHARACTER_CARD.txt`、`code/BigBlueFish.Agent/Skills/persona.md` → `bot/assets/big-blue-fish/source/` → 改编为 `bot/persona/dafeiyu.md`
+  - 立绘/图标/动作清单 → `bot/assets/big-blue-fish/`
+  - 完整 440 段 WebM 约 943.0 MB（root 380.3 / compat 53.8 / winter 427.5 / winter compat 80.9）：不提交 Git，`scripts/fetch-big-blue-fish-animations.ps1` 按需下载到 `bot/assets/big-blue-fish/animations/`（gitignored）
 - SDK 参考页面：
   - <https://github.com/tencent-connect/qqbot-nodejs>
   - <https://www.npmjs.com/package/@tencent-connect/qqbot-nodejs>
@@ -46,4 +53,6 @@
 
 - 更新 SDK：`npm update @tencent-connect/qqbot-nodejs`，然后 `npm test`、`npm run doctor -- --online`、真实 QQ 冒烟。
 - 更新人设：直接编辑 `bot/persona/dafeiyu.md`（保留顶部 frontmatter）；文件修改后自动重载。
+- 更新头像：改 `bot/assets/avatar.png` 后，到 QQ 开放平台机器人资料里重新上传（程序无法通过消息 API 改头像）。
+- 更新角色素材/动作：重新参考上游；完整动画运行 `scripts/fetch-big-blue-fish-animations.ps1` 下载到 gitignored 目录。
 - 如果将来官方 API 增加图片/语音/空间等能力，在 `src/platform/` 与 `src/brain.js` 中按实际文档扩展，并同步更新人设能力声明与测试。

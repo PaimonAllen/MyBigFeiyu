@@ -1,6 +1,6 @@
 # 引用、致谢与第三方许可
 
-MyBigFeiyu 站在开源社区和官方 SDK 的肩膀上。这里列出实际使用的项目、改编关系与许可。
+MyBigFeiyu 站在开源社区和官方 SDK 的肩膀上。这里列出实际使用的项目、搬运/改编关系与许可。
 
 ## 1. QQ 协议层：@tencent-connect/qqbot-nodejs
 
@@ -20,51 +20,58 @@ MyBigFeiyu 站在开源社区和官方 SDK 的肩膀上。这里列出实际使�
 - **仓库**：<https://github.com/tencent-connect/dsh-qqbot>
 - **许可**：MIT（Copyright (c) 2026 Tencent Connect）
 - **许可原文**：[`third_party/licenses/tencent-connect-dsh-qqbot-LICENSE.txt`](third_party/licenses/tencent-connect-dsh-qqbot-LICENSE.txt)
-- **引入方式**：参考其协议细节与设计，并**改写**了以下部分（不依赖 DSH，不使用其源码目录）：
+- **引入方式**：参考其协议细节与设计，并**改写**了以下部分（不依赖 DSH）：
   - `src/platform/reply-limiter.js` ← 改编自 `src/transport/reply-limiter.ts`，并补充 QQ 业务错误码判断（`isPassiveFallbackError`）
   - `src/util/text.js` 的 `chunkMarkdownText` ← 改编自 `src/transport/chunker.ts`，补充超长单行硬切分
   - 被动回复失败降级主动消息、分片发送的整体思路 ← 参考 `src/transport/outbound-buffer.ts`、`src/gateway/bootstrap.ts`
 
-**衷心感谢 Tencent Connect 把 QQ 官方协议接入与生产细节开源出来。**
+## 3. 蓝色大肥鱼（鱼鱼）人设与角色素材：Bai-Cute/big-blue-fish-desktop-pet
 
-## 3. 大肥鱼人设：whyever77/dafeiyu-astrbot
+- **项目**：蓝色大肥鱼桌宠 / Big Blue Fish Desktop Pet（1.1.7）
+- **作者 / 维护者**：Bai-Cute 及贡献者
+- **仓库**：<https://github.com/Bai-Cute/big-blue-fish-desktop-pet>
+- **许可**：**MIT + NO CLAUDE License (MITNC-1.0)**，Copyright (c) 2026 Bai-Cute
+  - **重要**：该许可包含第 2 节「NO CLAUDE EXCLUSION」：Anthropic / Claude 相关主体不属于被许可对象；任何再分发、再许可或衍生作品都必须继续受第 2 节约束。完整原文见 [`third_party/licenses/big-blue-fish-desktop-pet-LICENSE.txt`](third_party/licenses/big-blue-fish-desktop-pet-LICENSE.txt)（并随导入素材放在 `bot/assets/big-blue-fish/licenses/`）。
+- **搬运与改编内容**：
+  - **人设**：`bot/persona/dafeiyu.md` 完整保留上游 `docs/CHARACTER_CARD.txt` 的身份、性格、说话感觉、小愿望、10 条语气演示与问候语，并参考 `code/BigBlueFish.Agent/Skills/persona.md`；按 QQ 纯文本机器人改写场景与能力边界，增加记忆诚实、群聊隐私、`[NO_REPLY]` 与自动接话约束。详见 [`bot/persona/NOTICE.md`](bot/persona/NOTICE.md)。
+  - **角色素材（原样搬运，放在 `bot/assets/big-blue-fish/`，未改动原文件）**：
+    - 立绘 `regular.png`（常服）、`winter.png`（冬装）
+    - 图标 `icon.ico`
+    - 动作清单 `animations.json` 与 `animations-manifest.txt`（440 段 WebM 路径）
+    - 上游 README 预览图 `docs/`（透明立绘、说话气泡、6 个 GIF）
+    - 上游人设与说明原文 `source/CHARACTER_CARD.txt`、`source/persona.md`、`source/desktop-pet-SKILL.md`、`source/THIRD-PARTY.md`
+    - 相关许可见 `bot/assets/big-blue-fish/licenses/`
+  - **头像**：`bot/assets/avatar.png`（640×640）是本项目从 `regular.png` 去白底、裁剪头肩并合成浅蓝渐变/气泡背景的**衍生作品**，继续受 MITNC-1.0（含第 2 节）约束。
+  - **未默认收入 Git 的部分**：上游 4 套共 440 段 WebM 动作视频约 943 MB，放在被 `.gitignore` 忽略的 `bot/assets/big-blue-fish/animations/`，可用 `scripts/fetch-big-blue-fish-animations.ps1` 从上游一键下载（许可与署名不变）。详见 [`bot/assets/big-blue-fish/README.md`](bot/assets/big-blue-fish/README.md)。
+- **素材上游致谢**：上游 README / THIRD-PARTY 注明 106 段透明角色动画来自 **PC2005-cloud/dsh-pet**（MIT，Copyright (c) 2026 PC2005-cloud；仓库 <https://github.com/PC2005-cloud/dsh-pet>，commit `eb7426771342413cdbf55298dae576b1d8137f52`），经 Real-ESRGAN/RIFE 离线提升到 1280×720/60fps 并保留 `compat` 原分辨率版本。许可原文：[`third_party/licenses/PC2005-cloud-dsh-pet-LICENSE.txt`](third_party/licenses/PC2005-cloud-dsh-pet-LICENSE.txt)。
+- 上游还在 `source/THIRD-PARTY.md` 与 `licenses/` 中列出了 Character-MIT / Character-pet-MIT 等致谢；本仓库未搬运上游的 .NET 程序、GStreamer、llama.cpp、Qwen 模型权重等运行时组件。
 
-- **项目**：🐋 大肥鱼 · AstrBot QQ 机器人全家桶
-- **作者 / 维护者**：whyever77 及贡献者
-- **仓库**：<https://github.com/whyever77/dafeiyu-astrbot>
-- **许可**：MIT（Copyright (c) 2026 dafeiyu-astrbot contributors）
-- **许可原文**：[`third_party/licenses/whyever77-dafeiyu-astrbot-LICENSE.txt`](third_party/licenses/whyever77-dafeiyu-astrbot-LICENSE.txt)
-- **引用来源**：`persona/大肥鱼-人格.md`（v2.1，快照 commit `64274354c4331591620a925b3df498725df4564f`）
-- **改编说明**：本仓库 [`bot/persona/dafeiyu.md`](bot/persona/dafeiyu.md) 保留了原人设的语气、节奏、情绪与隐私边界；删除了依赖 AstrBot 插件/工具（B 站、语音、QQ 空间、手机控制、定时任务等）的段落，改写为纯文本 QQ 官方机器人可兑现的能力描述，并增加 `[NO_REPLY]` / 自动接话说明。详见 [`bot/persona/NOTICE.md`](bot/persona/NOTICE.md)。
-- **未引入**：上游的 AstrBot 插件代码、部署脚本、图片素材等。仓库 Git 历史中保留过上游快照（提交 `8cf6222`），当前版本已移除；如需上游完整功能请直接访问其仓库并遵循其许可。
+**衷心感谢 Bai-Cute、PC2005-cloud 与所有贡献者**，让鱼鱼拥有这么可爱的形象、动作与完整人设。
 
-**衷心感谢 whyever77 与所有贡献者**把整套大肥鱼实践开源（MIT 许可，人格文本可自由使用，转载注明出处即可）。
+### 大肥鱼形象与社区说明
 
-### 大肥鱼形象与素材署名
+- 「蓝色大肥鱼 / 大肥鱼」来自对 DeepSeek 蓝鲸的二创虚拟形象社区梗，**非官方角色**；与腾讯、深度求索（DeepSeek）无关，也不代表其认可或背书。
 
-- 「大肥鱼」是 DeepSeek 蓝鲸 Logo 的社区二创形象（“你这只吃白饭的蓝色大肥鱼”梗），**非官方角色**；与腾讯、深度求索（DeepSeek）无关。
-- 上游角色设定参考：**作者 YunYueSama**，仓库 <https://github.com/YunYueSama/codex-deepseek-pet>（相关素材采用「大肥鱼项目署名许可 1.0」，需保留署名）。
-- 本仓库只包含**改编后的文字人设**，没有复制上游的立绘、头像、表情包、参考图等图片资产。
+## 4. 历史版本与调研时参考过的项目
 
-## 4. 选型调研时参考过的项目（未复制代码）
-
-以下项目在方案调研阶段参考过其接入思路或功能设计（均 MIT，在此致谢，无代码引入时也一并列出方便读者）：
-
-- [aureth-labs/dsh-aurabot](https://github.com/aureth-labs/dsh-aurabot) / [aureth-labs/dsh-aurabot-qq](https://github.com/aureth-labs/dsh-aurabot-qq) — 运行在 DeepSeek Harness 上的大肥鱼机器人，支持 QQ 官方开放平台接入；本项目最终没有采用 DSH 宿主方案，而是做成独立 Node 程序。
-- [zou-hong-run/dafeiyu-qqbot](https://github.com/zou-hong-run/dafeiyu-qqbot) — 基于 QQ 官方 API 的大肥鱼机器人，功能非常丰富；本项目的官方 API 限制与触发/记忆思路受其启发。
-- [AstrBotDevs/AstrBot](https://github.com/AstrBotDevs/AstrBot) — 原旧方案（AstrBot + NapCat）使用的聊天框架，也是 QQ 官方适配器生态的重要项目；本仓库当前版本已不再依赖。
+- [whyever77/dafeiyu-astrbot](https://github.com/whyever77/dafeiyu-astrbot)（MIT，Copyright (c) 2026 dafeiyu-astrbot contributors）：本仓库 v0.1 版本的人设曾改编自其 `persona/大肥鱼-人格.md`（v2.1）并保留参考；**当前人设已整体切换为上面的 Bai-Cute 蓝色大肥鱼人设**。旧文本与旧快照仅留在 Git 历史中，许可原文仍保存在 [`third_party/licenses/whyever77-dafeiyu-astrbot-LICENSE.txt`](third_party/licenses/whyever77-dafeiyu-astrbot-LICENSE.txt)。上游参考的角色设定作者 YunYueSama（<https://github.com/YunYueSama/codex-deepseek-pet>）亦在此致谢。
+- 选型调研阶段参考过（未复制代码）：[aureth-labs/dsh-aurabot](https://github.com/aureth-labs/dsh-aurabot)、[zou-hong-run/dafeiyu-qqbot](https://github.com/zou-hong-run/dafeiyu-qqbot)、[AstrBotDevs/AstrBot](https://github.com/AstrBotDevs/AstrBot)。
 
 ## 5. 许可汇总
 
 | 范围 | 许可 | 说明 |
 |---|---|---|
-| 本仓库自有代码、脚本、文档 | MIT | 见根目录 [`LICENSE`](LICENSE)（包含上游版权声明） |
-| `src/platform/reply-limiter.js` 的改编部分、`src/util/text.js` 的 `chunkMarkdownText` | MIT，© 2026 Tencent Connect | 改自 `tencent-connect/dsh-qqbot` |
-| `bot/persona/dafeiyu.md` 的改编文本 | MIT，© 2026 dafeiyu-astrbot contributors | 改编自 `whyever77/dafeiyu-astrbot` |
-| `@tencent-connect/qqbot-nodejs`（npm 依赖） | MIT，© 2026 Tencent Connect | 通过 npm 安装，不随仓库分发 |
+| 本仓库自有代码、脚本、文档 | MIT | 根目录 [`LICENSE`](LICENSE)；不覆盖下述第三方素材 |
+| `src/platform/reply-limiter.js` 改编部分、`src/util/text.js` 的 `chunkMarkdownText` | MIT，© 2026 Tencent Connect | 改自 `tencent-connect/dsh-qqbot` |
+| `bot/persona/dafeiyu.md`（当前蓝色大肥鱼人设）、`bot/assets/big-blue-fish/` 导入素材、`bot/assets/avatar.png` 衍生头像 | **MITNC-1.0**（含 NO CLAUDE 第 2 节），© 2026 Bai-Cute | 改编/搬运自 `Bai-Cute/big-blue-fish-desktop-pet`；必须保留完整许可与第 2 节；不得向 Anthropic / Claude 相关主体许可 |
+| 角色动画源（`animations/` 下载内容、资产清单对应动画） | MIT，© 2026 PC2005-cloud | 来自 `PC2005-cloud/dsh-pet`，上游已保留许可 |
+| `bot/assets/big-blue-fish/licenses/Character-MIT.txt`、`Character-pet-MIT.txt` | MIT / 上游原样保留 | 上游额外致谢，随素材保留 |
+| `@tencent-connect/qqbot-nodejs`（npm 依赖） | MIT，© 2026 Tencent Connect | 通过 npm 安装，不随仓库源码分发 |
 | 外部服务（QQ 开放平台、OpenCode API 等） | 各自服务条款 | 不在本仓库中，需自行申请与配置 |
+
+> 说明：MITNC-1.0 是**源码可见的社区许可**，不是 OSI 认证的开源许可；其第 2 节仅排除 Anthropic/Claude 相关主体，不影响其他个人/项目按许可使用。若你不接受该条款，请删除 `bot/assets/big-blue-fish/` 与 `bot/assets/avatar.png`，并把人设文件替换为你自己的原创文本；核心机器人代码仍为 MIT。
 
 ## 6. 修改声明
 
-- 本项目对上述 MIT 项目的引用均保留了版权与许可声明（本文件 + `third_party/licenses/` + 源码头部注释）。
-- 我们自己的修改：独立 Node.js 架构、OpenCode 客户端、会话记忆与摘要、群聊触发与自动接话策略、人设能力边界改写、诊断与 CLI 工具等，详见仓库 Git 历史。
+- 本仓库对 MIT / MITNC 项目的引用均保留了版权与许可声明（本文件 + `third_party/licenses/` + `bot/assets/big-blue-fish/licenses/` + 源码头注释）。
+- 我们自己的修改：独立 Node.js 架构、OpenCode 客户端、会话记忆与摘要、群聊触发与自动接话、诊断与 CLI 工具、人设的 QQ 场景改写、头像去底合成等，详见仓库 Git 历史。

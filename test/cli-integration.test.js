@@ -79,7 +79,7 @@ test('scripts/chat-cli.js --once 端到端：经本地 mock OpenCode 返回人�
     assert.equal(received.body.model, 'mock-chat-model');
     assert.equal(received.body.stream, false);
     assert.equal(received.body.messages[0].role, 'system');
-    assert.match(received.body.messages[0].content, /你是「大肥鱼」/);
+    assert.match(received.body.messages[0].content, /你是「蓝色大肥鱼」/);
     assert.deepEqual(received.body.messages.at(-1), { role: 'user', content: '[主人] 在吗' });
 
     const files = fs.readdirSync(path.join(dir, 'sessions'));

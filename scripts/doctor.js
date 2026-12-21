@@ -188,6 +188,7 @@ async function main() {
             maxTokens: 32,
             timeoutMs: 30000,
             purpose: 'doctor',
+            sessionId: 'mybigfeiyu-doctor',
           });
           ok('OpenCode 对话测试', `${Date.now() - startedAt}ms，返回「${(result.text || '').slice(0, 40) || '（空）'}」，模型 ${result.model || config.llm.model}`);
         }

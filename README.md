@@ -19,7 +19,8 @@
 |---|---|
 | QQ 官方通道 | WebSocket（默认，本机即可无需公网）或 Webhook；SDK 负责 access_token、心跳、断线重连、事件去重 |
 | 模型 | OpenCode Zen / Go / Console inference 或任意 OpenAI 兼容 `/chat/completions` 网关；默认 `deepseek-v4.1-flash`，可改任意模型 |
-| 人设 | `bot/persona/dafeiyu.md`（可热改，保存后下一条消息生效）；日常口语、傲娇嘴硬心软的大肥鱼 |
+| 人设 | `bot/persona/dafeiyu.md`（可热改，保存后下一条消息生效）；蓝色大肥鱼「鱼鱼」：阳光活泼、软萌亲近的小鲸鱼娘女仆，称呼与语气随主人/群友身份区分 |
+| 头像与角色素材 | `bot/assets/avatar.png`（640×640 可爱大肥鱼头像）；`bot/assets/big-blue-fish/` 常服/冬装立绘、图标、预览图、动作清单；完整 440 段 WebM 动作约 943MB，按需用脚本下载 |
 | 记忆 | 每个私聊用户 / 每个群独立 JSON 会话；上下文超限自动让模型压缩为长期摘要；重启后保留 |
 | 群聊触发 | @ 必回；消息包含称呼（默认「大肥鱼 / 肥鱼」）必回；其余可配置 `QQ_GROUP_CHIME_MODE=random` 或 `llm` 自动接话 |
 | 防刷屏 | 自动接话有概率、冷却时间、每小时上限、最短长度、判断间隔；支持回复分片与长度上限 |
@@ -153,6 +154,27 @@ npm start
 
 ---
 
+## 蓝色大肥鱼角色素材与头像
+
+参考 [Bai-Cute/big-blue-fish-desktop-pet](https://github.com/Bai-Cute/big-blue-fish-desktop-pet) 搬入并整理：
+
+- **人设**：`bot/persona/dafeiyu.md` 已切换为完整的「蓝色大肥鱼 / 鱼鱼」人设（阳光活泼的小鲸鱼娘女仆，自称鱼鱼，对主人称主人；完整保留全部语气演示与问候，并按 QQ 纯文本场景补齐能力边界、记忆诚实、群聊隐私、静默与自动接话）。
+- **头像**：`bot/assets/avatar.png`（640×640，浅蓝渐变+气泡背景，鱼鱼头肩特写）。QQ 机器人程序不能通过消息 API 改资料头像，请到 **QQ 开放平台机器人管理端 → 机器人资料 → 头像** 上传这张图。
+- **角色素材**：`bot/assets/big-blue-fish/` 内含常服 `regular.png`、冬装 `winter.png`、`icon.ico`、`animations.json`、上游展示图 `docs/`、人设原文 `source/` 与许可 `licenses/`。
+- **完整动作包**：上游「建模」实际为 2 套立绘 + 4 套共 440 段 WebM 动作，约 **943 MB**。为避免把 Git 仓库撑到 1GB，默认不提交视频；运行以下脚本按需下载（支持续传/筛选）：
+
+  ```powershell
+  powershell -ExecutionPolicy Bypass -File scripts\fetch-big-blue-fish-animations.ps1
+  # 只下兼容版/只下常服：
+  powershell -ExecutionPolicy Bypass -File scripts\fetch-big-blue-fish-animations.ps1 -CompatOnly
+  ```
+
+  文件落在 `bot/assets/big-blue-fish/animations/`（已被 `.gitignore` 忽略）。详见 [`bot/assets/big-blue-fish/README.md`](bot/assets/big-blue-fish/README.md)。
+
+> ⚠️ 许可：Bai-Cute 桌宠项目采用 **MIT + NO CLAUDE License (MITNC-1.0)**，第 2 节排除 Anthropic / Claude 相关主体，并要求再分发/衍生作品继续保留该节。本项目只把它用于 OpenCode（DeepSeek 等）机器人；如果你不接受该条款，请删除 `bot/assets/big-blue-fish/`、`bot/assets/avatar.png` 并换回自己的原创人设。
+
+---
+
 ## 常见问题
 
 | 现象 | 排查 |
@@ -195,10 +217,14 @@ MyBigFeiyu/
 │   ├── doctor.js                配置体检 + 在线测试（--online / --models）
 │   └── chat-cli.js              本地终端对话（npm run chat）
 ├── bot/
-│   ├── persona/dafeiyu.md       大肥鱼人设（改编自 MIT 上游，见 NOTICE.md）
-│   └── persona/NOTICE.md        人设来源与署名
+│   ├── persona/dafeiyu.md       蓝色大肥鱼（鱼鱼）人设（改编自 Bai-Cute 桌宠，MITNC-1.0）
+│   ├── persona/NOTICE.md        人设来源、署名与许可
+│   ├── assets/avatar.png        可爱大肥鱼头像（640×640，由上游 regular.png 去底合成）
+│   └── assets/big-blue-fish/    上游立绘/冬装/图标/预览图/动作清单/人设原文与许可
+│       └── animations/          （gitignore）完整 440 段 WebM，按需运行脚本下载
 ├── test/                        node:test 离线单测（无需网络/真实凭证）
 ├── docs/                        平台配置、OpenCode 配置、架构、启动清单、来源说明
+├── scripts/fetch-big-blue-fish-animations.ps1  按需拉取完整角色动作包
 ├── third_party/licenses/        三方许可原文
 ├── .env.example                 环境变量模板
 ├── CREDITS.md                   引用与致谢
@@ -209,10 +235,11 @@ MyBigFeiyu/
 
 ## 许可与致谢
 
-- 本项目自有代码：MIT（见 [LICENSE](LICENSE)）。
+- 本项目自有代码：MIT（见 [LICENSE](LICENSE)）——**不覆盖**下述第三方素材/人设。
 - QQ 协议层：**[@tencent-connect/qqbot-nodejs](https://github.com/tencent-connect/qqbot-nodejs)**（MIT，© 2026 Tencent Connect）官方 SDK。
 - 回复限额/分片思路改编自 **[tencent-connect/dsh-qqbot](https://github.com/tencent-connect/dsh-qqbot)**（MIT）。
-- 人设文本改编自 **[whyever77/dafeiyu-astrbot](https://github.com/whyever77/dafeiyu-astrbot)**（MIT，© 2026 dafeiyu-astrbot contributors）的「大肥鱼」人格；角色设定参考 **YunYueSama**（[codex-deepseek-pet](https://github.com/YunYueSama/codex-deepseek-pet)）。
+- **当前蓝色大肥鱼人设 + 立绘/图标/预览图/动作清单**：搬运并改编自 **[Bai-Cute/big-blue-fish-desktop-pet](https://github.com/Bai-Cute/big-blue-fish-desktop-pet)**（**MIT + NO CLAUDE License / MITNC-1.0**，© 2026 Bai-Cute；包含 NO CLAUDE 第 2 节，再分发/衍生必须保留）。角色动画来源 **[PC2005-cloud/dsh-pet](https://github.com/PC2005-cloud/dsh-pet)**（MIT，© 2026 PC2005-cloud）。
+- 历史版本（v0.1）人设曾改编自 **[whyever77/dafeiyu-astrbot](https://github.com/whyever77/dafeiyu-astrbot)**（MIT）；该版本已保留在 Git 历史中。
 - 完整清单、许可原文与「大肥鱼」非官方声明见 **[CREDITS.md](CREDITS.md)**。
 
 > 本项目与腾讯、深度求索（DeepSeek）、OpenCode 均无隶属或背书关系；使用 QQ 官方 API、OpenCode API 需遵守各自服务条款。
