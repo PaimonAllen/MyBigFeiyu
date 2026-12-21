@@ -549,8 +549,7 @@ export class BigFeiyuBrain {
     try {
       const persona = await this.personaStore.get();
       personaLine = `- 人设：${persona.name}（${persona.fileName || persona.presetId || 'default'}${persona.isDefault ? '，默认' : ''}）`;
-      const avatar = this.personaAvatarFor(persona);
-      personaPackLine = `- 默认表情包：${this.defaultStickerPackFor(persona)}${avatar ? `；本地形象：${avatar}` : ''}`;
+      personaPackLine = `- 默认表情包：${this.defaultStickerPackFor(persona)}`;
       statusTitle = `${persona.name} 状态 🐟`;
     } catch {
       // 保持配置文件名兜底
@@ -639,10 +638,9 @@ export class BigFeiyuBrain {
           const active = await this.personaStore.get();
           const presets = await this.personaStore.listPresets();
           const activePack = this.defaultStickerPackFor(active);
-          const activeAvatar = this.personaAvatarFor(active);
           const lines = [
             `机器人人设切换 🐟 当前：${active.name}（${active.fileName || active.presetId || 'default'}${active.isDefault ? '，默认' : ''}）`,
-            `默认表情包：${activePack}${activeAvatar ? `；本地形象：${activeAvatar}` : ''}`,
+            `默认表情包：${activePack}`,
             '',
             '可用人设：',
             ...presets.map((preset) => {
@@ -654,8 +652,7 @@ export class BigFeiyuBrain {
             }),
             '',
             '用法：/修改人设 <人设名>，例如 /修改人设 哈基米；/修改人设 默认 还原为大肥鱼。',
-            '切换人设会同时切换默认表情包与本地形象头像，不清空会话记忆、聊天归档或群活跃度；只有主人能修改。',
-            '（在 bot/persona/ 放入新的 .md 人设文件后会自动出现在列表里；QQ 机器人资料头像需在开放平台手动上传。）',
+            '切换人设会同时切换默认表情包与本地形象头像，不会清空会话记忆、聊天归档或群活跃度；只有主人能修改。',
           ];
           return { reply: lines.join('\n'), meta: { command: 'persona' } };
         }
@@ -684,17 +681,10 @@ export class BigFeiyuBrain {
         this.logger?.info?.(`[persona] 主人将人设切换为「${result.preset.name}」`);
         const switchedPack = this.defaultStickerPackFor(result.persona);
         const switchedAvatar = this.personaAvatarFor(result.persona);
-        const switchDetail = `\n默认表情包：${switchedPack}${switchedAvatar ? `；本地形象：${switchedAvatar}` : ''}（已同步到 data/active-avatar.png）。`;
-        const avatarNote = switchedAvatar
-          ? '\n注：QQ 机器人资料头像/昵称不能通过官方 API 自动修改，如需同步到 QQ 资料请在 QQ 开放平台手动上传对应头像。'
-          : '';
         return {
-          reply:
-            (result.preset.isDefault
-              ? `好哒～已还原为默认人设「${result.preset.name}」，接下来聊天生效（不会清空记忆和聊天记录）。`
-              : `好哒～人设已切换为「${result.preset.name}」，接下来聊天生效（不会清空记忆和聊天记录）。`) +
-            switchDetail +
-            avatarNote,
+          reply: result.preset.isDefault
+            ? `好哒～已还原为默认人设「${result.preset.name}」，接下来聊天生效（不会清空记忆和聊天记录）。`
+            : `好哒～人设已切换为「${result.preset.name}」，接下来聊天生效（不会清空记忆和聊天记录）。`,
           meta: {
             command: 'persona',
             persona: result.preset.id,

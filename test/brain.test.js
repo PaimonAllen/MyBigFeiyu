@@ -1209,9 +1209,11 @@ test('人设联动：切换哈基米时默认表情包与本地头像一起切�
   const set = await brain.handle(c2cEvent('/修改人设 哈基米'));
   assert.equal(set.meta.defaultStickers, '哈基米');
   assert.equal(set.meta.avatar, 'hachimi-avatar.png');
-  assert.match(set.reply, /默认表情包：哈基米/);
-  assert.match(set.reply, /本地形象：hachimi-avatar\.png/);
-  assert.match(set.reply, /官方 API 自动修改/);
+  assert.equal(
+    set.reply,
+    '好哒～人设已切换为「哈基米（Gemini 拟人态）」，接下来聊天生效（不会清空记忆和聊天记录）。',
+  );
+  assert.doesNotMatch(set.reply, /默认表情包|本地形象|active-avatar|开放平台|官方 API/);
   assert.equal(
     fs.readFileSync(path.join(config.dataDir, 'active-avatar.png'), 'utf8'),
     'hachimi-avatar',
@@ -1234,9 +1236,10 @@ test('人设联动：切换哈基米时默认表情包与本地头像一起切�
   assert.match(system, /默认表情包套组是「哈基米」/);
   assert.match(system, /猫耳和尾巴/);
 
-  // /status 显示默认表情包与本地形象
+  // /status 显示默认表情包（不暴露本地文件路径）
   const st = await brain.handle(c2cEvent('/status'));
-  assert.match(st.reply, /默认表情包：哈基米；本地形象：hachimi-avatar\.png/);
+  assert.match(st.reply, /- 默认表情包：哈基米\n/);
+  assert.doesNotMatch(st.reply, /hachimi-avatar\.png|active-avatar/);
 
   // 还原默认：默认表情包与头像一起切回大肥鱼
   const reset = await brain.handle(c2cEvent('/修改人设 默认'));
