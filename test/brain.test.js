@@ -1029,7 +1029,7 @@ test('指令：/菜单（/menu）列出所有 /xxx 指令简介，未放行会�
   const menu = await brain.handle(c2cEvent('/菜单'));
   assert.equal(menu.meta.command, 'menu');
   assert.match(menu.reply, /大肥鱼指令菜单/);
-  for (const cmd of ['/id', '/help', '/菜单', '/ping', '/status', '/reset', '/learn', '/lessons', '/表情', '/频率']) {
+  for (const cmd of ['/id', '/help', '/菜单', '/ping', '/status', '/reset', '/learn', '/lessons', '/表情', '/贴吧笑话', '/频率']) {
     assert.ok(menu.reply.includes(cmd), `菜单缺少 ${cmd}`);
   }
   assert.match(menu.reply, /安静/);
@@ -1047,6 +1047,51 @@ test('指令：/菜单（/menu）列出所有 /xxx 指令简介，未放行会�
   );
   assert.match(stranger.reply, /\/频率/);
   assert.equal(fake.calls.length, 0);
+});
+
+test('指令：/贴吧笑话 用贴吧抽象风格生成笑话，支持主题且清理代码块', async () => {
+  let seen = null;
+  const llm = new FakeLLM((messages, options) => {
+    seen = { messages, options };
+    return {
+      text: '```\n家人们谁懂啊，今天上班摸鱼被老板抓了，老板问我鱼呢，我说我就是，老板当场给我办了入职。\n```',
+      model: 'joke-model',
+      usage: null,
+    };
+  });
+  const { brain, llm: fake } = makeBrain({ llm });
+  const r = await brain.handle(c2cEvent('/贴吧笑话 加班'));
+  assert.equal(r.meta.command, 'tieba');
+  assert.equal(r.meta.model, 'joke-model');
+  assert.match(r.reply, /家人们谁懂啊/);
+  assert.equal(r.reply.includes('```'), false);
+  assert.equal(seen.options.purpose, 'tieba-joke');
+  assert.equal(seen.options.temperature, 0.95);
+  assert.match(seen.messages[0].content, /百度贴吧/);
+  assert.match(seen.messages[0].content, /抽象/);
+  assert.match(seen.messages[0].content, /40~180 字/);
+  assert.match(seen.messages[1].content, /主题：加班/);
+  assert.equal(fake.callsFor('tieba-joke').length, 1);
+
+  // 不带主题也可以，使用 /tieba 别名
+  const noTopic = await brain.handle(c2cEvent('/tieba'));
+  assert.equal(noTopic.meta.command, 'tieba');
+  assert.match(seen.messages[1].content, /没有指定主题/);
+  assert.equal(fake.callsFor('tieba-joke').length, 2);
+
+  // 模型出错时给出友好降级
+  const failing = makeBrain({
+    llm: new FakeLLM(() => {
+      throw new LLMError('boom', { status: 500, code: 'UPSTREAM' });
+    }),
+  });
+  const err = await failing.brain.handle(c2cEvent('/贴吧笑话'));
+  assert.equal(err.meta.error, true);
+  assert.match(err.reply, /卡了一下/);
+
+  // 菜单里有 /贴吧笑话 介绍
+  const menu = await brain.handle(c2cEvent('/菜单'));
+  assert.match(menu.reply, /\/贴吧笑话 \[主题\]/);
 });
 
 test('表情包：超时空辉夜姬套组（/表情 辉夜姬 xxx 与上下文触发）', async () => {
