@@ -258,10 +258,32 @@ test('StickerStore 支持从根目录扫描多个套组子目录（catalog.json�
       use: '奶龙无语时',
     },
   ]);
+  writePack('weiwei', [
+    {
+      id: '维维/自信',
+      pack: '维维',
+      name: '我觉得这就是一种自信',
+      file: 'media/h.png',
+      emotion: '自信',
+      tags: ['维维', 'VV', '张维为', '张维维', '自信', '我觉得这就是一种自信'],
+      text: '我觉得这就是一种自信',
+      use: '维维自信表情',
+    },
+    {
+      id: '维维/迎头痛击',
+      pack: '维维',
+      name: '要给他迎头痛击',
+      file: 'media/i.png',
+      emotion: '生气',
+      tags: ['维维', 'VV', '张维为', '迎头痛击', '生气'],
+      text: '要给他迎头痛击',
+      use: '维维生气表情',
+    },
+  ]);
   const store = new StickerStore({ dir: root });
   await store.load();
-  assert.equal(store.count, 7);
-  assert.equal(store.catalogMetas.length, 5);
+  assert.equal(store.count, 9);
+  assert.equal(store.catalogMetas.length, 6);
   assert.equal(store.pick('吃瓜').pack, '大肥鱼');
   assert.equal(store.pick('电棍 红温').pack, '电棍');
   assert.equal(store.pick('电棍 红温').name, '红温');
@@ -282,6 +304,16 @@ test('StickerStore 支持从根目录扫描多个套组子目录（catalog.json�
   assert.equal(store.pick('naiwa 抽象').pack, '奶龙');
   assert.equal(store.pick('可爱').pack, '大肥鱼');
 
+  // 维维（张维为 / VV）套组：关键词与别名触发
+  assert.equal(store.pick('维维 自信').pack, '维维');
+  assert.equal(store.pick('维维 自信').name, '我觉得这就是一种自信');
+  assert.equal(store.pick('VV 自信').pack, '维维');
+  assert.equal(store.pick('vv 迎头痛击').name, '要给他迎头痛击');
+  assert.equal(store.pick('张维为 自信').pack, '维维');
+  assert.equal(store.pick('张维维 迎头痛击').pack, '维维');
+  assert.equal(store.pick('维为 自信').pack, '维维');
+  assert.equal(store.pick('可爱').pack, '大肥鱼');
+
   // defaultPack 可随当前人设切换
   assert.equal(store.pick('可爱', { defaultPack: '哈基米' }).pack, '哈基米');
   assert.equal(store.pick('可爱', { defaultPack: '哈基米' }).name, '比心');
@@ -300,4 +332,6 @@ test('StickerStore 支持从根目录扫描多个套组子目录（catalog.json�
   assert.equal(defaultBatch.length, 1); // 该测试固件的默认套组只有 1 张
   assert.ok(defaultBatch.every((s) => s.pack === '大肥鱼'));
   assert.ok(store.pickMany('', 100, { defaultPack: '奶龙', random: () => 0 }).length <= 30);
+  assert.equal(store.pickMany('维维', 5, { random: () => 0 }).length, 2);
+  assert.equal(store.pickMany('维维 自信', 5, { random: () => 0 }).length, 1);
 });

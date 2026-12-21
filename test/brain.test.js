@@ -760,6 +760,28 @@ function makeTestStickers() {
       use: '奶龙无语时',
       desc: '奶龙无语凝噎',
     },
+    {
+      id: '维维/自信',
+      pack: '维维',
+      name: '我觉得这就是一种自信',
+      file: 'gif/13.gif',
+      emotion: '自信',
+      tags: ['维维', 'VV', '张维为', '张维维', '自信', '我觉得这就是一种自信'],
+      text: '我觉得这就是一种自信',
+      use: '维维自信表情',
+      desc: '维维自信语录表情包',
+    },
+    {
+      id: '维维/迎头痛击',
+      pack: '维维',
+      name: '要给他迎头痛击',
+      file: 'gif/14.gif',
+      emotion: '生气',
+      tags: ['维维', 'VV', '张维为', '迎头痛击', '生气'],
+      text: '要给他迎头痛击',
+      use: '维维生气表情',
+      desc: '维维迎头痛击表情包',
+    },
   ];
   const tinyGif = Buffer.from('R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==', 'base64');
   for (const item of items) {
@@ -857,7 +879,7 @@ test('表情包指令：/表情 或 /sticker 直接发图且不调用模型，�
   assert.match(help.reply, /\/表情 \[关键词\]/);
   assert.match(help.reply, /\/频率 \[档位\]/);
   const status = await brain.handle(c2cEvent('/status'));
-  assert.match(status.reply, /表情包：开（已加载 9 张）/);
+  assert.match(status.reply, /表情包：开（已加载 11 张）/);
 });
 
 test('表情包：/表情 电棍 xxx（及 Otto 别名/语境）从电棍套组挑图', async () => {
@@ -1558,6 +1580,45 @@ test('表情包：超时空辉夜姬套组（/表情 辉夜姬 xxx 与上下文�
     const { brain } = makeBrain({ llm: new FakeLLM('x'), stickers: makeTestStickers() });
     const help = await brain.handle(c2cEvent('/help'));
     assert.match(help.reply, /超时空辉夜姬/);
+  }
+});
+
+test('表情包：维维（张维为 / VV）套组（/表情 维维 xxx、别名、批量与模型标记）', async () => {
+  for (const cmd of ['/表情 维维 自信', '/表情 VV 自信', '/表情 vv 迎头痛击', '/表情 张维为 迎头痛击', '/表情 张维维 自信', '/表情 维为 自信']) {
+    const { brain } = makeBrain({ llm: new FakeLLM('x'), stickers: makeTestStickers() });
+    const r = await brain.handle(c2cEvent(cmd));
+    assert.equal(r.reply, '', cmd);
+    assert.equal(r.sticker.pack, '维维', cmd);
+  }
+  {
+    const { brain } = makeBrain({ llm: new FakeLLM('x'), stickers: makeTestStickers() });
+    const r = await brain.handle(c2cEvent('/表情 维维 自信'));
+    assert.equal(r.sticker.name, '我觉得这就是一种自信');
+    // 普通关键词不会混入维维套组
+    const other = await brain.handle(c2cEvent('/表情 可爱'));
+    assert.notEqual(other.sticker.pack, '维维');
+  }
+  {
+    // 批量发送维维原图
+    const { brain } = makeBrain({ llm: new FakeLLM('x'), stickers: makeTestStickers() });
+    const r = await brain.handle(c2cEvent('/表情2张 维维'));
+    assert.equal(r.meta.batchCount, 2);
+    assert.equal(r.stickers.length, 2);
+    assert.ok(r.stickers.every((s) => s.pack === '维维'));
+  }
+  {
+    // 模型标记 [表情:维维 关键词]
+    const llm = new FakeLLM('自信！[表情:维维 迎头痛击]');
+    const { brain } = makeBrain({ llm, stickers: makeTestStickers() });
+    const r = await brain.handle(c2cEvent('来张维维'));
+    assert.equal(r.reply, '自信！');
+    assert.equal(r.sticker.pack, '维维');
+    assert.equal(r.sticker.name, '要给他迎头痛击');
+  }
+  {
+    const { brain } = makeBrain({ llm: new FakeLLM('x'), stickers: makeTestStickers() });
+    const help = await brain.handle(c2cEvent('/菜单'));
+    assert.match(help.reply, /维维\(张维为\/VV\)/);
   }
 });
 

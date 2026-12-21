@@ -113,12 +113,22 @@ MyBigFeiyu 站在开源社区和官方 SDK 的肩膀上。这里列出实际使�
   - **仅限个人非商业本地使用**；NaiwaHub 档案不授予统一媒体许可，逐文件权利状态见其 `metadata.json` / `RIGHTS.md`。媒体文件 `bot/assets/stickers/nailong/media/` 已被 `.gitignore` 忽略，不随 Git 仓库分发；如权利人要求可删除对应目录/文件。
   - 详细来源与使用说明见 [`bot/assets/stickers/nailong/ATTRIBUTION.md`](bot/assets/stickers/nailong/ATTRIBUTION.md)。
 
-## 9. 历史版本与调研时参考过的项目
+## 9. 维维 / 张维为（VV）表情包（433 张）：社区公开合集整理
+
+- **内容**：张维为（网友常称「维维 / VV」）表情包共 433 张（428 张 PNG + 3 张 JPG + 1 张 GIF + 1 张 WebP，约 32.7 MB），存放于 `bot/assets/stickers/weiwei/`；`catalog.json` 保存文件名/画面配字（`text`）、情绪与标签，支持按台词/梗检索。
+- **来源 1：ArtichoKaleyard/VVQuest**（<https://github.com/ArtichoKaleyard/VVQuest>，MIT 代码许可）：收录 `data/images/` 433 张；README 标注表情包数据来源于知乎回答 <https://www.zhihu.com/question/656505859/answer/55843704436>，在线体验 <https://vv.xy0v0.top/>。
+- **来源 2：HMSRenown/MemeMeow 默认资源包**（<https://github.com/HMSRenown/MemeMeow>，MIT 代码许可）：下载 `resource_packs/default_pack/images/` 416 张并按 `manifest.json` 校验 SHA-256；与 VVQuest 849 张合并按 SHA-256 去重后共 433 张独立素材（重复项优先保留更清晰的配字文件名）。
+- **版权与使用限制**：
+  - 画面来自张维为参与的电视节目/公开活动截图与网络二创配字；肖像、节目画面版权归原权利人（本人、节目制作方/播出平台等）及各位二创作者所有；两个仓库的 MIT 许可只覆盖其代码，不自动覆盖图片/截图/肖像。
+  - 本项目与张维为本人、节目组、知乎及上述仓库作者均无隶属或合作关系，不声称拥有任何素材权利。**仅限个人非商业娱乐、本地聊天表情使用**；媒体文件 `bot/assets/stickers/weiwei/media/` 已被 `.gitignore` 忽略，不随 Git 仓库分发；如权利人要求可删除对应目录/文件。
+  - 详细来源与许可见 [`bot/assets/stickers/weiwei/ATTRIBUTION.md`](bot/assets/stickers/weiwei/ATTRIBUTION.md)。
+
+## 10. 历史版本与调研时参考过的项目
 
 - [whyever77/dafeiyu-astrbot](https://github.com/whyever77/dafeiyu-astrbot)（MIT，Copyright (c) 2026 dafeiyu-astrbot contributors）：本仓库 v0.1 版本的人设曾改编自其 `persona/大肥鱼-人格.md`（v2.1）并保留参考；**当前人设已整体切换为上面的 Bai-Cute 蓝色大肥鱼人设**。旧文本与旧快照仅留在 Git 历史中，许可原文仍保存在 [`third_party/licenses/whyever77-dafeiyu-astrbot-LICENSE.txt`](third_party/licenses/whyever77-dafeiyu-astrbot-LICENSE.txt)。上游参考的角色设定作者 YunYueSama（<https://github.com/YunYueSama/codex-deepseek-pet>）亦在此致谢。
 - 选型调研阶段参考过（未复制代码）：[aureth-labs/dsh-aurabot](https://github.com/aureth-labs/dsh-aurabot)、[zou-hong-run/dafeiyu-qqbot](https://github.com/zou-hong-run/dafeiyu-qqbot)、[AstrBotDevs/AstrBot](https://github.com/AstrBotDevs/AstrBot)。
 
-## 10. 许可汇总
+## 11. 许可汇总
 
 | 范围 | 许可 | 说明 |
 |---|---|---|
@@ -131,6 +141,7 @@ MyBigFeiyu 站在开源社区和官方 SDK 的肩膀上。这里列出实际使�
 | `bot/assets/stickers/kaguya/catalog.json` 与本地 `media/`（超时空辉夜姬表情包） | 归电影制作委员会/原作者/整理者所有，仅限个人非商业本地使用 | 整理自 Bilibili 公开专栏与 opus 合集；媒体不随 Git 分发 |
 | `bot/assets/stickers/hachimi/catalog.json` 与本地 `media/`（哈基米 / Gemini 猫猫娘表情包 188 张） | 角色原设归 ZipZipPipe 所有；素材为社区同人非商业创作（Pixel-fish-123 套图 CC BY-NC-SA 4.0） | 动态 GIF 来自 YuAiXi0914/gemini-catgirl-stickers（Gemini 4 Neon / EmoteLab CoffeeBean）；静态 PNG 来自 Pixel-fish-123/gemini-catgirl-stickers；媒体不随 Git 分发 |
 | `bot/assets/stickers/nailong/catalog.json` 与本地 `media/`（奶龙 / 奶蛙表情包 1494 张） | 奶龙角色版权归原权利人所有；奶蛙二创素材归各原作者/整理者所有；仅限个人非商业本地使用 | 来自 fisher-byte/NaiwaHub（1479 张，社区公开档案，逐文件权利记录见原仓库）与 Nailong-Studio/NaiWa-Wallpaper（去重后 15 张，含奶蛙艺术圣殿自制 MIT 与 TarelX/Milk-Frog MIT）；媒体不随 Git 分发 |
+| `bot/assets/stickers/weiwei/catalog.json` 与本地 `media/`（维维 / 张维为 VV 表情包 433 张） | 仓库代码 MIT；节目截图、肖像与二创配字版权归原权利人及二创作者所有；仅限个人非商业娱乐本地使用 | 来自 ArtichoKaleyard/VVQuest（433 张，数据来源知乎回答）与 HMSRenown/MemeMeow 默认资源包（416 张，SHA-256 校验），合并去重后 433 张；媒体不随 Git 分发 |
 | `bot/assets/personas/hachimi/avatar.png` 与 `NOTICE.md`（哈基米形象头像） | 角色原设归 ZipZipPipe 所有；衍生图 **CC BY-NC-SA 4.0** | 由 StevenYang37/dsh-gemini-cat-theme 的 `gemini-sidebar-seated-v1.png` 衍生（基于 ApprenTice 的 Gemini 二创，CC BY-NC-SA 4.0）；仅限非商业使用 |
 | `bot/assets/big-blue-fish/licenses/Character-MIT.txt`、`Character-pet-MIT.txt` | MIT / 上游原样保留 | 上游额外致谢，随素材保留 |
 | `@tencent-connect/qqbot-nodejs`（npm 依赖） | MIT，© 2026 Tencent Connect | 通过 npm 安装，不随仓库源码分发 |
@@ -139,13 +150,13 @@ MyBigFeiyu 站在开源社区和官方 SDK 的肩膀上。这里列出实际使�
 
 > 说明：MITNC-1.0 是**源码可见的社区许可**，不是 OSI 认证的开源许可；其第 2 节仅排除 Anthropic/Claude 相关主体，不影响其他个人/项目按许可使用。若你不接受该条款，请删除 `bot/assets/big-blue-fish/` 与 `bot/assets/avatar.png`，并把人设文件替换为你自己的原创文本；核心机器人代码仍为 MIT。
 
-## 11. 附加人设：哈基米（Gemini 拟人态 · 紫猫猫娘）
+## 12. 附加人设：哈基米（Gemini 拟人态 · 紫猫猫娘）
 
 - `bot/persona/hachimi.md` 为项目使用者提供的自定义角色人设（Gemini 拟人化紫猫猫娘「哈基米」，蓝紫渐变长发、猫耳猫尾、异色瞳、星形发饰、深蓝紫白星辰服饰），通过 `/修改人设 哈基米` 切换；默认人设仍是蓝色大肥鱼（Bai-Cute）。
 - frontmatter 中 `default_stickers: 哈基米`、`avatar: bot/assets/personas/hachimi/avatar.png`，切换人设时默认表情套组与本地形象头像一起切换（同步到 `data/active-avatar.png`），不清空记忆/归档/活跃度；QQ 资料头像仍需在开放平台手动上传。
 - 人设补充的外观描述参考萌娘百科「Gemini娘」与 ZipZipPipe 原设、`StevenYang37/dsh-gemini-cat-theme` 立绘；`bot/persona/hachimi.md` 其余原始提示词由项目使用者提供。
 
-## 12. 修改声明
+## 13. 修改声明
 
 - 本仓库对 MIT / MITNC 项目的引用均保留了版权与许可声明（本文件 + `third_party/licenses/` + `bot/assets/big-blue-fish/licenses/` + 源码头注释）。
 - 我们自己的修改：独立 Node.js 架构、OpenCode 客户端、会话记忆与摘要、群聊触发与自动接话、聊天归档与每小时记忆分析、本地表情包检索与富媒体发送、诊断与 CLI 工具、人设的 QQ 场景改写、头像去底合成等，详见仓库 Git 历史。
