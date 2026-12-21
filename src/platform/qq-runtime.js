@@ -73,6 +73,47 @@ export async function sendReplyText(bot, target, text, { config, logger = null, 
 }
 
 /**
+ * 发送一张本地表情包图片（官方媒体消息 msg_type=7）。
+ * 同样优先被动回复，超限/过期/被动失效时降级为主动消息；成功发送计入 ReplyLimiter。
+ */
+export async function sendReplySticker(
+  bot,
+  target,
+  localPath,
+  { logger = null, replyLimiter = null } = {},
+) {
+  const cleanTarget = (includeAnchor) => {
+    const out = { scope: target.scope, targetId: target.targetId };
+    if (includeAnchor) {
+      if (target.msgId) out.msgId = target.msgId;
+      else if (target.eventId) out.eventId = target.eventId;
+    }
+    return out;
+  };
+  const anchor = target.msgId || target.eventId;
+  let passiveAllowed = Boolean(anchor);
+  if (passiveAllowed && replyLimiter) {
+    const check = replyLimiter.checkLimit(anchor);
+    if (!check.allowed) {
+      passiveAllowed = false;
+      logger?.info?.(`[qq] 无法被动回复表情（${check.fallbackReason}），改用主动消息`);
+    }
+  }
+  const send = (usePassive) => bot.sendImage(cleanTarget(usePassive), { localPath });
+  try {
+    const result = await send(passiveAllowed);
+    if (passiveAllowed && replyLimiter) replyLimiter.record(anchor);
+    return result;
+  } catch (err) {
+    if (passiveAllowed && isPassiveFallbackError(err)) {
+      logger?.info?.(`[qq] 被动回复表情失败（${describeSendError(err)}），改用主动消息重发`);
+      return send(false);
+    }
+    throw err;
+  }
+}
+
+/**
  * 创建 QQ 官方机器人运行时：基于官方 @tencent-connect/qqbot-nodejs SDK 管理 WebSocket/Webhook、
  * 鉴权、心跳、重连与消息收发；业务逻辑委托给 BigFeiyuBrain。
  */
@@ -129,20 +170,32 @@ export function createQqRuntime({ config, brain, logger }) {
       }
 
       const result = await brain.handle(event, { signal: ctx.signal });
-      if (!result?.reply) return;
+      if (!result || (!result.reply && !result.sticker)) return;
 
       if (result.meta?.error) {
         logger.warn?.(`[brain] 回复为错误提示 code=${result.meta.code || ''} status=${result.meta.status || 0}`);
       } else {
         logger.info(
-          `[qq] 回复 ${event.scope === 'group' ? '群聊' : '私聊'} sender=${event.senderId} trigger=${result.meta?.trigger || '?'} chars=${result.reply.length} model=${result.meta?.model || config.llm.model}`,
+          `[qq] 回复 ${event.scope === 'group' ? '群聊' : '私聊'} sender=${event.senderId} trigger=${result.meta?.trigger || result.meta?.command || '?'} chars=${(result.reply || '').length} model=${result.meta?.model || config.llm.model}${result.sticker ? ` sticker=${result.sticker.name}` : ''}`,
         );
       }
 
-      try {
-        await sendReplyText(bot, msg.replyTarget, result.reply, { config, logger, replyLimiter });
-      } catch (err) {
-        logger.error(`[qq] 回复发送失败：${describeSendError(err)}`);
+      if (result.reply) {
+        try {
+          await sendReplyText(bot, msg.replyTarget, result.reply, { config, logger, replyLimiter });
+        } catch (err) {
+          logger.error(`[qq] 回复发送失败：${describeSendError(err)}`);
+        }
+      }
+      if (result.sticker?.path) {
+        try {
+          await sendReplySticker(bot, msg.replyTarget, result.sticker.path, { logger, replyLimiter });
+          logger.info(
+            `[qq] 已发送表情 ${event.scope === 'group' ? '群聊' : '私聊'} sender=${event.senderId} sticker=${result.sticker.name} emotion=${result.sticker.emotion || '?'}`,
+          );
+        } catch (err) {
+          logger.error(`[qq] 表情发送失败（${result.sticker.name}）：${describeSendError(err)}`);
+        }
       }
     } catch (err) {
       logger.error(`[qq] 消息处理异常：${err?.stack || err?.message || err}`);

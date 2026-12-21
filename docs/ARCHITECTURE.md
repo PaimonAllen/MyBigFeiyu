@@ -10,6 +10,7 @@
 | `src/memory/session-store.js` | 每个会话一份 JSON 持久化 | 文件名 `scope_sha256[:20].json`；临时文件 + rename 原子替换；损坏文件回退新会话；字段规范化；保存 `summary` / `lessons` / `stats` |
 | `src/memory/chat-archive.js` | 本地聊天归档 | `data/chatlogs/chat-YYYY-MM-DD.jsonl`（北京时间按天）；串行队列追加入站消息与回复；按时间范围读取并容忍损坏行 |
 | `src/memory/memory-analyzer.js` | 每小时记忆分析 + 学习式自我改进 | 读取归档增量 → 按会话汇总 transcript → 模型返回 `{summary, lessons}` → 更新会话文件；`analysis-state.json` 记录上次游标；启动补跑 + 定时器 |
+| `src/stickers/sticker-store.js` | 本地大肥鱼表情包目录与检索 | 加载 `catalog.json` 与 GIF 路径；按情绪/同义词/标签/场景/语境评分；避开最近用过的表情；双人套组仅相关时启用 |
 | `src/persona.js` | 读取带 frontmatter 的人设 Markdown | 按 mtime 热加载；正文与元信息分离；空/过短报错 |
 | `src/brain.js` | 平台无关的业务核心 | 会话串行锁 → 访问控制/指令 → 触发判定 → 上下文压缩 → system prompt → 模型 → 解析 `[NO_REPLY]` → 保存历史 |
 | `src/platform/qq-event.js` | QQ SDK 入站消息 → Brain 事件 | 仅支持 `c2c` / `group`；@ 判定；昵称回退；清理 `<@...>` 与附件标记 |
@@ -20,6 +21,7 @@
 | `scripts/doctor.js` | 配置体检 + 在线测试 | `--online` 测试 OpenCode 与 QQ token；`--models` 列模型 |
 | `scripts/chat-cli.js` | 本地终端聊天 | 仅需 LLM 配置；用 `platform:'cli'` 免 QQ 凭证/白名单 |
 | `scripts/analyze-memory.js` | 手动记忆分析 | `npm run analyze-memory -- --hours N`：立即分析最近 N 小时归档，不推进定时器游标 |
+| `scripts/fetch-nekowhale-stickers.mjs` | 下载本地表情包 | 拉取/刷新 `catalog.json`，按 SHA-1 前缀与字节数校验下载 322 张 GIF 到 `bot/assets/stickers/nekowhale/gif/` |
 
 ## 一条消息的处理流程
 
@@ -49,17 +51,20 @@
    ├─ 6. compactIfNeeded()：消息数 > HISTORY_MAX_MESSAGES 时
    │      把较旧消息 + 已有摘要交给模型生成新摘要，保留最近 HISTORY_KEEP_RECENT 条
    │      摘要失败只截断不中断本轮
-   ├─ 7. buildSystemPrompt()：人设正文 + 时间/通道/身份/触发方式/能力边界/摘要/经验笔记
-   ├─ 8. llm.chat() → stripNoReply()
-   │      返回 null（只有 [NO_REPLY]）→ 保存用户消息，不写 assistant，不发送
+   ├─ 7. buildSystemPrompt()：人设正文 + 时间/通道/身份/触发方式/能力边界/摘要/经验笔记/表情包说明
+   ├─ 8. llm.chat() → stripNoReply() → extractStickerMarker()
+   │      正文为空且无表情（如只有 [NO_REPLY]）→ 保存用户消息，不写 assistant，不发送
+   │      带 [表情:关键词] → StickerStore.pick() 按情绪/标签/语境挑 GIF（避开 recentStickers）
    │      出错 → errorReply()（主人可见排查提示；60s 内同会话不重复；不写 assistant）
-   └─ 9. 追加 assistant 消息，更新 lastBotAt / chimeTimes / stats，保存
-         回复写入本地聊天归档，返回 reply
+   └─ 9. 追加 assistant 历史（含 [表情:名字]），更新 lastBotAt / chimeTimes / stats / recentStickers
+         保存；回复写入本地聊天归档，返回 { reply, sticker?, meta }
    │
    ▼
- qq-runtime.sendReplyText()
+ qq-runtime.sendReplyText() / sendReplySticker()
    ├─ chunkMarkdownText() 按 REPLY_CHUNK_LIMIT 切分；超过 REPLY_MAX_CHUNKS 截断并标记“…（未完）”
-   ├─ 优先带 msgId 被动回复；ReplyLimiter 达 4 次/过期则去掉 msgId 改主动消息
+   ├─ 文本优先带 msgId 被动回复；ReplyLimiter 达 4 次/过期则去掉 msgId 改主动消息
+   ├─ 表情包用 bot.sendImage()（媒体上传 + msg_type=7 富媒体消息），与文本共用 4 次被动额度；
+   │   上传缓存按 (MD5, scope, targetId, IMAGE) 复用 file_info（含 GIF）
    ├─ 发送失败且为被动时效/次数错误（40034005/40034024/40034128/304103）→ 自动去掉 msgId 重发
    └─ SDK 自动为同一 msgId 递增 msg_seq，避免被平台去重
 ```
@@ -75,7 +80,7 @@
 - **未触发群消息**：照常写入 `session.messages`（受 `2 × HISTORY_MAX_MESSAGES` 上限保护），这样下一轮被 @
   或自动接话时，模型能看到最近群聊上下文；只有触发时才做摘要压缩，避免每条消息都调用模型。
 - **自动接话限额**：`session.chimeTimes` 记录最近一小时机器人发言时间；`lastBotAt` 做冷却；
-  `lastJudgeAt` 限制 judge 频率。重启后仍生效（存在会话文件里）。
+  `lastJudgeAt` 限制 judge 频率，`recentStickers` 记住最近用过的表情 ID（默认 8 条）避免连续重复。重启后仍生效（存在会话文件里）。
 - **本地归档**：每条放行的 QQ 入站消息（含未触发的群消息）与鱼鱼发出的回复都会追加到
   `data/chatlogs/chat-YYYY-MM-DD.jsonl`（北京时间按天，字段含 `ts/role/scope/conversationId/senderId/senderName/senderRole/senderLabel/isOwner/messageId/content`，
   回复额外带 `trigger/inReplyTo`）。归档不参与上下文裁剪，写入失败只告警不影响回复。
@@ -87,7 +92,7 @@
 - **学习式自我改进**：`session.lessons` 保存该会话的相处经验（默认最多 8 条、每条 80 字，去重截断），
   在 `SELF_IMPROVEMENT_ENABLED=true` 时注入 system prompt 作为软性参考（明确不能覆盖身份/隐私/安全/能力边界）。
   主人可用 `/learn <内容>` 手动添加、`/lessons` 查看；关闭该开关后不注入、不更新、`/learn` 拒绝。
-- **清除**：`/reset` 清空 `messages`、`summary`、`chimeTimes`、`stats`，**保留 `lessons`**；删除 `data/sessions/` 对应文件等价（需先停进程）；
+- **清除**：`/reset` 清空 `messages`、`summary`、`chimeTimes`、`recentStickers`、`stats`，**保留 `lessons`**；删除 `data/sessions/` 对应文件等价（需先停进程）；
   需要彻底遗忘可同时删除该会话的 `lessons` 字段或整个文件。
 
 ## 群聊触发与防刷屏
@@ -146,10 +151,11 @@
 | `test/reply-limiter.test.js` | 次数/过期/淘汰、被动错误码判定 |
 | `test/session-store.test.js` | 原子持久化、跨实例恢复、隔离、损坏回退、reset（保留经验）、字段规范化 |
 | `test/chat-archive.test.js` | 北京时间分天、追加/范围读取、并发写入、损坏行容忍、禁用 |
+| `test/sticker.test.js` | 标记提取、目录加载/缺失过滤、情绪/同义词/标签/ID 检索、去重与语境辅助 |
 | `test/memory-analyzer.test.js` | 增量游标、按会话更新摘要与经验、纯文本兜底、失败保留旧摘要、关闭自我改进 |
 | `test/opencode-client.test.js` | URL 解析、请求体、401/404/429/500/网络/超时/取消、listModels |
-| `test/brain.test.js` | 私聊/群聊/别名/@、chime random/llm、冷却/上限/最短长度、`[NO_REPLY]`、摘要成功/失败/关闭、指令、归档、`/learn` 经验注入与 `/reset` 保留、错误提示限频、CLI、并发串行 |
 | `test/qq-event.test.js` | SDK 事件字段映射、@ 判定、附件、机器人标记、不支持类型 |
-| `test/qq-send.test.js` | 分片发送、被动降级、限制、截断标记 |
+| `test/qq-send.test.js` | 文本分片发送、被动降级、限制、截断标记；表情包被动/降级/限额发送 |
+| `test/brain.test.js` | 私聊/群聊/别名/@、chime random/llm、冷却/上限/最短长度、`[NO_REPLY]`、摘要、指令、归档、`/learn`、`/表情` 与 `[表情:关键词]` 挑图、错误提示限频、CLI、并发串行 |
 
 后续如果平台字段或 SDK 行为变化，优先补对应离线用例，再用 `npm run doctor -- --online` 与真实机器人冒烟。

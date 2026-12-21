@@ -60,10 +60,18 @@ async function main() {
     });
   }
 
+  function formatResult(result, { empty = '（本轮没有回复）' } = {}) {
+    if (!result || (!result.reply && !result.sticker)) return empty;
+    const lines = [];
+    if (result.reply) lines.push(result.reply);
+    if (result.sticker) lines.push(`[表情包：${result.sticker.name}（${result.sticker.emotion || '其他'}）]`);
+    return lines.join('\n');
+  }
+
   const { once } = parseArgs(process.argv.slice(2));
   if (once !== null) {
     const result = await send(once);
-    console.log(result?.reply ? result.reply : '（本轮没有回复）');
+    console.log(formatResult(result));
     return;
   }
 
@@ -84,7 +92,7 @@ async function main() {
       if (!text) continue;
       if (text === '/exit' || text === '/quit' || text === '/退出') break;
       const result = await send(text);
-      if (result?.reply) console.log(`\n大肥鱼> ${result.reply}\n`);
+      if (result && (result.reply || result.sticker)) console.log(`\n大肥鱼> ${formatResult(result)}\n`);
       else console.log('\n（大肥鱼没有回复）\n');
     }
   } finally {

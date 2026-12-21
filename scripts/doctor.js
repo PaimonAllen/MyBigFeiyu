@@ -136,6 +136,9 @@ async function main() {
   console.log(
     `       每小时分析：${config.memoryAnalysisEnabled ? `开（每 ${config.memoryAnalysisIntervalMinutes} 分钟，最少 ${config.memoryAnalysisMinMessages} 条/会话）` : '关'}；学习式自我改进=${config.selfImprovementEnabled ? `开（最多 ${config.lessonsMaxItems} 条 × ${config.lessonsMaxChars} 字/会话）` : '关'}`,
   );
+  console.log(
+    `       大肥鱼表情包：${config.stickerEnabled ? `开 → ${config.stickerDir}` : '关'}（缺 GIF 时运行 node scripts/fetch-nekowhale-stickers.mjs）`,
+  );
 
   console.log('\n访问控制与群聊');
   console.log(`       私聊：${config.qq.c2cMode}${config.qq.c2cAllowlist.length ? `（白名单 ${config.qq.c2cAllowlist.length} 个）` : '（白名单为空）'}`);

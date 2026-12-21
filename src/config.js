@@ -226,6 +226,12 @@ export function loadConfig({ env = process.env, rootDir = ROOT_DIR } = {}) {
     selfImprovementEnabled: bool(env, 'SELF_IMPROVEMENT_ENABLED', true),
     lessonsMaxItems: int(env, 'LESSONS_MAX_ITEMS', 8, { min: 1, max: 50 }),
     lessonsMaxChars: int(env, 'LESSONS_MAX_CHARS', 80, { min: 10, max: 500 }),
+    stickerEnabled: bool(env, 'STICKER_ENABLED', true),
+    stickerDir: path.resolve(
+      rootDir,
+      str(env, 'STICKER_DIR', 'bot/assets/stickers/nekowhale') || 'bot/assets/stickers/nekowhale',
+    ),
+    stickerMaxRecent: int(env, 'STICKER_MAX_RECENT', 8, { min: 0, max: 50 }),
   };
 
   return config;

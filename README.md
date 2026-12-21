@@ -21,6 +21,7 @@
 | 模型 | OpenCode Zen / Go / Console inference 或任意 OpenAI 兼容 `/chat/completions` 网关；默认 `deepseek-v4.1-flash`，可改任意模型 |
 | 人设 | `bot/persona/dafeiyu.md`（可热改，保存后下一条消息生效）；蓝色大肥鱼「鱼鱼」：阳光活泼、软萌亲近的小鲸鱼娘女仆，称呼与语气随主人/群友身份区分 |
 | 头像与角色素材 | `bot/assets/avatar.png`（640×640 可爱大肥鱼头像）；`bot/assets/big-blue-fish/` 常服/冬装立绘、图标、预览图、动作清单；完整 440 段 WebM 动作约 943MB，按需用脚本下载 |
+| 大肥鱼表情包 | 本地收集 **322 张**大肥鱼 GIF 表情（286 张单人 + 36 张与 GPT娘双人，约 388MB，由 `node scripts/fetch-nekowhale-stickers.mjs` 下载，不随 Git 提交）；带情绪/标签/场景知识库，模型回复时可自动配一张合适的表情包（通过 QQ 官方富媒体图片消息发送） |
 | 记忆 | 每个私聊用户 / 每个群独立 JSON 会话；上下文超限自动让模型压缩为长期摘要；重启后保留 |
 | 本地聊天归档 | 所有放行会话的入站消息与鱼鱼回复追加保存到 `data/chatlogs/chat-YYYY-MM-DD.jsonl`（北京时间按天分文件，不参与上下文裁剪） |
 | 每小时记忆分析 | 后台定时读取上次分析后的新归档，按会话更新长期摘要与「相处经验笔记」；启动时若距上次已满一小时会自动补跑 |
@@ -28,11 +29,11 @@
 | 群聊触发 | @ 必回；消息包含称呼（默认「大肥鱼 / 肥鱼」）必回；其余可配置 `QQ_GROUP_CHIME_MODE=random` 或 `llm` 自动接话 |
 | 防刷屏 | 自动接话有概率、冷却时间、每小时上限、最短长度、判断间隔；支持回复分片与长度上限 |
 | 被动回复规则 | 自动跟踪每条消息最多 4 次被动回复；超限/过期自动降级为主动消息；群/私聊都安全 |
-| 指令 | `/id` `/help` `/ping` `/status` `/reset` `/learn` `/lessons` |
-| 本地工具 | `npm run doctor`（体检 + `--online` 真连测试）；`npm run chat`（终端里直接和大肥鱼聊天，不需要 QQ 凭证） |
-| 安全 | 私聊/群聊白名单（默认关闭陌生人）；日志密钥脱敏；`.env` / `data/` / `logs/` 全部 gitignore |
+| 指令 | `/id` `/help` `/ping` `/status` `/reset` `/learn` `/lessons` `/表情 [关键词]` |
+| 本地工具 | `npm run doctor`（体检 + `--online` 真连测试）；`npm run chat`（终端里直接和大肥鱼聊天，不需要 QQ 凭证）；`node scripts/fetch-nekowhale-stickers.mjs`（下载大肥鱼表情包） |
+| 安全 | 私聊/群聊白名单（默认关闭陌生人）；日志密钥脱敏；`.env` / `data/` / `logs/` / 大体积素材全部 gitignore |
 
-**当前版本只发纯文本消息**（含普通 emoji / 颜文字）。QQ 空间、戳一戳、图片/语音/文件、自定义 QQ 表情图片等依赖个人号协议端的能力在这个方案里不提供；人设也明确按这个能力边界编写，不会假装做了做不到的事。
+**文字 + 本地 GIF 表情包**：普通消息仍以文字为主；表情包通过模型在回复末尾标记 `[表情:关键词]` 触发，程序从本地 322 张「大肥鱼」表情里按情绪/标签/语境挑一张，用 QQ 官方富媒体图片接口（`msg_type=7`）发出。语音、视频、QQ 空间、戳一戳、自定义 QQ 表情等仍不在官方机器人文本/图片能力内，人设会如实说明，不会假装做了做不到的事。
 
 ---
 
@@ -47,16 +48,17 @@ QQ 官方开放平台（WebSocket / Webhook 事件）
    ▼
 MyBigFeiyu（Node.js）
    ├─ 访问控制：/id、/help 免鉴权；其余按白名单 / 主人
-   ├─ 指令：/reset、/ping、/status
+   ├─ 指令：/reset、/ping、/status、/learn、/lessons、/表情
    ├─ 触发：@ / 叫名字 / random 或 llm 自动接话（冷却 + 每小时上限）
    ├─ 记忆：data/sessions/*.json；超过上限自动生成长期摘要
    ├─ 聊天归档：data/chatlogs/chat-YYYY-MM-DD.jsonl（所有放行会话入站 + 回复）
    ├─ 每小时分析：MemoryAnalyzer 定时读新归档 → 更新摘要 + 经验笔记（学习式自我改进）
+   ├─ 表情包：StickerStore 读本地 322 张目录 → 按 [表情:关键词] 检索（避开最近用过）
    ├─ 人设：bot/persona/dafeiyu.md + 本轮运行信息 + 记忆摘要 + 经验笔记
    └─ 模型：OpenCode API（OpenAI 兼容 /chat/completions，自备 Key）
    │
    ▼
-QQ 官方发送消息接口（被动回复优先，超限/过期自动降级主动消息；长文本分片）
+QQ 官方发送消息接口（文本被动回复优先，超限/过期降级主动消息；表情包走媒体上传 + msg_type=7）
 ```
 
 更细的模块与状态机见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
@@ -73,6 +75,9 @@ npm install
 
 # 2. 复制环境变量模板并填写
 Copy-Item .env.example .env        # bash / macOS: cp .env.example .env
+
+# 2.5 下载本地大肥鱼表情包（322 张 GIF，约 388MB；不随 Git 提交，可断点续传）
+node scripts/fetch-nekowhale-stickers.mjs
 
 # 3. 体检（先看缺什么；加 --online 会真实请求 OpenCode 与 QQ token 接口）
 npm run doctor
@@ -134,6 +139,8 @@ npm start
 | `MEMORY_ANALYSIS_MIN_MESSAGES` | `2` | 一个会话在分析窗口内至少多少条记录才调用模型 |
 | `SELF_IMPROVEMENT_ENABLED` | `true` | 学习式自我改进：分析维护经验笔记并注入对话；关闭后 `/learn` 不可用且不注入 |
 | `LESSONS_MAX_ITEMS` / `LESSONS_MAX_CHARS` | `8` / `80` | 每个会话经验笔记的最大条数与单条字数上限 |
+| `STICKER_ENABLED` / `STICKER_DIR` | `true` / `bot/assets/stickers/nekowhale` | 是否启用本地大肥鱼表情包，以及目录（含 `catalog.json` 与 `gif/`） |
+| `STICKER_MAX_RECENT` | `8` | 每个会话记住最近用过的表情数量，避免连续重复 |
 | `PERSONA_FILE` | `bot/persona/dafeiyu.md` | 人设文件（热加载） |
 | `REPLY_CHUNK_LIMIT` / `REPLY_MAX_CHUNKS` | `1800` / `4` | 长回复切分上限与最多发送段数 |
 | `LOG_LEVEL` / `LOG_CONTENT` | `info` / `false` | 日志级别；默认不记录聊天正文 |
@@ -151,6 +158,7 @@ npm start
 | `/reset` | 清空当前会话上下文 + 记忆摘要（**保留经验笔记**） | 私聊：放行用户；群聊：仅主人 |
 | `/learn <内容>` | 教鱼鱼一条本会话的相处偏好，写入经验笔记 | 仅主人 |
 | `/lessons` | 查看本会话当前的经验笔记 | 仅主人 |
+| `/表情 [关键词]`（或 `/sticker`） | 直接让鱼鱼发一张大肥鱼表情包；可带情绪/场景词（如 `/表情 摸鱼`、`/sticker 开心`），不带关键词则随机挑一张 | 放行的会话 |
 
 未知的 `/xxx` 会当普通消息交给模型。
 
@@ -172,6 +180,8 @@ npm run analyze-memory -- --hours 1
 - `data/memory/analysis-state.json`：每小时分析的上次运行时间（游标），删除后会重新分析最近一个周期。
 - `logs/mybigfeiyu.log`：默认只记录元信息（会话、字数、触发方式、耗时等），`LOG_CONTENT=false` 不写聊天正文。
 - 你发送的消息、记忆摘要与经验笔记会发给你配置的 OpenCode 接口（以及 QQ 官方服务器），请按各自隐私政策与群规使用。
+- `data/sessions/` 里的会话文件还会保存最近用过的表情 ID（`recentStickers`，用于避免连续重复）；`/reset` 会一并清空。
+- 表情包素材从 `bot/assets/stickers/nekowhale/gif/` 读取（被 `.gitignore` 忽略），仅在机器人本机使用；使用时请遵守作者的非商业分享许可，详见 [`bot/assets/stickers/nekowhale/ATTRIBUTION.md`](bot/assets/stickers/nekowhale/ATTRIBUTION.md)。
 - 建议只在自己的可信群使用；机器人输出由模型生成，平台要求开发者对内容负责，请遵守 QQ 机器人运营规范并做好内容管理。
 
 ---
@@ -214,6 +224,8 @@ npm run analyze-memory -- --hours 1
 | 想重新开始记忆 | 私聊/群里发 `/reset`（保留经验笔记）；或删 `data/sessions/` 下对应文件（先停进程）；想清空原始归档就删 `data/chatlogs/` 对应日期文件 |
 | 想看/改经验笔记 | 主人私聊或群里发 `/lessons` 查看、`/learn 内容` 手动添加；自动总结由每小时分析更新 |
 | 定时分析没跑 | 检查 `.env` 里 `MEMORY_ANALYSIS_ENABLED=true`，看日志中 `[memory]` 行；也可手动 `npm run analyze-memory` |
+| 表情包没发出/日志提示未加载 | 先跑 `node scripts/fetch-nekowhale-stickers.mjs` 下载 GIF；看日志 `[sticker] 表情包已加载：322 张`；若提示上传/发送失败，检查日志中的 `bizCode`（群主是否允许机器人发言/主动消息） |
+| 想关闭或更换表情包 | `.env` 设 `STICKER_ENABLED=false` 重启即可；或替换 `STICKER_DIR` 下的 `catalog.json` 与 GIF |
 
 > 官方机器人有账号安全与内容规范约束，**个人主体不能公开发布机器人、只能拉进自己管理的群**；不要用主号去试非官方协议端（这个项目也不需要）。
 
@@ -234,6 +246,7 @@ MyBigFeiyu/
 │   ├── memory/session-store.js  会话持久化（原子写入 JSON，含摘要与经验笔记）
 │   ├── memory/chat-archive.js   本地聊天归档（按天 JSONL，串行追加 / 范围读取）
 │   ├── memory/memory-analyzer.js 每小时分析归档：更新摘要 + 学习式自我改进经验笔记
+│   ├── stickers/sticker-store.js 本地表情包目录加载、情绪/标签检索与去重挑选
 │   ├── platform/
 │   │   ├── qq-runtime.js        QQ 官方 SDK 接入 + 回复发送/降级
 │   │   ├── qq-event.js          QQ 事件 → Brain 事件
@@ -242,13 +255,15 @@ MyBigFeiyu/
 ├── scripts/
 │   ├── doctor.js                配置体检 + 在线测试（--online / --models）
 │   ├── chat-cli.js              本地终端对话（npm run chat）
-│   └── analyze-memory.js        手动立即分析最近 N 小时聊天归档（npm run analyze-memory）
+│   ├── analyze-memory.js        手动立即分析最近 N 小时聊天归档（npm run analyze-memory）
+│   └── fetch-nekowhale-stickers.mjs 下载 322 张大肥鱼 GIF 表情包并校验 SHA-1
 ├── bot/
 │   ├── persona/dafeiyu.md       蓝色大肥鱼（鱼鱼）人设（改编自 Bai-Cute 桌宠，MITNC-1.0）
 │   ├── persona/NOTICE.md        人设来源、署名与许可
 │   ├── assets/avatar.png        可爱大肥鱼头像（640×640，由上游 regular.png 去底合成）
-│   └── assets/big-blue-fish/    上游立绘/冬装/图标/预览图/动作清单/人设原文与许可
-│       └── animations/          （gitignore）完整 440 段 WebM，按需运行脚本下载
+│   ├── assets/big-blue-fish/    上游立绘/冬装/图标/预览图/动作清单/人设原文与许可
+│   │   └── animations/          （gitignore）完整 440 段 WebM，按需运行脚本下载
+│   └── assets/stickers/nekowhale/ 大肥鱼表情包 catalog.json + ATTRIBUTION.md；gif/（gitignore，322 张，按需脚本下载）
 ├── test/                        node:test 离线单测（无需网络/真实凭证）
 ├── docs/                        平台配置、OpenCode 配置、架构、启动清单、来源说明
 ├── scripts/fetch-big-blue-fish-animations.ps1  按需拉取完整角色动作包
@@ -266,6 +281,7 @@ MyBigFeiyu/
 - QQ 协议层：**[@tencent-connect/qqbot-nodejs](https://github.com/tencent-connect/qqbot-nodejs)**（MIT，© 2026 Tencent Connect）官方 SDK。
 - 回复限额/分片思路改编自 **[tencent-connect/dsh-qqbot](https://github.com/tencent-connect/dsh-qqbot)**（MIT）。
 - **当前蓝色大肥鱼人设 + 立绘/图标/预览图/动作清单**：搬运并改编自 **[Bai-Cute/big-blue-fish-desktop-pet](https://github.com/Bai-Cute/big-blue-fish-desktop-pet)**（**MIT + NO CLAUDE License / MITNC-1.0**，© 2026 Bai-Cute；包含 NO CLAUDE 第 2 节，再分发/衍生必须保留）。角色动画来源 **[PC2005-cloud/dsh-pet](https://github.com/PC2005-cloud/dsh-pet)**（MIT，© 2026 PC2005-cloud）。
+- **大肥鱼表情包（322 张 GIF）**：整理自 **[Loping151/dsh-nekowhale-stickers](https://github.com/Loping151/dsh-nekowhale-stickers)**（知识库 CC BY-NC 4.0，代码 Apache-2.0）；表情包作者 **可以叫我云大人 / 雾雪**（[Bilibili](https://space.bilibili.com/103739) · [kiriyuki.com](https://kiriyuki.com)）；大肥鱼形象基于 **ZipZipPipe** 与 **上善无形**。表情 GIF 与知识数据**仅限非商业分享**并须保留署名与链接，详见 [`bot/assets/stickers/nekowhale/ATTRIBUTION.md`](bot/assets/stickers/nekowhale/ATTRIBUTION.md)。
 - 历史版本（v0.1）人设曾改编自 **[whyever77/dafeiyu-astrbot](https://github.com/whyever77/dafeiyu-astrbot)**（MIT）；该版本已保留在 Git 历史中。
 - 完整清单、许可原文与「大肥鱼」非官方声明见 **[CREDITS.md](CREDITS.md)**。
 

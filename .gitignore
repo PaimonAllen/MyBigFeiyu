@@ -12,6 +12,10 @@ npm-debug.log*
 # scripts/fetch-big-blue-fish-animations.ps1 下载到本地（断点续传）
 /bot/assets/big-blue-fish/animations/
 
+# 约 388MB 的大肥鱼 GIF 表情包同样按需下载（catalog 与署名许可已提交）
+# node scripts/fetch-nekowhale-stickers.mjs
+/bot/assets/stickers/nekowhale/gif/
+
 # 本地运行时与日志
 /data/
 /logs/

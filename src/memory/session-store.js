@@ -17,6 +17,7 @@ function freshSession(scope, targetId) {
     summary: '',
     summaryUpdatedAt: null,
     lessons: [],
+    recentStickers: [],
     messages: [],
     lastBotAt: 0,
     lastJudgeAt: 0,
@@ -43,6 +44,9 @@ function normalizeSession(raw, scope, targetId) {
           .filter((item) => typeof item === 'string' && item.trim())
           .map((item) => item.trim())
           .slice(0, 50)
+      : [],
+    recentStickers: Array.isArray(raw.recentStickers)
+      ? raw.recentStickers.filter((item) => typeof item === 'string' && item.trim()).map((item) => item.trim()).slice(-50)
       : [],
     messages: Array.isArray(raw.messages)
       ? raw.messages
@@ -129,6 +133,7 @@ export class SessionStore {
     session.summaryUpdatedAt = null;
     session.chimeTimes = [];
     session.lastJudgeAt = 0;
+    session.recentStickers = [];
     session.stats = {};
     await this.save(session);
     return session;

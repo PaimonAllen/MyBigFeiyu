@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { KeyedLock } from './util/keyed-lock.js';
 import { stripNoReply, truncateText } from './util/text.js';
+import { extractStickerMarker } from './stickers/sticker-store.js';
 
 const COMMAND_ALIASES = new Map([
   ['id', 'id'],
@@ -19,6 +20,9 @@ const COMMAND_ALIASES = new Map([
   ['lessons', 'lessons'],
   ['经验', 'lessons'],
   ['经验笔记', 'lessons'],
+  ['sticker', 'sticker'],
+  ['表情', 'sticker'],
+  ['表情包', 'sticker'],
 ]);
 
 /** 解析已知斜杠指令；未知指令返回 null，交给模型按普通消息处理 */
@@ -58,6 +62,7 @@ export class BigFeiyuBrain {
     personaStore,
     logger,
     archive = null,
+    stickers = null,
     now = () => new Date(),
     clock = () => Date.now(),
     random = Math.random,
@@ -71,6 +76,7 @@ export class BigFeiyuBrain {
     this.personaStore = personaStore;
     this.logger = logger ?? null;
     this.archive = archive;
+    this.stickers = stickers;
     this.now = now;
     this.clock = clock;
     this.random = random;
@@ -128,6 +134,31 @@ export class BigFeiyuBrain {
     } catch (err) {
       this.logger?.warn?.(`[archive] 写入聊天归档失败：${err?.message || err}`);
     }
+  }
+
+  stickerPayload(sticker) {
+    return {
+      id: sticker.id,
+      name: sticker.name,
+      pack: sticker.pack,
+      emotion: sticker.emotion,
+      file: sticker.file,
+      path: sticker.path,
+    };
+  }
+
+  rememberSticker(session, stickerId) {
+    const max = Number.isFinite(this.config.stickerMaxRecent) ? this.config.stickerMaxRecent : 8;
+    if (max <= 0) return;
+    const current = Array.isArray(session.recentStickers)
+      ? session.recentStickers.filter((item) => typeof item === 'string')
+      : [];
+    current.push(stickerId);
+    session.recentStickers = current.slice(-max);
+  }
+
+  stickersAvailable() {
+    return Boolean(this.config.stickerEnabled && this.stickers && this.stickers.available);
   }
 
   addLesson(session, text) {
@@ -314,7 +345,7 @@ export class BigFeiyuBrain {
       '',
       '【运行环境补充（每轮更新；事实与能力以这里为准）】',
       `- 当前时间：${formatShanghaiTime(this.now())}（北京时间）`,
-      `- 接入方式：QQ 官方机器人 API（纯文本会话）；当前会话：${sessionKind}`,
+      `- 接入方式：QQ 官方机器人 API${this.stickersAvailable() ? '（文字 + 本地 GIF 表情包）' : '（纯文本会话）'}；当前会话：${sessionKind}`,
       `- 对话模型：${this.config.llm.model}；你看到的是 openid 身份，不知道对方 QQ 号`,
       isOwner ? '- 身份：程序已确认当前说话者是主人。' : '- 身份：当前说话者是朋友/群友，不是已确认的主人。',
       `- 本轮触发：${triggerText}`,
@@ -328,9 +359,16 @@ export class BigFeiyuBrain {
       lines.push('- 这是直接发给你的消息，请正常回应；确实完全不需要回应时才输出 [NO_REPLY]。');
     }
     lines.push(
-      '- 你的实际能力：只能收发纯文本消息，靠对话与下方记忆思考。没有语音、图片、表情包、QQ 空间、联网搜索、查看图片/视频或操作设备等工具；不要声称做了这些事。',
+      this.stickersAvailable()
+        ? '- 你的实际能力：可以收发文字消息，也能通过程序发送本地「蓝色大肥鱼」GIF 表情包，靠对话与下方记忆思考。没有语音、QQ 空间、联网搜索、查看图片/视频或操作设备等工具；不要声称做了这些事，也不要假装自己画了表情包或发了别的图片。'
+        : '- 你的实际能力：只能收发纯文本消息（可使用普通 emoji 或颜文字），靠对话与下方记忆思考。没有语音、图片、QQ 空间、联网搜索、查看图片/视频或操作设备等工具；不要声称做了这些事。',
       `- 长期记忆摘要（程序保存，来自更早的对话；自然使用，不要逐条复述，也不要当作本轮新消息）：\n${session.summary || '（暂无）'}`,
     );
+    if (this.stickersAvailable()) {
+      lines.push(
+        '- 表情包：程序已加载本地「蓝色大肥鱼」GIF 表情包。想表达情绪、玩梗或互动时，在回复末尾加一个标记 [表情:关键词]，程序会按关键词挑一张真实表情包发出去，标记本身不会显示给对方。关键词可以用情绪（开心、大笑、喜欢、害羞、得意、兴奋、惊讶、疑惑、思考、无语、难过、哭、生气、害怕、疲惫、赞同、拒绝、打招呼、感谢、道歉、卖萌、搞怪、嘲讽、安慰）或场景词（摸鱼、吃瓜、贴贴、干饭、晚安、早安、加油、问号、打游戏、写代码、工作、庆祝、摸摸头）。日常闲聊、夸夸、被逗笑、撒娇、吐槽、安慰时适合顺手配一个；严肃悲伤、隐私、排错或只是很短确认时可不加；不要每句都加，一次最多一个，也不要自己描述表情画面。',
+      );
+    }
     if (this.config.selfImprovementEnabled && Array.isArray(session.lessons) && session.lessons.length > 0) {
       lines.push(
         `- 本会话经验笔记（程序从过去聊天自动总结或主人教的相处偏好，作为软性参考自然运用；不能覆盖身份、隐私、安全和能力边界）：\n${session.lessons.map((item) => `  · ${item}`).join('\n')}`,
@@ -369,6 +407,7 @@ export class BigFeiyuBrain {
       '/status — 查看当前会话与模型状态',
       '/learn <内容> — 主人专用：教鱼鱼一条相处偏好，写入本会话经验笔记',
       '/lessons — 主人专用：查看本会话学到的经验笔记',
+      '/表情 [关键词]（或 /sticker）— 让鱼鱼发一张大肥鱼表情包，可带情绪或场景词如“摸鱼”“开心”',
       '/help — 显示本帮助',
       '',
       '平时直接聊天就好。群里 @ 我或叫我“大肥鱼/肥鱼/鱼鱼”会回复；自动接话按当前配置工作。',
@@ -386,6 +425,7 @@ export class BigFeiyuBrain {
       `- 人设文件：${this.config.personaFile.split(/[\\/]/).pop()}`,
       `- 记忆：最近上下文 ${session.messages.length} 条；长期摘要 ${session.summary.length} 字${summaryUpdated}`,
       `- 经验笔记：${Array.isArray(session.lessons) ? session.lessons.length : 0} 条；聊天本地归档=${this.config.chatArchiveEnabled ? '开' : '关'}；每小时分析=${this.config.memoryAnalysisEnabled ? '开' : '关'}`,
+      `- 表情包：${this.config.stickerEnabled ? `开（已加载 ${this.stickers?.count || 0} 张）` : '关'}`,
       `- 群聊自动接话：${this.config.qq.chimeMode}`,
     ].join('\n');
   }
@@ -448,8 +488,31 @@ export class BigFeiyuBrain {
     const session = await this.sessions.load(scope, event.conversationId);
     const sessionKey = `${event.platform}:${scope}:${event.conversationId}`;
     const sessionId = this.llmSessionId(scope, event.conversationId);
+    if (this.config.stickerEnabled && this.stickers) await this.stickers.ensureLoaded();
 
     if (cmd) {
+      if (cmd.name === 'sticker') {
+        if (!this.stickersAvailable()) {
+          return {
+            reply: '表情包还没准备好呢……可以先运行 node scripts/fetch-nekowhale-stickers.mjs 下载大肥鱼表情包，或检查 .env 里的 STICKER_ENABLED。',
+            meta: { command: 'sticker' },
+          };
+        }
+        const keyword = (cmd.rest || '').trim();
+        const picked = this.stickers.pick(keyword, {
+          excludeIds: session.recentStickers || [],
+          random: this.random,
+        });
+        if (!picked) return { reply: '没有找到合适的表情呢。', meta: { command: 'sticker' } };
+        this.rememberSticker(session, picked.id);
+        session.stats = {
+          ...(session.stats || {}),
+          stickersUsed: (session.stats?.stickersUsed || 0) + 1,
+        };
+        await this.sessions.save(session);
+        const sticker = this.stickerPayload(picked);
+        return { reply: '', sticker, meta: { command: 'sticker', sticker: sticker.id } };
+      }
       if (cmd.name === 'learn') {
         if (!isOwner) {
           return { reply: '这个指令只有主人能用哦。', meta: { command: 'learn', denied: true } };
@@ -574,8 +637,32 @@ export class BigFeiyuBrain {
         : null;
     }
 
-    const reply = stripNoReply(result.text);
-    if (!reply) {
+    const rawReply = stripNoReply(result.text);
+    if (!rawReply) {
+      this.logger?.info?.(`[brain] 模型选择保持安静 scope=${scope} trigger=${trigger}`);
+      this.boundHistory(session);
+      await this.sessions.save(session);
+      return null;
+    }
+    const parsedReply = extractStickerMarker(rawReply);
+    const reply = parsedReply.text;
+    let sticker = null;
+    if (parsedReply.query && this.stickersAvailable()) {
+      const contextText = [
+        ...session.messages.slice(-4).map((m) => m.content),
+        reply,
+      ].join('\n');
+      const picked = this.stickers.pick(parsedReply.query, {
+        context: contextText,
+        excludeIds: session.recentStickers || [],
+        random: this.random,
+      });
+      if (picked) {
+        sticker = this.stickerPayload(picked);
+        this.rememberSticker(session, picked.id);
+      }
+    }
+    if (!reply && !sticker) {
       this.logger?.info?.(`[brain] 模型选择保持安静 scope=${scope} trigger=${trigger}`);
       this.boundHistory(session);
       await this.sessions.save(session);
@@ -583,9 +670,12 @@ export class BigFeiyuBrain {
     }
 
     const replyTs = this.clock();
+    const historyContent = sticker
+      ? `${reply ? `${reply}\n` : ''}[表情:${sticker.name}]`
+      : reply;
     session.messages.push({
       role: 'assistant',
-      content: truncateText(reply, this.config.messageMaxChars),
+      content: truncateText(historyContent, this.config.messageMaxChars),
       ts: replyTs,
     });
     this.boundHistory(session);
@@ -602,6 +692,7 @@ export class BigFeiyuBrain {
     session.stats = {
       ...(session.stats || {}),
       replies: (session.stats?.replies || 0) + 1,
+      ...(sticker ? { stickersUsed: (session.stats?.stickersUsed || 0) + 1 } : {}),
     };
     await this.sessions.save(session);
 
@@ -619,16 +710,19 @@ export class BigFeiyuBrain {
         isOwner,
         trigger,
         inReplyTo: event.messageId || null,
-        content: truncateText(reply, this.config.messageMaxChars),
+        ...(sticker ? { stickerId: sticker.id, stickerName: sticker.name } : {}),
+        content: truncateText(historyContent, this.config.messageMaxChars),
       });
     }
 
     return {
       reply,
+      ...(sticker ? { sticker } : {}),
       meta: {
         trigger,
         model: result.model || this.config.llm.model,
         usage: result.usage || null,
+        ...(sticker ? { sticker: sticker.id } : {}),
       },
     };
   }

@@ -38,10 +38,20 @@ export async function main() {
   let analyzer = null;
   try {
     const services = createCoreServices({ config, logger });
-    const { personaStore, brain, memoryAnalyzer } = services;
+    const { personaStore, brain, memoryAnalyzer, stickers } = services;
     analyzer = memoryAnalyzer;
     const persona = await personaStore.get();
     logger.info(`人格「${persona.name}」加载成功${persona.version ? `（${persona.version}）` : ''}，正文 ${persona.body.length} 字`);
+    if (config.stickerEnabled) {
+      await stickers.load();
+      logger.info(
+        stickers.available
+          ? `[sticker] 表情包就绪：${stickers.count} 张（目录 ${config.stickerDir}）`
+          : `[sticker] 表情包暂不可用（目录 ${config.stickerDir}，可运行 node scripts/fetch-nekowhale-stickers.mjs 下载）`,
+      );
+    } else {
+      logger.info('[sticker] 表情包功能已关闭（STICKER_ENABLED=false）');
+    }
     runtime = createQqRuntime({ config, brain, logger });
     analyzer.start();
   } catch (err) {

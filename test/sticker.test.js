@@ -1,0 +1,143 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { StickerStore, extractStickerMarker } from '../src/stickers/sticker-store.js';
+
+function makeStore() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mbf-stickers-'));
+  const items = [
+    {
+      id: '大肥鱼/101_吃瓜',
+      pack: '大肥鱼',
+      name: '吃瓜',
+      file: 'gif/1.gif',
+      emotion: '搞怪',
+      tags: ['吃瓜', '围观', '看戏'],
+      use: '围观热闹时',
+      desc: '大肥鱼捧着西瓜看戏',
+    },
+    {
+      id: '大肥鱼/102_开心',
+      pack: '大肥鱼',
+      name: '开心',
+      file: 'gif/2.gif',
+      emotion: '开心',
+      tags: ['开心', '庆祝', '好耶'],
+      use: '开心庆祝时',
+      desc: '大肥鱼开心地蹦跳',
+    },
+    {
+      id: '大肥鱼/103_晚安',
+      pack: '大肥鱼',
+      name: '晚安',
+      file: 'gif/3.gif',
+      emotion: '疲惫',
+      tags: ['晚安', '睡觉', '休息'],
+      use: '准备睡觉时',
+      desc: '大肥鱼盖着被子睡觉',
+    },
+    {
+      id: '大肥鱼/104_贴贴',
+      pack: '大肥鱼',
+      name: '贴贴',
+      file: 'gif/4.gif',
+      emotion: '喜欢',
+      tags: ['贴贴', '抱抱', '撒娇'],
+      use: '想和对方亲近时',
+      desc: '大肥鱼抱住对方',
+    },
+    {
+      id: '大肥鱼/106_摸鱼',
+      pack: '大肥鱼',
+      name: '摸鱼',
+      file: 'gif/6.gif',
+      emotion: '搞怪',
+      tags: ['摸鱼', '偷懒', '划水'],
+      use: '想摸鱼偷懒时',
+      desc: '大肥鱼躺着摸鱼',
+    },
+    {
+      id: '大肥鱼和GPT娘/105_双人整活',
+      pack: '大肥鱼和GPT娘',
+      name: '双人整活',
+      file: 'gif/5.gif',
+      emotion: '搞怪',
+      tags: ['GPT', '整活'],
+      use: '和GPT娘一起整活时',
+      desc: '大肥鱼和GPT娘互动整活',
+    },
+  ];
+  for (const item of items) {
+    const file = path.join(dir, ...item.file.split('/'));
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, Buffer.from('GIF89a'));
+  }
+  fs.writeFileSync(
+    path.join(dir, 'catalog.json'),
+    JSON.stringify({
+      source: 'unit-test',
+      author: 'tester',
+      site: 'https://example.test',
+      license: 'test-only',
+      stickers: items,
+    }),
+  );
+  return new StickerStore({ dir });
+}
+
+test('extractStickerMarker 提取并剥离表情标记，支持中英文与全角冒号', () => {
+  assert.deepEqual(extractStickerMarker('好耶～[表情:开心]'), { text: '好耶～', query: '开心' });
+  assert.deepEqual(extractStickerMarker('[sticker：摸鱼]\n今天先这样'), { text: '今天先这样', query: '摸鱼' });
+  assert.deepEqual(extractStickerMarker('[表情:吃瓜]  '), { text: '', query: '吃瓜' });
+  assert.deepEqual(extractStickerMarker('没有标记的回复'), { text: '没有标记的回复', query: '' });
+  assert.deepEqual(extractStickerMarker('第一行\n\n[表情:开心]\n'), { text: '第一行', query: '开心' });
+  assert.deepEqual(extractStickerMarker('[表情:吃瓜][表情:晚安]'), { text: '', query: '晚安' });
+});
+
+test('StickerStore 加载目录、跳过缺失文件并可按情绪/同义词/标签/ID 检索', async () => {
+  const store = makeStore();
+  const missingDir = path.dirname(store.dir);
+  // 额外写一个文件缺失的条目验证跳过
+  const catalogPath = path.join(store.dir, 'catalog.json');
+  const catalog = JSON.parse(fs.readFileSync(catalogPath, 'utf8'));
+  catalog.stickers.push({
+    id: '大肥鱼/999_缺失',
+    pack: '大肥鱼',
+    name: '缺失',
+    file: 'gif/missing.gif',
+    emotion: '开心',
+    tags: ['开心'],
+  });
+  fs.writeFileSync(catalogPath, JSON.stringify(catalog));
+  await store.load();
+  assert.equal(store.available, true);
+  assert.equal(store.count, 6);
+  assert.equal(store.catalogInfo.author, 'tester');
+  assert.ok(missingDir);
+
+  assert.equal(store.pick('吃瓜').id, '大肥鱼/101_吃瓜');
+  assert.equal(store.pick('摸鱼').id, '大肥鱼/106_摸鱼');
+  assert.equal(store.pick('贴贴').id, '大肥鱼/104_贴贴');
+  assert.equal(store.pick('高兴').id, '大肥鱼/102_开心'); // 同义词 → 开心
+  assert.equal(store.pick('困').id, '大肥鱼/103_晚安'); // 同义词 → 疲惫/晚安
+  assert.equal(store.pick('大肥鱼/102_开心').id, '大肥鱼/102_开心'); // 精确 ID
+  assert.equal(store.pick('GPT').id, '大肥鱼和GPT娘/105_双人整活'); // 双人套组按关键词命中
+
+  // 最近用过的会被避开（没有其他同分强匹配时改挑其他表情）
+  const next = store.pick('吃瓜', { excludeIds: ['大肥鱼/101_吃瓜'] });
+  assert.notEqual(next.id, '大肥鱼/101_吃瓜');
+  assert.equal(next.pack, '大肥鱼');
+
+  // 关键词完全匹配不到时：从单人套组里随机挑一张，不优先双人套组
+  const randomPick = store.pick('完全未知的词xyz', { random: () => 0 });
+  assert.equal(randomPick.pack, '大肥鱼');
+  assert.equal(randomPick.path.endsWith('.gif'), true);
+
+  // 语境词可以辅助匹配（“好耶” → 开心标签）
+  const ctxPick = store.pick('', { context: '好耶好耶', random: () => 0 });
+  assert.equal(ctxPick.id, '大肥鱼/102_开心');
+
+  assert.equal(new StickerStore({ dir: missingDir }).pick('吃瓜'), null);
+});

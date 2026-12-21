@@ -5,6 +5,7 @@ import { OpenCodeClient } from './llm/opencode-client.js';
 import { SessionStore } from './memory/session-store.js';
 import { ChatArchive } from './memory/chat-archive.js';
 import { MemoryAnalyzer } from './memory/memory-analyzer.js';
+import { StickerStore } from './stickers/sticker-store.js';
 import { PersonaStore } from './persona.js';
 import { BigFeiyuBrain } from './brain.js';
 
@@ -43,6 +44,7 @@ export function createCoreServices({ config, logger }) {
     enabled: config.chatArchiveEnabled,
   });
   const personaStore = new PersonaStore(config.personaFile, logger);
+  const stickers = new StickerStore({ dir: config.stickerDir, logger });
   const brain = new BigFeiyuBrain({
     config,
     llm,
@@ -50,6 +52,7 @@ export function createCoreServices({ config, logger }) {
     personaStore,
     logger,
     archive: chatArchive,
+    stickers,
   });
   const memoryAnalyzer = new MemoryAnalyzer({
     config,
@@ -58,5 +61,5 @@ export function createCoreServices({ config, logger }) {
     sessions,
     logger,
   });
-  return { llm, sessions, chatArchive, memoryAnalyzer, personaStore, brain };
+  return { llm, sessions, chatArchive, memoryAnalyzer, personaStore, stickers, brain };
 }

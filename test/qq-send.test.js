@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { sendReplyText } from '../src/platform/qq-runtime.js';
+import { sendReplySticker, sendReplyText } from '../src/platform/qq-runtime.js';
 import { ReplyLimiter } from '../src/platform/reply-limiter.js';
 
 function fakeBot(handler) {
@@ -124,4 +124,83 @@ test('sendReplyText 超过最大分段数会截断并标注未完', async () => 
   assert.ok(bot.calls.every((c) => c.content.length <= 80));
   assert.match(bot.calls[1].content, /…（未完）$/);
   assert.equal(warnings.length, 1);
+});
+
+function fakeMediaBot(handler) {
+  const calls = [];
+  return {
+    calls,
+    async sendImage(target, source, opts) {
+      calls.push({ target: { ...target }, source: { ...source }, opts });
+      if (handler) return handler(calls[calls.length - 1], calls.length);
+      return { upload: { file_info: 'fi' }, message: { id: `img-${calls.length}` } };
+    },
+  };
+}
+
+test('sendReplySticker 优先被动回复并计入 ReplyLimiter', async () => {
+  const bot = fakeMediaBot();
+  const limiter = new ReplyLimiter({ limit: 4 });
+  const result = await sendReplySticker(
+    bot,
+    { scope: 'group', targetId: 'G1', msgId: 'M1' },
+    'C:/stickers/1.gif',
+    { replyLimiter: limiter },
+  );
+  assert.ok(result.message);
+  assert.equal(bot.calls.length, 1);
+  assert.deepEqual(bot.calls[0].target, { scope: 'group', targetId: 'G1', msgId: 'M1' });
+  assert.deepEqual(bot.calls[0].source, { localPath: 'C:/stickers/1.gif' });
+  assert.equal(limiter.checkLimit('M1').remaining, 3);
+});
+
+test('sendReplySticker 被动回复失效自动改发主动消息；达到上限直接主动', async () => {
+  const bot = fakeMediaBot((_call, index) => {
+    if (index === 1) {
+      const err = new Error('msg_id 已过期');
+      err.bizCode = 40034005;
+      throw err;
+    }
+    return { upload: {}, message: { id: 'ok' } };
+  });
+  const limiter = new ReplyLimiter({ limit: 1 });
+  const target = { scope: 'c2c', targetId: 'U1', msgId: 'M9' };
+  const logs = [];
+  await sendReplySticker(bot, target, 'C:/stickers/1.gif', {
+    replyLimiter: limiter,
+    logger: { info: (m) => logs.push(m) },
+  });
+  assert.equal(bot.calls.length, 2);
+  assert.equal(bot.calls[0].target.msgId, 'M9');
+  assert.equal('msgId' in bot.calls[1].target, false);
+  assert.equal(limiter.checkLimit('M9').remaining, 1); // 失败的被动不计数
+
+  // 上限已用满：直接主动消息
+  await sendReplyText(
+    { async sendText() { return { id: 't' }; } },
+    { scope: 'c2c', targetId: 'U1', msgId: 'M9' },
+    '文字',
+    { replyLimiter: limiter },
+  );
+  const bot2 = fakeMediaBot();
+  await sendReplySticker(bot2, target, 'C:/stickers/1.gif', {
+    replyLimiter: limiter,
+    logger: { info: (m) => logs.push(m) },
+  });
+  assert.equal(bot2.calls.length, 1);
+  assert.equal('msgId' in bot2.calls[0].target, false);
+  assert.ok(logs.some((m) => /无法被动回复表情/.test(m)));
+});
+
+test('sendReplySticker 非被动失效错误直接抛出', async () => {
+  const bot = fakeMediaBot(() => {
+    const err = new Error('主动消息无权限');
+    err.bizCode = 40034105;
+    throw err;
+  });
+  await assert.rejects(
+    () => sendReplySticker(bot, { scope: 'group', targetId: 'G1', msgId: 'M1' }, 'C:/stickers/1.gif'),
+    /主动消息无权限/,
+  );
+  assert.equal(bot.calls.length, 1);
 });

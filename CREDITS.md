@@ -52,12 +52,27 @@ MyBigFeiyu 站在开源社区和官方 SDK 的肩膀上。这里列出实际使�
 
 - 「蓝色大肥鱼 / 大肥鱼」来自对 DeepSeek 蓝鲸的二创虚拟形象社区梗，**非官方角色**；与腾讯、深度求索（DeepSeek）无关，也不代表其认可或背书。
 
-## 4. 历史版本与调研时参考过的项目
+## 4. 大肥鱼表情包（322 张 GIF）：Loping151/dsh-nekowhale-stickers
+
+- **整理 / 知识库**：<https://github.com/Loping151/dsh-nekowhale-stickers>
+  - 代码 Apache-2.0；`meta/` 标签/场景/描述知识数据为 **CC BY-NC 4.0**
+  - 本仓库**未复制其代码**，只使用了表情资源与按同一思路整理的本地目录 `bot/assets/stickers/nekowhale/catalog.json`
+- **表情包作者**：可以叫我云大人 / 雾雪
+  - Bilibili：<https://space.bilibili.com/103739>
+  - 网站：<https://kiriyuki.com>
+  - 套组展示：<https://kiriyuki.com/showcase?p=%E5%A4%A7%E8%82%A5%E9%B1%BC>
+- **大肥鱼角色形象**：基于 ZipZipPipe（<https://space.bilibili.com/4168597>）与上善无形（<https://space.bilibili.com/4456176>）提供的形象
+- **引入方式与许可**：
+  - 表情 GIF 原图与知识数据**仅限非商业使用/分享**，再分发必须保留作者署名、Bilibili 链接与 kiriyuki.com 链接；本项目不声称拥有这些素材。
+  - 知识数据许可：[CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/)。
+  - 322 张 GIF 共约 388 MB，不随 Git 提交，放在 `.gitignore` 排除的 `bot/assets/stickers/nekowhale/gif/`；`scripts/fetch-nekowhale-stickers.mjs` 用于按 SHA-1 校验下载/刷新；详细说明见 [`bot/assets/stickers/nekowhale/ATTRIBUTION.md`](bot/assets/stickers/nekowhale/ATTRIBUTION.md)。
+
+## 5. 历史版本与调研时参考过的项目
 
 - [whyever77/dafeiyu-astrbot](https://github.com/whyever77/dafeiyu-astrbot)（MIT，Copyright (c) 2026 dafeiyu-astrbot contributors）：本仓库 v0.1 版本的人设曾改编自其 `persona/大肥鱼-人格.md`（v2.1）并保留参考；**当前人设已整体切换为上面的 Bai-Cute 蓝色大肥鱼人设**。旧文本与旧快照仅留在 Git 历史中，许可原文仍保存在 [`third_party/licenses/whyever77-dafeiyu-astrbot-LICENSE.txt`](third_party/licenses/whyever77-dafeiyu-astrbot-LICENSE.txt)。上游参考的角色设定作者 YunYueSama（<https://github.com/YunYueSama/codex-deepseek-pet>）亦在此致谢。
 - 选型调研阶段参考过（未复制代码）：[aureth-labs/dsh-aurabot](https://github.com/aureth-labs/dsh-aurabot)、[zou-hong-run/dafeiyu-qqbot](https://github.com/zou-hong-run/dafeiyu-qqbot)、[AstrBotDevs/AstrBot](https://github.com/AstrBotDevs/AstrBot)。
 
-## 5. 许可汇总
+## 6. 许可汇总
 
 | 范围 | 许可 | 说明 |
 |---|---|---|
@@ -65,13 +80,14 @@ MyBigFeiyu 站在开源社区和官方 SDK 的肩膀上。这里列出实际使�
 | `src/platform/reply-limiter.js` 改编部分、`src/util/text.js` 的 `chunkMarkdownText` | MIT，© 2026 Tencent Connect | 改自 `tencent-connect/dsh-qqbot` |
 | `bot/persona/dafeiyu.md`（当前蓝色大肥鱼人设）、`bot/assets/big-blue-fish/` 导入素材、`bot/assets/avatar.png` 衍生头像 | **MITNC-1.0**（含 NO CLAUDE 第 2 节），© 2026 Bai-Cute | 改编/搬运自 `Bai-Cute/big-blue-fish-desktop-pet`；必须保留完整许可与第 2 节；不得向 Anthropic / Claude 相关主体许可 |
 | 角色动画源（`animations/` 下载内容、资产清单对应动画） | MIT，© 2026 PC2005-cloud | 来自 `PC2005-cloud/dsh-pet`，上游已保留许可 |
+| `bot/assets/stickers/nekowhale/`（表情目录知识数据与下载的 GIF） | 知识数据 CC BY-NC 4.0；GIF 仅限非商业分享并保留署名，作者 可以叫我云大人 / 雾雪（kiriyuki.com） | 整理自 `Loping151/dsh-nekowhale-stickers`；大肥鱼形象基于 ZipZipPipe 与上善无形；不随 Git 分发 GIF 原图 |
 | `bot/assets/big-blue-fish/licenses/Character-MIT.txt`、`Character-pet-MIT.txt` | MIT / 上游原样保留 | 上游额外致谢，随素材保留 |
 | `@tencent-connect/qqbot-nodejs`（npm 依赖） | MIT，© 2026 Tencent Connect | 通过 npm 安装，不随仓库源码分发 |
 | 外部服务（QQ 开放平台、OpenCode API 等） | 各自服务条款 | 不在本仓库中，需自行申请与配置 |
 
 > 说明：MITNC-1.0 是**源码可见的社区许可**，不是 OSI 认证的开源许可；其第 2 节仅排除 Anthropic/Claude 相关主体，不影响其他个人/项目按许可使用。若你不接受该条款，请删除 `bot/assets/big-blue-fish/` 与 `bot/assets/avatar.png`，并把人设文件替换为你自己的原创文本；核心机器人代码仍为 MIT。
 
-## 6. 修改声明
+## 7. 修改声明
 
 - 本仓库对 MIT / MITNC 项目的引用均保留了版权与许可声明（本文件 + `third_party/licenses/` + `bot/assets/big-blue-fish/licenses/` + 源码头注释）。
-- 我们自己的修改：独立 Node.js 架构、OpenCode 客户端、会话记忆与摘要、群聊触发与自动接话、诊断与 CLI 工具、人设的 QQ 场景改写、头像去底合成等，详见仓库 Git 历史。
+- 我们自己的修改：独立 Node.js 架构、OpenCode 客户端、会话记忆与摘要、群聊触发与自动接话、聊天归档与每小时记忆分析、本地表情包检索与富媒体发送、诊断与 CLI 工具、人设的 QQ 场景改写、头像去底合成等，详见仓库 Git 历史。

@@ -1,8 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import { LLMError } from '../src/llm/opencode-client.js';
 import { FakeLLM, c2cEvent, cliEvent, groupEvent, makeBrain, makeTempDir } from './helpers.js';
 import { ChatArchive } from '../src/memory/chat-archive.js';
+import { StickerStore } from '../src/stickers/sticker-store.js';
 
 test('私聊主人：人设与运行环境注入、回复、上下文持久化', async () => {
   const llm = new FakeLLM('哼，我在呢。');
@@ -21,7 +24,7 @@ test('私聊主人：人设与运行环境注入、回复、上下文持久化',
   assert.match(system.content, /QQ 私聊/);
   assert.match(system.content, /程序已确认当前说话者是主人/);
   assert.match(system.content, /本轮触发：对方直接发来私聊消息/);
-  assert.match(system.content, /没有语音、图片、表情包、QQ 空间/);
+  assert.match(system.content, /没有语音、.*QQ 空间/);
   assert.match(system.content, /消息前缀说明/);
   assert.match(system.content, /\[引用的消息：…\]/);
   assert.deepEqual(firstCall.messages.at(-1), { role: 'user', content: '[主人] 在吗' });
@@ -660,4 +663,147 @@ test('经验笔记：/learn 仅主人可用并注入 system prompt；/lessons �
   assert.match(status.reply, /聊天本地归档=开/);
   assert.match(status.reply, /每小时分析=开/);
   assert.match(status.reply, /经验笔记：2 条/);
+});
+
+function makeTestStickers() {
+  const dir = makeTempDir();
+  const items = [
+    {
+      id: '大肥鱼/101_吃瓜',
+      pack: '大肥鱼',
+      name: '吃瓜',
+      file: 'gif/1.gif',
+      emotion: '搞怪',
+      tags: ['吃瓜', '围观', '看戏'],
+      use: '围观热闹时',
+      desc: '大肥鱼捧着西瓜看戏',
+    },
+    {
+      id: '大肥鱼/102_开心',
+      pack: '大肥鱼',
+      name: '开心',
+      file: 'gif/2.gif',
+      emotion: '开心',
+      tags: ['开心', '庆祝', '好耶'],
+      use: '开心庆祝时',
+      desc: '大肥鱼开心地蹦跳',
+    },
+    {
+      id: '大肥鱼/103_晚安',
+      pack: '大肥鱼',
+      name: '晚安',
+      file: 'gif/3.gif',
+      emotion: '疲惫',
+      tags: ['晚安', '睡觉', '休息'],
+      use: '准备睡觉时',
+      desc: '大肥鱼盖着被子睡觉',
+    },
+  ];
+  for (const item of items) {
+    const file = path.join(dir, ...item.file.split('/'));
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, Buffer.from('GIF89a'));
+  }
+  fs.writeFileSync(path.join(dir, 'catalog.json'), JSON.stringify({ source: 'test', stickers: items }));
+  return new StickerStore({ dir });
+}
+
+test('表情包：模型带 [表情:关键词] 时挑本地表情，正文/历史/归档正确记录', async () => {
+  const stickers = makeTestStickers();
+  const archive = new ChatArchive({ dir: makeTempDir() });
+  let now = Date.parse('2026-12-21T08:00:00Z');
+  let nextReply = '好耶，鱼鱼也来围观～[表情:吃瓜]';
+  const llm = new FakeLLM(() => ({ text: nextReply, model: 'm', usage: null }));
+  const { brain, sessions, llm: fake } = makeBrain({
+    llm,
+    stickers,
+    archive,
+    clock: () => now,
+  });
+
+  const result = await brain.handle(c2cEvent('快来看热闹'));
+  assert.equal(result.reply, '好耶，鱼鱼也来围观～');
+  assert.equal(result.sticker.name, '吃瓜');
+  assert.match(result.sticker.path, /1\.gif$/);
+  assert.match(result.meta.sticker, /吃瓜/);
+  const systemPrompt = fake.chatCalls()[0].messages[0].content;
+  assert.match(systemPrompt, /GIF 表情包/);
+  assert.match(systemPrompt, /\[表情:关键词\]/);
+  assert.match(systemPrompt, /不要每句都加/);
+
+  let session = await sessions.load('c2c', 'owner-1');
+  assert.equal(session.messages[1].content, '好耶，鱼鱼也来围观～\n[表情:吃瓜]');
+  assert.deepEqual(session.recentStickers, ['大肥鱼/101_吃瓜']);
+  assert.equal(session.stats.stickersUsed, 1);
+  const rows = await archive.readRange(now - 1000, now + 1000);
+  const botRow = rows.find((r) => r.role === 'assistant');
+  assert.equal(botRow.stickerId, '大肥鱼/101_吃瓜');
+  assert.equal(botRow.stickerName, '吃瓜');
+  assert.equal(botRow.content, '好耶，鱼鱼也来围观～\n[表情:吃瓜]');
+
+  // 只发表情、没有文字也可以
+  now += 1000;
+  nextReply = '[表情:开心]';
+  const stickerOnly = await brain.handle(c2cEvent('好开心呀'));
+  assert.equal(stickerOnly.reply, '');
+  assert.equal(stickerOnly.sticker.name, '开心');
+  session = await sessions.load('c2c', 'owner-1');
+  assert.equal(session.messages.at(-1).content, '[表情:开心]');
+  assert.deepEqual(session.recentStickers, ['大肥鱼/101_吃瓜', '大肥鱼/102_开心']);
+  assert.equal(session.stats.stickersUsed, 2);
+
+  // 只有 [NO_REPLY] 时仍然保持安静
+  nextReply = '[NO_REPLY]';
+  const silent = await brain.handle(c2cEvent('不用回'));
+  assert.equal(silent, null);
+  session = await sessions.load('c2c', 'owner-1');
+  assert.equal(session.messages.length, 5); // 只入了 user 消息，无 assistant
+});
+
+test('表情包指令：/表情 或 /sticker 直接发图且不调用模型，避免连续重复', async () => {
+  const stickers = makeTestStickers();
+  const llm = new FakeLLM('聊天回复');
+  const { brain, sessions, llm: fake } = makeBrain({ llm, stickers });
+
+  const first = await brain.handle(c2cEvent('/表情 吃瓜'));
+  assert.equal(first.reply, '');
+  assert.equal(first.sticker.name, '吃瓜');
+  assert.equal(first.meta.command, 'sticker');
+  assert.equal(fake.calls.length, 0);
+
+  const second = await brain.handle(c2cEvent('/sticker 吃瓜'));
+  assert.equal(second.reply, '');
+  assert.ok(second.sticker);
+  assert.notEqual(second.sticker.id, '大肥鱼/101_吃瓜');
+
+  const any = await brain.handle(c2cEvent('/表情'));
+  assert.ok(any.sticker);
+  assert.equal(fake.calls.length, 0);
+  const session = await sessions.load('c2c', 'owner-1');
+  assert.equal(session.recentStickers.length, 3);
+
+  // 群里普通放行成员也能要表情
+  const groupSticker = await brain.handle(groupEvent('/表情 晚安', { senderId: 'member-2', senderName: '小红' }));
+  assert.equal(groupSticker.sticker.name, '晚安');
+
+  const help = await brain.handle(c2cEvent('/help'));
+  assert.match(help.reply, /\/表情 \[关键词\]/);
+  const status = await brain.handle(c2cEvent('/status'));
+  assert.match(status.reply, /表情包：开（已加载 3 张）/);
+});
+
+test('关闭表情包时：提示词不提供标记能力，模型误写标记也会被剥离', async () => {
+  const llm = new FakeLLM('好的～[表情:吃瓜]');
+  const { brain, llm: fake } = makeBrain({
+    llm,
+    stickers: makeTestStickers(),
+    env: { STICKER_ENABLED: 'false' },
+  });
+  const result = await brain.handle(c2cEvent('嗨'));
+  assert.equal(result.reply, '好的～');
+  assert.equal(result.sticker, undefined);
+  const systemPrompt = fake.chatCalls()[0].messages[0].content;
+  assert.doesNotMatch(systemPrompt, /\[表情:关键词\]/);
+  const cmd = await brain.handle(c2cEvent('/表情'));
+  assert.match(cmd.reply, /表情包还没准备好/);
 });
