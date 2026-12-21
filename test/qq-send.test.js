@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { sendReplySticker, sendReplyText } from '../src/platform/qq-runtime.js';
+import { sendReplySticker, sendReplyStickers, sendReplyText } from '../src/platform/qq-runtime.js';
 import { ReplyLimiter } from '../src/platform/reply-limiter.js';
 
 function fakeBot(handler) {
@@ -203,4 +203,88 @@ test('sendReplySticker 非被动失效错误直接抛出', async () => {
     /主动消息无权限/,
   );
   assert.equal(bot.calls.length, 1);
+});
+
+test('sendReplyStickers 逐张发送多张原图（原路径不加工），前几张被动、超限自动主动', async () => {
+  const bot = fakeMediaBot();
+  const limiter = new ReplyLimiter({ limit: 4 });
+  const delays = [];
+  const result = await sendReplyStickers(
+    bot,
+    { scope: 'group', targetId: 'G1', msgId: 'M1' },
+    ['C:/stickers/a.gif', 'C:/stickers/b.png', 'C:/stickers/c.webp'],
+    {
+      replyLimiter: limiter,
+      intervalMs: 100,
+      delay: async (ms) => { delays.push(ms); },
+    },
+  );
+  assert.equal(result.sent.length, 3);
+  assert.equal(result.failed.length, 0);
+  assert.equal(result.total, 3);
+  assert.deepEqual(
+    bot.calls.map((c) => c.source.localPath),
+    ['C:/stickers/a.gif', 'C:/stickers/b.png', 'C:/stickers/c.webp'],
+  );
+  assert.ok(bot.calls.every((c) => c.target.msgId === 'M1'));
+  assert.deepEqual(delays, [100, 100]);
+  assert.equal(limiter.checkLimit('M1').remaining, 1);
+
+  // 上限为 1：第 2 张起自动去掉 msgId 改发主动消息
+  const bot2 = fakeMediaBot();
+  const limiter2 = new ReplyLimiter({ limit: 1 });
+  const result2 = await sendReplyStickers(
+    bot2,
+    { scope: 'c2c', targetId: 'U1', msgId: 'M9' },
+    ['C:/stickers/1.gif', 'C:/stickers/2.gif'],
+    { replyLimiter: limiter2, intervalMs: 0, logger: { info() {}, warn() {}, error() {} } },
+  );
+  assert.equal(result2.sent.length, 2);
+  assert.equal(bot2.calls.length, 2);
+  assert.equal(bot2.calls[0].target.msgId, 'M9');
+  assert.equal('msgId' in bot2.calls[1].target, false);
+  assert.deepEqual(bot2.calls.map((c) => c.source.localPath), ['C:/stickers/1.gif', 'C:/stickers/2.gif']);
+});
+
+test('sendReplyStickers 单张失败继续发剩余；无主动消息权限时提前停止', async () => {
+  const logs = [];
+  const logger = { info: (m) => logs.push(m), warn: (m) => logs.push(m), error: (m) => logs.push(m) };
+  const bot = fakeMediaBot((call, index) => {
+    if (index === 2) {
+      const err = new Error('媒体上传失败');
+      err.httpStatus = 500;
+      throw err;
+    }
+    return { upload: {}, message: { id: `ok-${index}` } };
+  });
+  const res = await sendReplyStickers(
+    bot,
+    { scope: 'c2c', targetId: 'U1', msgId: 'M1' },
+    ['C:/1.gif', 'C:/2.gif', 'C:/3.gif'],
+    { intervalMs: 0, logger },
+  );
+  assert.equal(res.sent.length, 2);
+  assert.equal(res.failed.length, 1);
+  assert.equal(res.failed[0].index, 1);
+  assert.ok(logs.some((m) => /第 2\/3 张发送失败/.test(m)));
+
+  // 遇到主动消息无权限（40034105）停止后续发送并记录为失败
+  const bot2 = fakeMediaBot((_call, index) => {
+    if (index === 2) {
+      const err = new Error('主动消息无权限');
+      err.bizCode = 40034105;
+      throw err;
+    }
+    return { upload: {}, message: { id: `ok-${index}` } };
+  });
+  const limiter = new ReplyLimiter({ limit: 1 });
+  const res2 = await sendReplyStickers(
+    bot2,
+    { scope: 'group', targetId: 'G1', msgId: 'M1' },
+    ['C:/1.gif', 'C:/2.gif', 'C:/3.gif', 'C:/4.gif'],
+    { intervalMs: 0, replyLimiter: limiter, logger },
+  );
+  assert.equal(res2.sent.length, 1);
+  assert.equal(res2.failed.length, 3);
+  assert.equal(bot2.calls.length, 2); // 第 2 张被动失效后尝试主动失败即停止，不再请求第 3/4 张
 });

@@ -114,6 +114,40 @@ export async function sendReplySticker(
 }
 
 /**
+ * 批量发送多张本地表情原图（每张原文件单独走富媒体消息 msg_type=7）。
+ * QQ 官方 API 一条富媒体消息只能带一个 file_info，无法把多张独立原图塞进同一条消息，
+ * 因此批量命令按顺序逐张发送原图；第 5 张起自动按 ReplyLimiter 降级为主动消息。
+ */
+export async function sendReplyStickers(
+  bot,
+  target,
+  localPaths,
+  { logger = null, replyLimiter = null, intervalMs = 350, delay = (ms) => new Promise((r) => setTimeout(r, ms)) } = {},
+) {
+  const list = Array.isArray(localPaths) ? localPaths.filter((p) => typeof p === 'string' && p) : [];
+  const sent = [];
+  const failed = [];
+  for (let i = 0; i < list.length; i += 1) {
+    try {
+      const response = await sendReplySticker(bot, target, list[i], { logger, replyLimiter });
+      sent.push(response);
+    } catch (err) {
+      failed.push({ index: i, error: err });
+      logger?.error?.(`[qq] 批量表情第 ${i + 1}/${list.length} 张发送失败：${describeSendError(err)}`);
+      if (err?.bizCode === 40034105) {
+        logger?.warn?.('[qq] 没有主动消息权限，停止继续发送本批剩余表情');
+        for (let rest = i + 1; rest < list.length; rest += 1) {
+          failed.push({ index: rest, error: err });
+        }
+        break;
+      }
+    }
+    if (i < list.length - 1 && intervalMs > 0) await delay(intervalMs);
+  }
+  return { sent, failed, total: list.length };
+}
+
+/**
  * 创建 QQ 官方机器人运行时：基于官方 @tencent-connect/qqbot-nodejs SDK 管理 WebSocket/Webhook、
  * 鉴权、心跳、重连与消息收发；业务逻辑委托给 BigFeiyuBrain。
  */
@@ -170,13 +204,14 @@ export function createQqRuntime({ config, brain, logger }) {
       }
 
       const result = await brain.handle(event, { signal: ctx.signal });
-      if (!result || (!result.reply && !result.sticker)) return;
+      const batchStickers = Array.isArray(result?.stickers) ? result.stickers.filter((s) => s?.path) : [];
+      if (!result || (!result.reply && !result.sticker && batchStickers.length === 0)) return;
 
       if (result.meta?.error) {
         logger.warn?.(`[brain] 回复为错误提示 code=${result.meta.code || ''} status=${result.meta.status || 0}`);
       } else {
         logger.info(
-          `[qq] 回复 ${event.scope === 'group' ? '群聊' : '私聊'} sender=${event.senderId} trigger=${result.meta?.trigger || result.meta?.command || '?'} chars=${(result.reply || '').length} model=${result.meta?.model || config.llm.model}${result.sticker ? ` sticker=${result.sticker.name}` : ''}${result.meta?.batchCount ? ` batch=${result.meta.batchCount}` : ''}`,
+          `[qq] 回复 ${event.scope === 'group' ? '群聊' : '私聊'} sender=${event.senderId} trigger=${result.meta?.trigger || result.meta?.command || '?'} chars=${(result.reply || '').length} model=${result.meta?.model || config.llm.model}${result.sticker ? ` sticker=${result.sticker.name}` : ''}${batchStickers.length ? ` stickers=${batchStickers.length}` : ''}${result.meta?.batchCount ? ` batch=${result.meta.batchCount}` : ''}`,
         );
       }
 
@@ -187,7 +222,18 @@ export function createQqRuntime({ config, brain, logger }) {
           logger.error(`[qq] 回复发送失败：${describeSendError(err)}`);
         }
       }
-      if (result.sticker?.path) {
+      if (batchStickers.length > 0) {
+        const { sent, failed, total } = await sendReplyStickers(
+          bot,
+          msg.replyTarget,
+          batchStickers.map((s) => s.path),
+          { logger, replyLimiter },
+        );
+        const scopeName = event.scope === 'group' ? '群聊' : '私聊';
+        logger.info(
+          `[qq] 批量表情发送完成 ${scopeName} sender=${event.senderId} sent=${sent.length}/${total} failed=${failed.length}`,
+        );
+      } else if (result.sticker?.path) {
         try {
           await sendReplySticker(bot, msg.replyTarget, result.sticker.path, { logger, replyLimiter });
           logger.info(

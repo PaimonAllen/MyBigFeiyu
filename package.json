@@ -17,7 +17,6 @@
     "test:watch": "node --test --watch"
   },
   "dependencies": {
-    "@tencent-connect/qqbot-nodejs": "^1.1.0",
-    "sharp": "^0.35.6"
+    "@tencent-connect/qqbot-nodejs": "^1.1.0"
   }
 }

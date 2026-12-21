@@ -1445,41 +1445,44 @@ test('指令解析：/表情10张 等批量数量前缀与普通关键词兼容'
   assert.equal(parseStickerCountRequest('').count, 1);
 });
 
-test('表情包：/表情N张 批量发送，合成单张拼图一条消息发出，最多 30 张', async () => {
+test('表情包：/表情N张 批量发送多张原图（不拼图），最多 30 张', async () => {
   const stickers = makeTestStickers();
-  const { brain, sessions, config } = makeBrain({ llm: new FakeLLM('x'), stickers });
+  const { brain, sessions } = makeBrain({ llm: new FakeLLM('x'), stickers });
 
-  // 默认套装 /表情2张：从默认大肥鱼里挑 2 张，合成一张 PNG 拼图
+  // 默认套装 /表情2张：挑 2 张原图（各自独立路径，不做拼图）
   const batch = await brain.handle(c2cEvent('/表情2张'));
   assert.equal(batch.reply, '');
+  assert.equal(batch.sticker, undefined);
   assert.equal(batch.meta.command, 'sticker');
   assert.equal(batch.meta.batch, true);
   assert.equal(batch.meta.batchCount, 2);
-  assert.equal(batch.meta.format, 'png');
-  assert.equal(batch.sticker.composite, true);
-  assert.equal(batch.sticker.name, '2张表情拼图');
-  assert.equal(batch.sticker.batchCount, 2);
-  assert.equal(batch.sticker.stickers.length, 2);
-  assert.ok(batch.sticker.path.startsWith(path.join(config.dataDir, 'sticker-batches')));
-  assert.ok(fs.existsSync(batch.sticker.path));
-  assert.deepEqual([...fs.readFileSync(batch.sticker.path).subarray(0, 4)], [0x89, 0x50, 0x4e, 0x47]);
+  assert.equal(batch.stickers.length, 2);
+  assert.equal(new Set(batch.stickers.map((s) => s.id)).size, 2);
+  assert.ok(batch.stickers.every((s) => fs.existsSync(s.path)));
+  assert.ok(batch.stickers.every((s) => /gif[\\/]\d+\.gif$/.test(s.path)));
   const session = await sessions.load('c2c', 'owner-1');
   assert.equal(session.stats.stickersUsed, 2);
   assert.equal(session.recentStickers.length, 2);
   assert.notEqual(session.recentStickers[0], session.recentStickers[1]);
 
-  // 指定套组 + 无空格写法 /表情2张 奶龙：挑中奶龙套组 2 张
+  // 指定套组 + 无空格写法 /表情2张 奶龙：挑中奶龙套组 2 张原图
   const nl = await brain.handle(c2cEvent('/表情2张 奶龙'));
   assert.equal(nl.meta.batchCount, 2);
-  assert.ok(nl.sticker.stickers.every((s) => s.pack === '奶龙'));
+  assert.equal(nl.stickers.length, 2);
+  assert.ok(nl.stickers.every((s) => s.pack === '奶龙'));
+  assert.deepEqual(
+    nl.stickers.map((s) => s.id).sort(),
+    ['奶龙/无语', '奶龙/抽象大笑'].sort(),
+  );
 
-  // 带具体关键词时只挑匹配项：测试集里「奶龙 大笑」只有 1 张 → 不发拼图，直接发原图（用新会话避开最近已用）
+  // 带具体关键词时只挑匹配项：测试集里「奶龙 大笑」只有 1 张 → 直接发单张原图
   {
     const fresh = makeBrain({ llm: new FakeLLM('x'), stickers });
     const single = await fresh.brain.handle(c2cEvent('/表情10张 奶龙 大笑'));
     assert.equal(single.reply, '');
     assert.equal(single.meta.batchCount, 1);
-    assert.equal(single.sticker.composite, undefined);
+    assert.equal(single.meta.batch, false);
+    assert.equal(single.stickers, undefined);
     assert.equal(single.sticker.name, '抽象大笑');
     assert.match(single.sticker.path, /11\.gif$/);
 
@@ -1497,14 +1500,14 @@ test('表情包：/表情N张 批量发送，合成单张拼图一条消息发�
   assert.match(zero.reply, /1~30/);
   assert.equal(zero.meta.invalidCount, true);
 
-  // 30 张上限命令可解析（新会话避开最近使用后，测试集默认套组 3 张 → 实际合成 3 张，不报错）
+  // 30 张上限命令可解析（新会话避开最近使用后，测试集默认套组 3 张 → 发 3 张原图）
   {
     const freshMax = makeBrain({ llm: new FakeLLM('x'), stickers });
     const max = await freshMax.brain.handle(c2cEvent('/表情30张'));
     assert.equal(max.meta.batchCount, 3);
     assert.equal(max.meta.requested, 30);
-    assert.equal(max.sticker.composite, true);
-    assert.equal(max.sticker.name, '3张表情拼图');
+    assert.equal(max.stickers.length, 3);
+    assert.ok(max.stickers.every((s) => fs.existsSync(s.path)));
   }
 });
 

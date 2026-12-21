@@ -134,7 +134,6 @@ MyBigFeiyu 站在开源社区和官方 SDK 的肩膀上。这里列出实际使�
 | `bot/assets/personas/hachimi/avatar.png` 与 `NOTICE.md`（哈基米形象头像） | 角色原设归 ZipZipPipe 所有；衍生图 **CC BY-NC-SA 4.0** | 由 StevenYang37/dsh-gemini-cat-theme 的 `gemini-sidebar-seated-v1.png` 衍生（基于 ApprenTice 的 Gemini 二创，CC BY-NC-SA 4.0）；仅限非商业使用 |
 | `bot/assets/big-blue-fish/licenses/Character-MIT.txt`、`Character-pet-MIT.txt` | MIT / 上游原样保留 | 上游额外致谢，随素材保留 |
 | `@tencent-connect/qqbot-nodejs`（npm 依赖） | MIT，© 2026 Tencent Connect | 通过 npm 安装，不随仓库源码分发 |
-| `sharp`（npm 依赖，/表情N张 批量表情拼图） | Apache-2.0，© 2013 Lovell Fuller 及贡献者（含 libvips 等依赖，按其各自许可） | 通过 npm 安装，不随仓库源码分发 |
 | 外部服务（QQ 开放平台、OpenCode API 等） | 各自服务条款 | 不在本仓库中，需自行申请与配置 |
 
 > 说明：MITNC-1.0 是**源码可见的社区许可**，不是 OSI 认证的开源许可；其第 2 节仅排除 Anthropic/Claude 相关主体，不影响其他个人/项目按许可使用。若你不接受该条款，请删除 `bot/assets/big-blue-fish/` 与 `bot/assets/avatar.png`，并把人设文件替换为你自己的原创文本；核心机器人代码仍为 MIT。

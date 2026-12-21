@@ -61,10 +61,15 @@ async function main() {
   }
 
   function formatResult(result, { empty = '（本轮没有回复）' } = {}) {
-    if (!result || (!result.reply && !result.sticker)) return empty;
+    const stickers = Array.isArray(result?.stickers) ? result.stickers : [];
+    if (!result || (!result.reply && !result.sticker && stickers.length === 0)) return empty;
     const lines = [];
     if (result.reply) lines.push(result.reply);
-    if (result.sticker) lines.push(`[表情包：${result.sticker.name}（${result.sticker.emotion || '其他'}）]`);
+    if (stickers.length > 0) {
+      lines.push(`[表情包：${stickers.length}张原图（${stickers.map((s) => s.name).join('、')}）]`);
+    } else if (result.sticker) {
+      lines.push(`[表情包：${result.sticker.name}（${result.sticker.emotion || '其他'}）]`);
+    }
     return lines.join('\n');
   }
 
