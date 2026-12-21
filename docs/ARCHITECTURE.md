@@ -11,6 +11,7 @@
 | `src/memory/chat-archive.js` | 本地聊天归档 | `data/chatlogs/chat-YYYY-MM-DD.jsonl`（北京时间按天）；串行队列追加入站消息与回复；按时间范围读取并容忍损坏行 |
 | `src/memory/memory-analyzer.js` | 每小时记忆分析 + 学习式自我改进 | 读取归档增量 → 按会话汇总 transcript → 模型返回 `{summary, lessons}` → 更新会话文件；`analysis-state.json` 记录上次游标；启动补跑 + 定时器 |
 | `src/activity.js` | 群聊活跃度五档 | `ACTIVITY_LEVELS`（安静/低/中/高/拉满）；`/频率` 参数解析（数字/中文/别名/默认）；按 `session.activityLevel` 合并 `.env` 全局 `QQ_GROUP_CHIME_*` 配置 |
+| `src/news.js` | 新闻抓取与改写提示词 | 内置 RSS 解析 + 5 分钟缓存；`/今日新闻` 抓 Google 头条（过滤沉重内容）回退 IT之家/中新网；`/今日核爆` 抓量子位/Google 科技与 AI/IT之家并过滤广告政策；提供鱼鱼口吻与「新智元/核弹瘫坐」提示词 |
 | `src/stickers/sticker-store.js` | 本地表情包目录（多套组）与检索 | 扫描 `STICKER_DIR` 下各子目录 `catalog.json`（也兼容单目录）；按套组/情绪/同义词/标签/场景/语境评分；避开最近用过的；默认只挑大肥鱼单人 286 张，关键词或语境命中 GPT娘 / 电棍（Otto）/ 超时空辉夜姬等才启用对应套组（36 / 33 / 617 张） |
 | `src/persona.js` | 读取带 frontmatter 的人设 Markdown | 按 mtime 热加载；正文与元信息分离；空/过短报错 |
 | `src/brain.js` | 平台无关的业务核心 | 会话串行锁 → 访问控制/指令 → 触发判定 → 上下文压缩 → system prompt → 模型 → 解析 `[NO_REPLY]` → 保存历史 |
@@ -39,9 +40,10 @@
    ├─ 2. 访问控制：isAllowed() / isOwner()
    │      私聊：open 或 OWNER_OPENID 或 QQ_C2C_ALLOWLIST
    │      群聊：open 或 QQ_GROUP_ALLOWLIST
-   ├─ 3. /菜单 /learn /lessons /reset /ping /status /贴吧笑话 /频率（/learn /lessons 与群 /reset 仅主人；
-   │      /贴吧笑话 用独立系统提示词调用模型生成贴吧抽象段子；/频率 修改需主人/群主/管理员，
-   │      按群写入 session.activityLevel）
+   ├─ 3. /菜单 /learn /lessons /reset /ping /status /贴吧笑话 /今日新闻 /今日核爆 /频率
+   │      （/learn /lessons 与群 /reset 仅主人；/贴吧笑话 用独立系统提示词生成贴吧抽象段子；
+   │       /今日新闻、/今日核爆 先由 NewsFetcher 抓取真实 RSS 新闻，再让模型改写并附来源；
+   │       /频率 修改需主人/群主/管理员，按群写入 session.activityLevel）
    ├─ 4. 入站消息写入本地聊天归档（platform != cli）；追加本轮 user 消息（带身份标签）
    ├─ 5. 群聊触发判定
    │      mentioned=true            → trigger=mention
@@ -162,10 +164,11 @@
 | `test/chat-archive.test.js` | 北京时间分天、追加/范围读取、并发写入、损坏行容忍、禁用 |
 | `test/sticker.test.js` | 标记提取、单/多目录加载与缺失过滤、情绪/同义词/标签/ID 检索、去重与语境辅助、GPT娘/电棍/超时空辉夜姬套组切换 |
 | `test/activity.test.js` | 五档预设参数、`/频率` 参数别名解析、活跃度覆盖全局 chime 配置 |
+| `test/news.test.js` | RSS 解析/清洗、热点与 AI 进展过滤、多源回退与缓存、新闻提示词 |
 | `test/memory-analyzer.test.js` | 增量游标、按会话更新摘要与经验、纯文本兜底、失败保留旧摘要、关闭自我改进 |
 | `test/opencode-client.test.js` | URL 解析、请求体、401/404/429/500/网络/超时/取消、listModels |
 | `test/qq-event.test.js` | SDK 事件字段映射、@ 判定、附件、机器人标记、不支持类型 |
 | `test/qq-send.test.js` | 文本分片发送、被动降级、限制、截断标记；表情包被动/降级/限额发送 |
-| `test/brain.test.js` | 私聊/群聊/别名/@、chime random/llm、冷却/上限/最短长度、`/频率` 五档与自动接话联动、`/菜单`、`/贴吧笑话`、`[NO_REPLY]`、摘要、指令、归档、`/learn`、`/表情`（含电棍/超时空辉夜姬套组）与 `[表情:关键词]` 挑图、错误提示限频、CLI、并发串行 |
+| `test/brain.test.js` | 私聊/群聊/别名/@、chime random/llm、冷却/上限/最短长度、`/频率` 五档与自动接话联动、`/菜单`、`/贴吧笑话`、`/今日新闻`、`/今日核爆`、`[NO_REPLY]`、摘要、指令、归档、`/learn`、`/表情`（含电棍/超时空辉夜姬套组）与 `[表情:关键词]` 挑图、错误提示限频、CLI、并发串行 |
 
 后续如果平台字段或 SDK 行为变化，优先补对应离线用例，再用 `npm run doctor -- --online` 与真实机器人冒烟。

@@ -6,6 +6,7 @@ import { SessionStore } from './memory/session-store.js';
 import { ChatArchive } from './memory/chat-archive.js';
 import { MemoryAnalyzer } from './memory/memory-analyzer.js';
 import { StickerStore } from './stickers/sticker-store.js';
+import { NewsFetcher } from './news.js';
 import { PersonaStore } from './persona.js';
 import { BigFeiyuBrain } from './brain.js';
 
@@ -45,6 +46,7 @@ export function createCoreServices({ config, logger }) {
   });
   const personaStore = new PersonaStore(config.personaFile, logger);
   const stickers = new StickerStore({ dir: config.stickerDir, logger });
+  const news = new NewsFetcher({ logger });
   const brain = new BigFeiyuBrain({
     config,
     llm,
@@ -53,6 +55,7 @@ export function createCoreServices({ config, logger }) {
     logger,
     archive: chatArchive,
     stickers,
+    news,
   });
   const memoryAnalyzer = new MemoryAnalyzer({
     config,
@@ -61,5 +64,5 @@ export function createCoreServices({ config, logger }) {
     sessions,
     logger,
   });
-  return { llm, sessions, chatArchive, memoryAnalyzer, personaStore, stickers, brain };
+  return { llm, sessions, chatArchive, memoryAnalyzer, personaStore, stickers, news, brain };
 }

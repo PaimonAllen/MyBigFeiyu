@@ -70,7 +70,17 @@ export function makeTestConfig(env = {}, rootDir = makeTempDir()) {
   return { tmp: rootDir, config, env: baseEnv, personaFile };
 }
 
-export function makeBrain({ env = {}, llm, clock, random, now, rootDir, archive = null, stickers = null } = {}) {
+export function makeBrain({
+  env = {},
+  llm,
+  clock,
+  random,
+  now,
+  rootDir,
+  archive = null,
+  stickers = null,
+  news = null,
+} = {}) {
   const made = makeTestConfig(env, rootDir);
   const { config, tmp } = made;
   const sessions = new SessionStore({ dataDir: config.dataDir, logger: null });
@@ -84,6 +94,7 @@ export function makeBrain({ env = {}, llm, clock, random, now, rootDir, archive 
     logger: null,
     archive,
     stickers,
+    news,
     ...(clock ? { clock } : {}),
     ...(random ? { random } : {}),
     ...(now ? { now } : {}),

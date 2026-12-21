@@ -1029,7 +1029,21 @@ test('指令：/菜单（/menu）列出所有 /xxx 指令简介，未放行会�
   const menu = await brain.handle(c2cEvent('/菜单'));
   assert.equal(menu.meta.command, 'menu');
   assert.match(menu.reply, /大肥鱼指令菜单/);
-  for (const cmd of ['/id', '/help', '/菜单', '/ping', '/status', '/reset', '/learn', '/lessons', '/表情', '/贴吧笑话', '/频率']) {
+  for (const cmd of [
+    '/id',
+    '/help',
+    '/菜单',
+    '/ping',
+    '/status',
+    '/reset',
+    '/learn',
+    '/lessons',
+    '/表情',
+    '/贴吧笑话',
+    '/今日新闻',
+    '/今日核爆',
+    '/频率',
+  ]) {
     assert.ok(menu.reply.includes(cmd), `菜单缺少 ${cmd}`);
   }
   assert.match(menu.reply, /安静/);
@@ -1092,6 +1106,89 @@ test('指令：/贴吧笑话 用贴吧抽象风格生成笑话，支持主题且
   // 菜单里有 /贴吧笑话 介绍
   const menu = await brain.handle(c2cEvent('/菜单'));
   assert.match(menu.reply, /\/贴吧笑话 \[主题\]/);
+});
+
+test('指令：/今日新闻 与 /今日核爆 抓取新闻并改写，附来源，失败时降级', async () => {
+  const hotItem = {
+    title: '“蛟龙”号迭代升级后7000米级海试成功',
+    desc: '相关海试任务顺利完成。',
+    source: '财联社',
+    link: 'https://example.test/hot-1',
+    pubDate: 'Mon, 21 Dec 2026 06:57:29 GMT',
+  };
+  const aiItem = {
+    title: '华为盘古重写三大核心算子！昇腾上最高加速3.5倍，全开源了！',
+    desc: '从算得更少转向硬件代价最小。',
+    source: '量子位',
+    link: 'https://example.test/ai-1',
+    pubDate: 'Sun, 20 Dec 2026 13:10:09 +0000',
+  };
+  const news = {
+    pickHotNews: async () => hotItem,
+    pickAiNews: async () => aiItem,
+  };
+  const calls = [];
+  const llm = new FakeLLM((messages, options) => {
+    calls.push({ messages, options });
+    if (options.purpose === 'ai-nuke-news') {
+      return {
+        text: '```\n刚刚，盘古核弹级发布！AI圈一夜变天，全网核弹瘫坐！\n```',
+        model: 'news-model',
+        usage: null,
+      };
+    }
+    return {
+      text: '鱼鱼刚刷到一条消息：蛟龙号升级后完成 7000 米级海试啦！',
+      model: 'news-model',
+      usage: null,
+    };
+  });
+  const { brain } = makeBrain({ llm, news });
+
+  const hot = await brain.handle(c2cEvent('/今日新闻'));
+  assert.equal(hot.meta.command, 'hotnews');
+  assert.equal(hot.meta.model, 'news-model');
+  assert.match(hot.reply, /蛟龙号/);
+  assert.match(hot.reply, /来源：财联社 https:\/\/example\.test\/hot-1/);
+  assert.equal(hot.reply.includes('```'), false);
+  assert.equal(calls[0].options.purpose, 'hot-news');
+  assert.match(calls[0].messages[0].content, /大肥鱼（鱼鱼）/);
+  assert.match(calls[0].messages[1].content, /【新闻标题】“蛟龙”号/);
+
+  const nuke = await brain.handle(c2cEvent('/今日核爆'));
+  assert.equal(nuke.meta.command, 'ainuke');
+  assert.match(nuke.reply, /核弹瘫坐/);
+  assert.match(nuke.reply, /核弹瘫坐风格整活演绎/);
+  assert.match(nuke.reply, /事实来源：量子位 https:\/\/example\.test\/ai-1/);
+  assert.equal(calls[1].options.purpose, 'ai-nuke-news');
+  assert.match(calls[1].messages[0].content, /新智元/);
+  assert.match(calls[1].messages[0].content, /核弹瘫坐/);
+
+  // 别名可用
+  assert.equal((await brain.handle(c2cEvent('/news'))).meta.command, 'hotnews');
+  assert.equal((await brain.handle(c2cEvent('/ainews'))).meta.command, 'ainuke');
+
+  // 新闻源无结果 → 友好提示
+  const emptyNews = makeBrain({
+    llm,
+    news: { pickHotNews: async () => null, pickAiNews: async () => null },
+  });
+  assert.match((await emptyNews.brain.handle(c2cEvent('/今日新闻'))).reply, /新闻源集体摸了/);
+  assert.match((await emptyNews.brain.handle(c2cEvent('/今日核爆'))).reply, /暂时没炸/);
+
+  // 模型改写失败 → 回退原文但保留来源
+  const failLlm = new FakeLLM(() => {
+    throw new LLMError('boom', { status: 500, code: 'UPSTREAM' });
+  });
+  const fallbackBrain = makeBrain({ llm: failLlm, news });
+  const fallbackHot = await fallbackBrain.brain.handle(c2cEvent('/今日新闻'));
+  assert.match(fallbackHot.reply, /蛟龙/);
+  assert.match(fallbackHot.reply, /来源：财联社/);
+  assert.equal(fallbackHot.meta.fallback, true);
+  const fallbackNuke = await fallbackBrain.brain.handle(c2cEvent('/今日核爆'));
+  assert.match(fallbackNuke.reply, /盘古/);
+  assert.match(fallbackNuke.reply, /事实来源：量子位/);
+  assert.equal(fallbackNuke.meta.fallback, true);
 });
 
 test('表情包：超时空辉夜姬套组（/表情 辉夜姬 xxx 与上下文触发）', async () => {

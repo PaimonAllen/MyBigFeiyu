@@ -8,6 +8,7 @@ import {
   isActivityResetInput,
   parseActivityLevel,
 } from './activity.js';
+import { buildAiNukeMessages, buildHotNewsMessages } from './news.js';
 
 const COMMAND_ALIASES = new Map([
   ['id', 'id'],
@@ -35,6 +36,13 @@ const COMMAND_ALIASES = new Map([
   ['表情包', 'sticker'],
   ['贴吧笑话', 'tieba'],
   ['tieba', 'tieba'],
+  ['今日新闻', 'hotnews'],
+  ['news', 'hotnews'],
+  ['今日热点', 'hotnews'],
+  ['今日核爆', 'ainuke'],
+  ['核爆', 'ainuke'],
+  ['ainews', 'ainuke'],
+  ['ai核爆', 'ainuke'],
   ['频率', 'activity'],
   ['活跃度', 'activity'],
   ['活跃', 'activity'],
@@ -91,6 +99,7 @@ export class BigFeiyuBrain {
     logger,
     archive = null,
     stickers = null,
+    news = null,
     now = () => new Date(),
     clock = () => Date.now(),
     random = Math.random,
@@ -105,6 +114,7 @@ export class BigFeiyuBrain {
     this.logger = logger ?? null;
     this.archive = archive;
     this.stickers = stickers;
+    this.news = news;
     this.now = now;
     this.clock = clock;
     this.random = random;
@@ -441,6 +451,8 @@ export class BigFeiyuBrain {
       '/频率 [档位] — 查看/设置本群活跃度：1 安静 / 2 低 / 3 中 / 4 高 / 5 拉满；/频率 默认 恢复全局配置（只调节自动接话；修改需主人/群主/管理员）',
       '/表情 [关键词]（或 /sticker）— 发一张本地表情包：默认大肥鱼；关键词带 GPT娘 / 电棍 / 超时空辉夜姬(辉夜姬) 可切换对应套组',
       '/贴吧笑话 [主题] — 让大肥鱼模仿百度贴吧老哥极其抽象的风格现编一个笑话（可带主题，如 /贴吧笑话 加班、/贴吧笑话 相亲）',
+      '/今日新闻 — 自动扒一条今天稍微有点热度的新闻，用鱼鱼口吻简短分享（过滤沉重/敏感内容）',
+      '/今日核爆 — 自动扒一条 AI 进展新闻，用「新智元 / 核弹瘫坐」的夸张整活风格改写（附真实来源）',
       '/reset — 清空当前会话上下文与记忆摘要（保留经验笔记和群活跃度；群聊仅主人可用）',
       '',
       '【记忆与自我改进】',
@@ -582,6 +594,74 @@ export class BigFeiyuBrain {
     if (this.config.stickerEnabled && this.stickers) await this.stickers.ensureLoaded();
 
     if (cmd) {
+      if (cmd.name === 'hotnews' || cmd.name === 'ainuke') {
+        const isNuke = cmd.name === 'ainuke';
+        const commandName = cmd.name;
+        if (!this.news) {
+          return {
+            reply: isNuke ? 'AI 圈新闻源还没接好，等会儿再炸…' : '新闻源还没接好，等会儿再试试？',
+            meta: { command: commandName, error: true },
+          };
+        }
+        let item = null;
+        try {
+          item = isNuke ? await this.news.pickAiNews() : await this.news.pickHotNews();
+        } catch (err) {
+          this.logger?.warn?.(`[news] 抓取新闻失败：${err?.message || err}`);
+        }
+        if (!item) {
+          return {
+            reply: isNuke
+              ? 'AI 圈今天暂时没炸……新闻源没扒到，等会儿再试试？'
+              : '今天的新闻源集体摸了……等会儿再试试？',
+            meta: { command: commandName, error: true },
+          };
+        }
+        const messages = isNuke ? buildAiNukeMessages(item) : buildHotNewsMessages(item);
+        const sourceLine = isNuke
+          ? `（以上为核弹瘫坐风格整活演绎；事实来源：${item.source} ${item.link}）`
+          : `来源：${item.source} ${item.link}`;
+        try {
+          const result = await this.llm.chat(messages, {
+            temperature: isNuke ? 0.85 : 0.6,
+            maxTokens: isNuke ? 650 : 450,
+            timeoutMs: Math.min(this.config.llm.timeoutMs, 45000),
+            signal,
+            sessionId,
+            purpose: isNuke ? 'ai-nuke-news' : 'hot-news',
+          });
+          let text = String(result.text || '')
+            .trim()
+            .replace(/^```[a-zA-Z]*\s*/i, '')
+            .replace(/\s*```$/i, '')
+            .trim();
+          if (!text || /^\[NO_REPLY\]$/i.test(text)) {
+            text = isNuke
+              ? `【核弹瘫坐】${item.title}`
+              : item.title + (item.desc ? `\n${item.desc}` : '');
+          }
+          return {
+            reply: truncateText(`${text}\n\n${sourceLine}`, 1200),
+            meta: {
+              command: commandName,
+              model: result.model || this.config.llm.model,
+              source: item.source,
+              url: item.link,
+            },
+          };
+        } catch (err) {
+          this.logger?.warn?.(
+            `[news] ${isNuke ? '今日核爆' : '今日新闻'} 改写失败，回退原文：${err?.message || err}`,
+          );
+          const raw = isNuke
+            ? `【AI 新闻】${item.title}${item.desc ? `\n${item.desc}` : ''}`
+            : `${item.title}${item.desc ? `\n${item.desc}` : ''}`;
+          return {
+            reply: truncateText(`${raw}\n\n${sourceLine}`, 1200),
+            meta: { command: commandName, fallback: true, source: item.source, url: item.link },
+          };
+        }
+      }
       if (cmd.name === 'tieba') {
         const topic = truncateText((cmd.rest || '').trim(), 60);
         const messages = [
