@@ -1,4 +1,39 @@
-import { escapeRegExp, normalizeInboundContent } from '../util/text.js';
+import { escapeRegExp, normalizeInboundContent, truncateText } from '../util/text.js';
+
+/** 从引用消息（message_type=103）的 msg_elements 中提取被引用文本，供模型理解上下文 */
+export function extractQuotedText(msg) {
+  const msgType = Number(msg?.msgType ?? msg?.raw?.message_type ?? 0);
+  if (msgType !== 103) return '';
+  const elements =
+    Array.isArray(msg?.msgElements) && msg.msgElements.length > 0
+      ? msg.msgElements
+      : Array.isArray(msg?.raw?.msg_elements)
+        ? msg.raw.msg_elements
+        : [];
+  const parts = elements
+    .map((el) => (typeof el?.content === 'string' ? el.content.trim() : ''))
+    .filter(Boolean);
+  if (parts.length === 0) return '';
+  return truncateText(parts.join(' / ').replace(/\s+/g, ' ').trim(), 300);
+}
+
+function buildInboundContent(msg, { appId, fallbackOnEmptyMention = false } = {}) {
+  let content = normalizeInboundContent(msg, { appId });
+  const quote = extractQuotedText(msg);
+  if (quote) {
+    content = content ? `${content}\n[引用的消息：${quote}]` : `[引用的消息：${quote}]`;
+  }
+  // 群里只 @ 一下、或者内容只包含 @ 标记时，给模型一个可理解的兜底文本，避免被当成空消息忽略
+  if (!content && fallbackOnEmptyMention) content = '[对方@了你一下，没有附带文字]';
+  return content;
+}
+
+function groupSenderRole(msg) {
+  const raw = String(msg?.raw?.author?.member_role ?? msg?.author?.memberRole ?? '').toLowerCase();
+  if (raw === 'owner') return 'owner';
+  if (raw === 'admin') return 'admin';
+  return 'member';
+}
 
 /** 判断群消息是否在叫机器人：@ 事件 / mentions.is_you / 文本里的 <@appId> 标记 */
 export function isGroupSelfMentioned(msg, appId) {
@@ -22,9 +57,7 @@ export function toBrainEvent(msg, { appId } = {}) {
   if (msg.kind === 'group') {
     if (!msg.groupOpenid || !msg.senderId) return null;
     const mentioned = isGroupSelfMentioned(msg, appId);
-    let content = normalizeInboundContent(msg, { appId });
-    // 群里只 @ 一下、或者内容只包含 @ 标记时，给模型一个可理解的兜底文本，避免被当成空消息忽略
-    if (!content && mentioned) content = '[对方@了你一下，没有附带文字]';
+    const content = buildInboundContent(msg, { appId, fallbackOnEmptyMention: mentioned });
     const senderName =
       msg.senderName ||
       msg.author?.name ||
@@ -37,6 +70,7 @@ export function toBrainEvent(msg, { appId } = {}) {
       conversationId: msg.groupOpenid,
       senderId: msg.senderId,
       senderName,
+      senderRole: groupSenderRole(msg),
       content,
       messageId: msg.messageId,
       rawEventType: msg.rawEventType,
@@ -49,7 +83,7 @@ export function toBrainEvent(msg, { appId } = {}) {
 
   if (msg.kind === 'c2c') {
     if (!msg.senderId) return null;
-    const content = normalizeInboundContent(msg, { appId });
+    const content = buildInboundContent(msg, { appId });
     const senderName = msg.senderName || msg.raw?.author?.username || undefined;
     return {
       platform: 'qq',

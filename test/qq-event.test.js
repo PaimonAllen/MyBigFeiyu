@@ -99,6 +99,53 @@ test('toBrainEvent 标记机器人与缺失关键字段返回 null', () => {
   assert.equal(toBrainEvent(null), null);
 });
 
+test('toBrainEvent 透传群角色（群主/管理员）并把引用消息内容拼进上下文', () => {
+  const owner = toBrainEvent(
+    {
+      kind: 'group',
+      rawEventType: 'GROUP_MESSAGE_CREATE',
+      senderId: 'M1',
+      groupOpenid: 'G1',
+      senderName: '群主大人',
+      content: ' ',
+      msgType: 103,
+      msgElements: [{ content: '明天中午吃什么' }],
+      raw: { author: { member_role: 'owner' } },
+      messageId: 'msg-quote-1',
+    },
+    { appId: 'app123' },
+  );
+  assert.equal(owner.senderRole, 'owner');
+  assert.equal(owner.content, '[引用的消息：明天中午吃什么]');
+
+  const admin = toBrainEvent(
+    {
+      kind: 'group',
+      rawEventType: 'GROUP_MESSAGE_CREATE',
+      senderId: 'M2',
+      groupOpenid: 'G1',
+      senderName: '小红',
+      content: '同意',
+      msgType: 103,
+      raw: {
+        author: { member_role: 'admin' },
+        message_type: 103,
+        msg_elements: [{ content: '今晚去吃火锅' }],
+      },
+      messageId: 'msg-quote-2',
+    },
+    { appId: 'app123' },
+  );
+  assert.equal(admin.senderRole, 'admin');
+  assert.equal(admin.content, '同意\n[引用的消息：今晚去吃火锅]');
+
+  const member = toBrainEvent(
+    { kind: 'group', rawEventType: 'GROUP_MESSAGE_CREATE', senderId: 'M3', groupOpenid: 'G1', content: '好', raw: {} },
+    { appId: 'app123' },
+  );
+  assert.equal(member.senderRole, 'member');
+});
+
 test('toBrainEvent 转换私聊消息：字段、昵称与语音转写', () => {
   const event = toBrainEvent(
     {

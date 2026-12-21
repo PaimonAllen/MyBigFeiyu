@@ -21,6 +21,8 @@ test('私聊主人：人设与运行环境注入、回复、上下文持久化',
   assert.match(system.content, /程序已确认当前说话者是主人/);
   assert.match(system.content, /本轮触发：对方直接发来私聊消息/);
   assert.match(system.content, /没有语音、图片、表情包、QQ 空间/);
+  assert.match(system.content, /消息前缀说明/);
+  assert.match(system.content, /\[引用的消息：…\]/);
   assert.deepEqual(firstCall.messages.at(-1), { role: 'user', content: '[主人] 在吗' });
 
   const session = await sessions.load('c2c', 'owner-1');
@@ -146,6 +148,39 @@ test('群聊：未触发消息只记上下文，叫名字或 @ 时带上完整�
   assert.equal(session.stats.replies, 2);
 });
 
+test('群聊透传群主/管理员/主人身份与引用消息，提示词说明符号含义', async () => {
+  const llm = new FakeLLM('来啦来啦。');
+  const { brain, llm: fake } = makeBrain({ llm });
+
+  await brain.handle(
+    groupEvent('我来啦', { senderId: 'admin-9', senderName: '小红', senderRole: 'admin', mentioned: true }),
+  );
+  assert.deepEqual(fake.chatCalls()[0].messages.at(-1), { role: 'user', content: '[管理员 小红] 我来啦' });
+
+  await brain.handle(
+    groupEvent('早呀', { senderId: 'owner-1', senderName: '阿主', senderRole: 'owner', mentioned: true }),
+  );
+  assert.equal(fake.chatCalls()[1].messages.at(-1).content, '[主人·群主 阿主] 早呀');
+
+  await brain.handle(
+    groupEvent('大家好', { senderId: 'owner-2', senderName: '群主大人', senderRole: 'owner', mentioned: true }),
+  );
+  assert.equal(fake.chatCalls()[2].messages.at(-1).content, '[群主 群主大人] 大家好');
+
+  await brain.handle(
+    groupEvent('同意\n[引用的消息：明天吃火锅]', {
+      senderId: 'member-2',
+      senderName: '小明',
+      senderRole: 'member',
+      mentioned: true,
+    }),
+  );
+  const lastCall = fake.chatCalls()[3];
+  assert.equal(lastCall.messages.at(-1).content, '[群友 小明] 同意\n[引用的消息：明天吃火锅]');
+  assert.match(lastCall.messages[0].content, /\[引用的消息：…\]/);
+  assert.match(lastCall.messages[0].content, /\[管理员 昵称\]/);
+});
+
 test('群聊自动接话 random：概率、冷却、每小时上限与最短长度', async () => {
   let now = 1_000_000;
   let roll = 0;
@@ -224,6 +259,7 @@ test('群聊自动接话 llm：用 judge 模型判断，遵守判断间隔，统
   assert.equal(judgeCalls[0].options.model, 'judge-x');
   assert.equal(judgeCalls[0].options.temperature, 0);
   assert.match(judgeCalls[0].messages[0].content, /蓝色大肥鱼（鱼鱼）/);
+  assert.match(judgeCalls[0].messages[0].content, /倾向 YES/);
   assert.match(judgeCalls[0].messages[0].content, /只输出 YES 或 NO/);
   assert.match(judgeCalls[0].messages[1].content, /周末有人去爬山吗/);
   assert.equal(fake.chatCalls().length, 1);

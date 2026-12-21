@@ -101,7 +101,10 @@ export class BigFeiyuBrain {
     if (event.scope === 'group') {
       const rawName = typeof event.senderName === 'string' ? event.senderName.replace(/\s+/g, ' ').trim() : '';
       const name = (rawName || '群友').slice(0, 30);
-      return isOwner ? `[主人 ${name}] ${content}` : `[群友 ${name}] ${content}`;
+      const roleLabel =
+        event.senderRole === 'owner' ? '群主' : event.senderRole === 'admin' ? '管理员' : '群友';
+      const identity = isOwner ? (roleLabel === '群友' ? '主人' : `主人·${roleLabel}`) : roleLabel;
+      return `[${identity} ${name}] ${content}`;
     }
     return isOwner ? `[主人] ${content}` : `[朋友] ${content}`;
   }
@@ -161,17 +164,17 @@ export class BigFeiyuBrain {
 
   async judgeChime(session, { signal, sessionId } = {}) {
     const recent = session.messages
-      .slice(-10)
+      .slice(-14)
       .map((m) => `${m.role === 'assistant' ? '大肥鱼' : '群聊消息'}：${truncateText(m.content, 500)}`)
       .join('\n');
     const messages = [
       {
         role: 'system',
         content:
-          '你是 QQ 群聊的“该不该自然插话”判断器。「蓝色大肥鱼（鱼鱼）」是一只阳光活泼、好奇、爱夸夸、会撒娇的小鲸鱼娘女仆，正待在群里陪大家聊天。' +
-          '请判断她现在自然地插一句是否合适。' +
-          '适合：话题开放、有人提问没人答、分享日常/好吃的/好玩的、气氛轻松、她可以顺着人设接一句的时候。' +
-          '不适合：两人在私下对话、严肃伤心/争吵/敏感话题、广告刷屏、信息不足、已经有人答完、只是单纯感叹。' +
+          '你是 QQ 群聊的“该不该自然插话”判断器。「蓝色大肥鱼（鱼鱼）」是一只阳光活泼、好奇、爱夸夸、会撒娇的小鲸鱼娘女仆，正作为群友待在群里。' +
+          '请判断她现在自然插一句是否合适。她是一个活泼合群的群友，不用等到话题特别精彩；只要气氛轻松、有人分享日常/吃的/玩的、提问、吐槽或大家聊得热络，通常就值得接一句。' +
+          '适合（倾向 YES）：日常闲聊、分享生活、聊吃的玩的、有人提问或求助、轻松吐槽、气氛热闹。' +
+          '不适合（NO）：明显是两个人私下对话、严肃伤心/争吵/敏感话题、广告刷屏、信息残缺看不懂、问题已经有人回答完、刚刚闹过不愉快。' +
           '只输出 YES 或 NO，不要输出任何解释。',
       },
       {
@@ -280,10 +283,11 @@ export class BigFeiyuBrain {
       `- 对话模型：${this.config.llm.model}；你看到的是 openid 身份，不知道对方 QQ 号`,
       isOwner ? '- 身份：程序已确认当前说话者是主人。' : '- 身份：当前说话者是朋友/群友，不是已确认的主人。',
       `- 本轮触发：${triggerText}`,
+      '- 消息前缀说明：群聊里 [群友 昵称]/[管理员 昵称]/[群主 昵称]/[主人 昵称]/[主人·群主 昵称] 表示说话人身份和群昵称；[引用的消息：…] 是对方引用/回复的消息原文；[图片]/[语音：…]/[文件：…] 等是附件的文字标记（你看不到图片画面，也听不到原声）。',
     ];
     if (trigger === 'auto') {
       lines.push(
-        '- 这是「自动接话」：没有人 @ 你或叫你的名字。只在你真有自然、轻松、贴合气氛的话可说时才回复，通常一到两句；不适合插话就只输出 [NO_REPLY]，不要硬聊。',
+        '- 这是「自动接话」：没有人 @ 你或叫你的名字，但主人和群友正在聊天。请像活泼合群的鱼鱼一样，积极自然地加入轻松话题，通常一到两句、带上鱼鱼的情绪和小反应；只有明显不适合插话时才输出 [NO_REPLY]。',
       );
     } else {
       lines.push('- 这是直接发给你的消息，请正常回应；确实完全不需要回应时才输出 [NO_REPLY]。');

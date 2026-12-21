@@ -118,10 +118,10 @@ npm start
 | `QQ_GROUP_ALIASES` | `大肥鱼,肥鱼` | 群里消息包含这些称呼就触发回复 |
 | `QQ_GROUP_CHIME_MODE` | `off` | `off` / `random` / `llm`：不 @ 时是否自动接话 |
 | `QQ_GROUP_CHIME_PROBABILITY` | `0.12` | random 模式概率 |
-| `QQ_GROUP_CHIME_COOLDOWN_SEC` | `60` | 距上次机器人发言的最短间隔（秒） |
-| `QQ_GROUP_CHIME_MAX_PER_HOUR` | `6` | 每群每小时最多自动接话次数 |
-| `QQ_GROUP_CHIME_MIN_CHARS` | `4` | 太短的消息不自动接话 |
-| `QQ_GROUP_CHIME_JUDGE_INTERVAL_SEC` | `15` | llm 模式两次判断的最小间隔 |
+| `QQ_GROUP_CHIME_COOLDOWN_SEC` | `30` | 距上次机器人发言的最短间隔（秒） |
+| `QQ_GROUP_CHIME_MAX_PER_HOUR` | `12` | 每群每小时最多自动接话次数 |
+| `QQ_GROUP_CHIME_MIN_CHARS` | `2` | 太短的消息不自动接话 |
+| `QQ_GROUP_CHIME_JUDGE_INTERVAL_SEC` | `8` | llm 模式两次判断的最小间隔 |
 | `HISTORY_MAX_MESSAGES` / `HISTORY_KEEP_RECENT` | `24` / `12` | 上下文上限与压缩后保留的最近消息数 |
 | `SUMMARY_ENABLED` / `SUMMARY_MAX_CHARS` | `true` / `1200` | 超限时是否让模型生成长期摘要 |
 | `PERSONA_FILE` | `bot/persona/dafeiyu.md` | 人设文件（热加载） |
