@@ -718,6 +718,16 @@ function makeTestStickers() {
       use: '夸可爱时',
       desc: '电棍配字可爱滴捏',
     },
+    {
+      id: '超时空辉夜姬/辉夜姬-0001',
+      pack: '超时空辉夜姬',
+      name: '辉夜姬-0001',
+      file: 'gif/9.gif',
+      emotion: '其他',
+      tags: ['超时空辉夜姬', '辉夜姬', '超かぐや姫', 'かぐや', '可爱', '贴贴', '日常'],
+      use: '聊到超时空辉夜姬时',
+      desc: '超时空辉夜姬表情包',
+    },
   ];
   for (const item of items) {
     const file = path.join(dir, ...item.file.split('/'));
@@ -752,6 +762,7 @@ test('表情包：模型带 [表情:关键词] 时挑本地表情，正文/历�
   assert.match(systemPrompt, /不要每句都加/);
   assert.match(systemPrompt, /GPT娘/);
   assert.match(systemPrompt, /电棍/);
+  assert.match(systemPrompt, /超时空辉夜姬/);
 
   let session = await sessions.load('c2c', 'owner-1');
   assert.equal(session.messages[1].content, '好耶，鱼鱼也来围观～\n[表情:吃瓜]');
@@ -811,7 +822,7 @@ test('表情包指令：/表情 或 /sticker 直接发图且不调用模型，�
   const help = await brain.handle(c2cEvent('/help'));
   assert.match(help.reply, /\/表情 \[关键词\]/);
   const status = await brain.handle(c2cEvent('/status'));
-  assert.match(status.reply, /表情包：开（已加载 5 张）/);
+  assert.match(status.reply, /表情包：开（已加载 6 张）/);
 });
 
 test('表情包：/表情 电棍 xxx（及 Otto 别名/语境）从电棍套组挑图', async () => {
@@ -842,6 +853,33 @@ test('表情包：/表情 电棍 xxx（及 Otto 别名/语境）从电棍套组�
     assert.equal(r.sticker.pack, '电棍');
     assert.equal(r.sticker.name, '急眼');
     assert.match(fake.chatCalls()[0].messages[0].content, /\[表情:电棍/);
+  }
+});
+
+test('表情包：超时空辉夜姬套组（/表情 辉夜姬 xxx 与上下文触发）', async () => {
+  for (const cmd of ['/表情 超时空辉夜姬 可爱', '/表情 辉夜姬 贴贴', '/表情 超かぐや姫', '/sticker kaguya']) {
+    const { brain } = makeBrain({ llm: new FakeLLM('x'), stickers: makeTestStickers() });
+    const r = await brain.handle(c2cEvent(cmd));
+    assert.equal(r.reply, '', cmd);
+    assert.equal(r.sticker.pack, '超时空辉夜姬', cmd);
+    assert.equal(r.sticker.name, '辉夜姬-0001', cmd);
+  }
+  {
+    const { brain } = makeBrain({ llm: new FakeLLM('x'), stickers: makeTestStickers() });
+    const r = await brain.handle(c2cEvent('/表情 可爱'));
+    assert.notEqual(r.sticker.pack, '超时空辉夜姬'); // 普通关键词默认不混入辉夜姬套组
+  }
+  {
+    const llm = new FakeLLM('辉夜姬超可爱[表情:可爱]');
+    const { brain } = makeBrain({ llm, stickers: makeTestStickers() });
+    const r = await brain.handle(c2cEvent('超时空辉夜姬里的辉夜姬好可爱'));
+    assert.equal(r.reply, '辉夜姬超可爱');
+    assert.equal(r.sticker.pack, '超时空辉夜姬');
+  }
+  {
+    const { brain } = makeBrain({ llm: new FakeLLM('x'), stickers: makeTestStickers() });
+    const help = await brain.handle(c2cEvent('/help'));
+    assert.match(help.reply, /超时空辉夜姬/);
   }
 });
 

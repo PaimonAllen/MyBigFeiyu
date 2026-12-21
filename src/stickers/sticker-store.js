@@ -64,6 +64,7 @@ const SYNONYMS = {
 const PACK_ALIASES = [
   { pack: '大肥鱼和GPT娘', re: /chatgpt|gpt娘|gpt|openai|白龙|双人|两人/i },
   { pack: '电棍', re: /电棍|otto|稳健棍|吉吉国王|侯国玉|吉吉国民|吉吉国/i },
+  { pack: '超时空辉夜姬', re: /超时空辉夜姬|超かぐや姫|かぐや姫|辉夜姬|kaguya/i },
 ];
 
 /** 回复语境里的常见词 → 情绪（只做小幅加分，避免压过显式关键词） */

@@ -17,6 +17,8 @@ npm-debug.log*
 /bot/assets/stickers/nekowhale/gif/
 # 电棍（Otto）表情包媒体文件仅供本地个人使用，版权归原作者/权利人所有，不随仓库分发
 /bot/assets/stickers/otto/media/
+# 超时空辉夜姬表情包（约 1GB，版权归电影制作委员会/原作者所有）仅本地保存，不随仓库分发
+/bot/assets/stickers/kaguya/media/
 
 # 本地运行时与日志
 /data/
