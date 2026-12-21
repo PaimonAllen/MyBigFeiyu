@@ -18,6 +18,38 @@ const GOOGLE_QUERY_AI =
   encodeURIComponent('人工智能 OR 大模型 OR OpenAI OR Anthropic OR DeepSeek OR 英伟达') +
   '&hl=zh-CN&gl=CN&ceid=CN:zh-Hans';
 
+function normalizeKeyword(keyword) {
+  return String(keyword ?? '').trim().replace(/\s+/g, ' ').slice(0, 60);
+}
+
+function keywordTerms(keyword) {
+  return normalizeKeyword(keyword).toLowerCase().split(/\s+/).filter(Boolean);
+}
+
+/** 关键词新闻检索：用 Google 新闻 RSS 按关键词 + AI 上下文搜索 */
+export function buildAiKeywordFeedUrl(keyword) {
+  const kw = normalizeKeyword(keyword);
+  const query = `${kw} AI OR 人工智能 OR 大模型`;
+  return (
+    'https://news.google.com/rss/search?q=' +
+    encodeURIComponent(query) +
+    '&hl=zh-CN&gl=CN&ceid=CN:zh-Hans'
+  );
+}
+
+/** 关键词匹配评分：3=全部词命中标题，2=全部词命中标题/摘要/来源，1=部分命中，0=未命中 */
+export function keywordMatchScore(item, keyword) {
+  const terms = keywordTerms(keyword);
+  if (terms.length === 0) return 0;
+  const title = String(item?.title || '').toLowerCase();
+  const text = `${title} ${String(item?.desc || '').toLowerCase()} ${String(item?.source || '').toLowerCase()}`;
+  if (terms.every((term) => title.includes(term))) return 3;
+  if (terms.every((term) => text.includes(term))) return 2;
+  const hit = terms.filter((term) => text.includes(term)).length;
+  if (hit > 0) return 1 + hit / (terms.length + 1);
+  return 0;
+}
+
 export const HOT_FEEDS = [
   {
     name: 'Google 新闻',
@@ -230,9 +262,14 @@ export class NewsFetcher {
 
   /**
    * 今日核爆：抓取 AI 新闻源，过滤广告/政策/非进展内容，按时间排序后随机挑一条。
+   * 传入 keyword 时额外通过 Google 新闻 RSS 按关键词检索，并只保留相关结果。
    */
-  async pickAiNews() {
-    const groups = await this.collect(this.aiFeeds);
+  async pickAiNews(keyword = '') {
+    const kw = normalizeKeyword(typeof keyword === 'string' ? keyword : keyword?.keyword || '');
+    const feeds = kw
+      ? [{ name: 'Google 新闻关键词', url: buildAiKeywordFeedUrl(kw), max: 20 }, ...this.aiFeeds]
+      : this.aiFeeds;
+    const groups = await this.collect(feeds);
     const now = this.now();
     const seen = new Set();
     const all = [];
@@ -244,6 +281,29 @@ export class NewsFetcher {
         all.push({ ...item, feed: item.feed || feed.name });
       }
     }
+    const isRecent = (it) =>
+      it.ts === null || (it.ts <= now + 24 * 3600_000 && now - it.ts <= 72 * 3600_000);
+
+    if (kw) {
+      const scored = all
+        .map((it) => ({ ...it, keywordScore: keywordMatchScore(it, kw) }))
+        .filter((it) => it.title.length >= 6 && it.keywordScore > 0);
+      if (scored.length === 0) return null;
+      const strong = scored.filter((it) => it.keywordScore >= 2);
+      const base = strong.length > 0 ? strong : scored;
+      let candidates = base.filter((it) => isAiProgressNews(it));
+      if (candidates.length === 0) {
+        candidates = base.filter((it) => !AI_BAN_RE.test(`${it.title} ${it.desc}`));
+      }
+      if (candidates.length === 0) candidates = base;
+      const recent = candidates.filter(isRecent);
+      const poolBase = recent.length > 0 ? recent : candidates;
+      poolBase.sort(
+        (a, b) => b.keywordScore - a.keywordScore || (b.ts ?? 0) - (a.ts ?? 0),
+      );
+      return this.pickFromPool(poolBase.slice(0, 8));
+    }
+
     let candidates = all.filter((it) => it.title.length >= 6 && isAiProgressNews(it));
     if (candidates.length === 0) {
       // 放宽过滤再试一次（仍保持 AI 关键词，只去掉屏蔽词限制）
@@ -253,8 +313,6 @@ export class NewsFetcher {
     }
     if (candidates.length === 0) return null;
 
-    const isRecent = (it) =>
-      it.ts === null || (it.ts <= now + 24 * 3600_000 && now - it.ts <= 72 * 3600_000);
     const recent = candidates.filter(isRecent);
     const poolBase = recent.length > 0 ? recent : candidates;
     poolBase.sort((a, b) => (b.ts ?? 0) - (a.ts ?? 0));

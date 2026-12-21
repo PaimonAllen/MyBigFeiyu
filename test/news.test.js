@@ -2,11 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   NewsFetcher,
+  buildAiKeywordFeedUrl,
   buildAiNukeMessages,
   buildHotNewsMessages,
   cleanNewsText,
   isAiProgressNews,
   isHeavyNews,
+  keywordMatchScore,
   parseRssItems,
 } from '../src/news.js';
 
@@ -166,6 +168,87 @@ test('NewsFetcher.pickAiNews：多源合并去重、过滤广告/政策、按时
   const callsBefore = fetchImpl.calls.length;
   await fetcher.pickAiNews();
   assert.equal(fetchImpl.calls.length, callsBefore); // 5 分钟内使用缓存
+});
+
+test('NewsFetcher.pickAiNews(keyword)：按关键词检索 AI 新闻、相关度优先、无匹配返回 null', async () => {
+  const keywordXml = rss([
+    {
+      title: 'OpenAI 发布新视频模型，支持长镜头生成',
+      link: 'https://g.test/1',
+      desc: 'AI 视频生成能力升级',
+      pub: 'Mon, 21 Dec 2026 11:00:00 GMT',
+    },
+    {
+      title: 'OpenAI 宣布与云厂商扩大合作',
+      link: 'https://g.test/2',
+      desc: '企业级 AI 服务',
+      pub: 'Mon, 21 Dec 2026 10:00:00 GMT',
+    },
+    {
+      title: '某公司发布 AI 助手',
+      link: 'https://g.test/3',
+      desc: '功能与 OpenAI 类似',
+      pub: 'Mon, 21 Dec 2026 09:00:00 GMT',
+    },
+    {
+      title: '英伟达发布新一代芯片',
+      link: 'https://g.test/4',
+      desc: '算力继续提升',
+      pub: 'Mon, 21 Dec 2026 08:00:00 GMT',
+    },
+  ]);
+  const qbitai = rss([
+    {
+      title: 'OpenAI 投资新机器人公司',
+      link: 'https://q.test/kw',
+      desc: '布局具身智能',
+      pub: 'Mon, 21 Dec 2026 12:00:00 GMT',
+    },
+  ]);
+  const fetchImpl = fakeFetch({ 'news.google.com': keywordXml, 'qbitai.test': qbitai });
+  const fetcher = new NewsFetcher({
+    fetchImpl,
+    random: () => 0,
+    now: () => Date.parse('2026-12-21T13:00:00Z'),
+    aiFeeds: [{ name: '量子位', url: 'https://qbitai.test/feed', max: 10 }],
+  });
+
+  // 关键词 feed 的 Google 新闻检索 URL
+  const url = buildAiKeywordFeedUrl('OpenAI');
+  assert.match(url, /news\.google\.com\/rss\/search\?q=/);
+  assert.match(decodeURIComponent(url), /OpenAI AI OR 人工智能 OR 大模型/);
+
+  const item = await fetcher.pickAiNews('OpenAI');
+  assert.match(item.title, /OpenAI/);
+  assert.equal(item.title, 'OpenAI 投资新机器人公司'); // 同为标题命中时选最新
+  assert.ok(
+    fetchImpl.calls.some(
+      (u) => u.includes('news.google.com/rss/search') && decodeURIComponent(u).includes('OpenAI'),
+    ),
+  );
+
+  // 多词关键词：全部命中标题的优先于只命中部分词的
+  const multi = new NewsFetcher({
+    fetchImpl: fakeFetch({ 'news.google.com': keywordXml, 'qbitai.test': qbitai }),
+    random: () => 0,
+    now: () => Date.parse('2026-12-21T13:00:00Z'),
+    aiFeeds: [{ name: '量子位', url: 'https://qbitai.test/feed', max: 10 }],
+  });
+  const video = await multi.pickAiNews('OpenAI 视频');
+  assert.equal(video.title, 'OpenAI 发布新视频模型，支持长镜头生成');
+
+  // 完全没有关键词匹配 → null（不返回无关新闻）
+  assert.equal(await fetcher.pickAiNews('量子纠缠火星殖民'), null);
+  // 空关键词保持原有行为（不请求关键词 feed）
+  const callsBefore = fetchImpl.calls.length;
+  const generic = await fetcher.pickAiNews();
+  assert.ok(generic);
+  assert.equal(fetchImpl.calls.length, callsBefore);
+
+  assert.equal(keywordMatchScore({ title: 'OpenAI 发布视频模型', desc: '' }, 'OpenAI 视频'), 3);
+  assert.equal(keywordMatchScore({ title: 'OpenAI 新消息', desc: '支持视频' }, 'OpenAI 视频'), 2);
+  assert.equal(keywordMatchScore({ title: 'OpenAI 新消息', desc: '' }, 'OpenAI 视频') > 0, true);
+  assert.equal(keywordMatchScore({ title: '普通芯片新闻', desc: '' }, 'OpenAI'), 0);
 });
 
 test('NewsFetcher 抓取失败/无可用结果时返回 null；提示词包含来源与风格约束', async () => {

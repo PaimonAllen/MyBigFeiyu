@@ -1402,6 +1402,55 @@ test('指令：/天气 城市名 查询当前与今日天气，支持别名/用�
   assert.match(menu.reply, /\/天气 城市名/);
 });
 
+test('指令：/今日核爆 [关键词] 关键词检索 AI 新闻', async () => {
+  const calls = [];
+  const news = {
+    async pickAiNews(keyword) {
+      calls.push(keyword);
+      if (keyword === '不存在词') return null;
+      return {
+        title: `${keyword || 'AI'} 重大进展`,
+        desc: '真实新闻摘要',
+        source: '量子位',
+        link: 'https://example.test/ai-keyword',
+      };
+    },
+    async pickHotNews() {
+      return null;
+    },
+  };
+  const llm = new FakeLLM('核弹瘫坐快讯');
+  const { brain } = makeBrain({ llm, news });
+
+  const r = await brain.handle(c2cEvent('/今日核爆 OpenAI'));
+  assert.equal(calls[0], 'OpenAI');
+  assert.equal(r.meta.keyword, 'OpenAI');
+  assert.match(r.reply, /核弹瘫坐快讯/);
+  assert.match(r.reply, /事实来源：量子位/);
+  assert.match(llm.callsFor('ai-nuke-news')[0].messages[1].content, /OpenAI 重大进展/);
+
+  const r2 = await brain.handle(c2cEvent('/核爆 机器人 视频'));
+  assert.equal(calls[1], '机器人 视频');
+  assert.equal(r2.meta.keyword, '机器人 视频');
+  assert.match(r2.reply, /事实来源：量子位/);
+
+  // 关键词无结果时明确提示，不拿无关新闻凑数
+  const r3 = await brain.handle(c2cEvent('/今日核爆 不存在词'));
+  assert.equal(calls[2], '不存在词');
+  assert.match(r3.reply, /没有扒到和「不存在词」相关的 AI 新闻/);
+  assert.equal(r3.meta.error, true);
+  assert.equal(r3.meta.keyword, '不存在词');
+
+  // 不带关键词时保持原行为
+  const r4 = await brain.handle(c2cEvent('/今日核爆 '));
+  assert.equal(calls[3], undefined);
+  assert.equal('keyword' in r4.meta, false);
+  assert.match(r4.reply, /核弹瘫坐快讯/);
+
+  const menu = await brain.handle(c2cEvent('/菜单'));
+  assert.match(menu.reply, /\/今日核爆 \[关键词\]/);
+});
+
 test('指令：/今日新闻 与 /今日核爆 抓取新闻并改写，附来源，失败时降级', async () => {
   const hotItem = {
     title: '“蛟龙”号迭代升级后7000米级海试成功',

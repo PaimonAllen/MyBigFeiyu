@@ -508,7 +508,7 @@ export class BigFeiyuBrain {
       '/表情N张 [关键词] — 批量发表情（N=1~30，如 /表情10张 奶龙）：逐张发送 N 张原始表情（原图可单独保存；官方 API 不支持一条消息多张图）',
       '/贴吧笑话 [主题] — 让大肥鱼模仿百度贴吧老哥极其抽象的风格现编一个笑话（可带主题，如 /贴吧笑话 加班、/贴吧笑话 相亲）',
       '/今日新闻 — 自动扒一条今天稍微有点热度的新闻，用鱼鱼口吻简短分享（过滤沉重/敏感内容）',
-      '/今日核爆 — 自动扒一条 AI 进展新闻，用「新智元 / 核弹瘫坐」的夸张整活风格改写（附真实来源）',
+      '/今日核爆 [关键词] — 自动扒一条 AI 进展新闻（可带关键词检索，如 /今日核爆 OpenAI、/今日核爆 机器人），用「新智元 / 核弹瘫坐」的夸张整活风格改写（附真实来源）',
       '/天气 城市名 — 查询全球城市/区县当前天气与今天/明天/后天预报（支持模糊匹配与联网搜索兜底，如 /天气 北京、/天气 杭州西湖区、/天气 姜堰；也支持 /weather 城市名）',
       '/修改人设 [人设名] — 主人专用：查看/切换机器人人设（默认大肥鱼；/修改人设 哈基米 切换为哈基米并同步默认表情包与本地形象；/修改人设 默认 还原大肥鱼；不清空记忆）',
       '/reset — 清空当前会话上下文与记忆摘要（保留经验笔记和群活跃度；群聊仅主人可用）',
@@ -736,18 +736,25 @@ export class BigFeiyuBrain {
             meta: { command: commandName, error: true },
           };
         }
+        const keyword = isNuke
+          ? truncateText((cmd.rest || '').trim().replace(/\s+/g, ' '), 40).trim()
+          : '';
         let item = null;
         try {
-          item = isNuke ? await this.news.pickAiNews() : await this.news.pickHotNews();
+          item = isNuke
+            ? await this.news.pickAiNews(keyword || undefined)
+            : await this.news.pickHotNews();
         } catch (err) {
           this.logger?.warn?.(`[news] 抓取新闻失败：${err?.message || err}`);
         }
         if (!item) {
           return {
             reply: isNuke
-              ? 'AI 圈今天暂时没炸……新闻源没扒到，等会儿再试试？'
+              ? keyword
+                ? `没有扒到和「${keyword}」相关的 AI 新闻呢…换个关键词试试？（例如 /今日核爆 OpenAI、/今日核爆 机器人）`
+                : 'AI 圈今天暂时没炸……新闻源没扒到，等会儿再试试？'
               : '今天的新闻源集体摸了……等会儿再试试？',
-            meta: { command: commandName, error: true },
+            meta: { command: commandName, error: true, ...(keyword ? { keyword } : {}) },
           };
         }
         const messages = isNuke ? buildAiNukeMessages(item) : buildHotNewsMessages(item);
@@ -780,6 +787,7 @@ export class BigFeiyuBrain {
               model: result.model || this.config.llm.model,
               source: item.source,
               url: item.link,
+              ...(keyword ? { keyword } : {}),
             },
           };
         } catch (err) {
@@ -791,7 +799,13 @@ export class BigFeiyuBrain {
             : `${item.title}${item.desc ? `\n${item.desc}` : ''}`;
           return {
             reply: truncateText(`${raw}\n\n${sourceLine}`, 1200),
-            meta: { command: commandName, fallback: true, source: item.source, url: item.link },
+            meta: {
+              command: commandName,
+              fallback: true,
+              source: item.source,
+              url: item.link,
+              ...(keyword ? { keyword } : {}),
+            },
           };
         }
       }
