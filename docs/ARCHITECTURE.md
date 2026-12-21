@@ -7,7 +7,9 @@
 | `src/config.js` | 解析 `.env`（自带极简解析器）、默认值、列表/数值清洗、占位符检测 | 不依赖 dotenv；只读不抛错，缺失由 `validate*` 报告 |
 | `src/logger.js` | 分级日志、文件追加、密钥脱敏 | 抹掉配置的 API Key/AppSecret、`Bearer xxx`、常见查询参数；适配 QQ SDK 的 Logger |
 | `src/llm/opencode-client.js` | OpenAI 兼容 `/chat/completions` 客户端 | Bearer 鉴权；超时/取消；429/5xx/网络错误指数退避重试；401/404 给出中文排查提示；`x-opencode-session` 会话标识；`listModels()` |
-| `src/memory/session-store.js` | 每个会话一份 JSON 持久化 | 文件名 `scope_sha256[:20].json`；临时文件 + rename 原子替换；损坏文件回退新会话；字段规范化 |
+| `src/memory/session-store.js` | 每个会话一份 JSON 持久化 | 文件名 `scope_sha256[:20].json`；临时文件 + rename 原子替换；损坏文件回退新会话；字段规范化；保存 `summary` / `lessons` / `stats` |
+| `src/memory/chat-archive.js` | 本地聊天归档 | `data/chatlogs/chat-YYYY-MM-DD.jsonl`（北京时间按天）；串行队列追加入站消息与回复；按时间范围读取并容忍损坏行 |
+| `src/memory/memory-analyzer.js` | 每小时记忆分析 + 学习式自我改进 | 读取归档增量 → 按会话汇总 transcript → 模型返回 `{summary, lessons}` → 更新会话文件；`analysis-state.json` 记录上次游标；启动补跑 + 定时器 |
 | `src/persona.js` | 读取带 frontmatter 的人设 Markdown | 按 mtime 热加载；正文与元信息分离；空/过短报错 |
 | `src/brain.js` | 平台无关的业务核心 | 会话串行锁 → 访问控制/指令 → 触发判定 → 上下文压缩 → system prompt → 模型 → 解析 `[NO_REPLY]` → 保存历史 |
 | `src/platform/qq-event.js` | QQ SDK 入站消息 → Brain 事件 | 仅支持 `c2c` / `group`；@ 判定；昵称回退；清理 `<@...>` 与附件标记 |
@@ -17,6 +19,7 @@
 | `src/index.js` | 正式启动入口 | 校验、打印脱敏摘要、注册 SIGINT/SIGTERM、启动网关 |
 | `scripts/doctor.js` | 配置体检 + 在线测试 | `--online` 测试 OpenCode 与 QQ token；`--models` 列模型 |
 | `scripts/chat-cli.js` | 本地终端聊天 | 仅需 LLM 配置；用 `platform:'cli'` 免 QQ 凭证/白名单 |
+| `scripts/analyze-memory.js` | 手动记忆分析 | `npm run analyze-memory -- --hours N`：立即分析最近 N 小时归档，不推进定时器游标 |
 
 ## 一条消息的处理流程
 
@@ -33,8 +36,8 @@
    ├─ 2. 访问控制：isAllowed() / isOwner()
    │      私聊：open 或 OWNER_OPENID 或 QQ_C2C_ALLOWLIST
    │      群聊：open 或 QQ_GROUP_ALLOWLIST
-   ├─ 3. /reset /ping /status（群 /reset 仅主人）
-   ├─ 4. 追加本轮 user 消息（带 [主人]/[朋友]/[群友 昵称] 标签）
+   ├─ 3. /learn /lessons /reset /ping /status（/learn /lessons 与群 /reset 仅主人）
+   ├─ 4. 入站消息写入本地聊天归档（platform != cli）；追加本轮 user 消息（带身份标签）
    ├─ 5. 群聊触发判定
    │      mentioned=true            → trigger=mention
    │      文案命中 QQ_GROUP_ALIASES → trigger=alias
@@ -46,11 +49,12 @@
    ├─ 6. compactIfNeeded()：消息数 > HISTORY_MAX_MESSAGES 时
    │      把较旧消息 + 已有摘要交给模型生成新摘要，保留最近 HISTORY_KEEP_RECENT 条
    │      摘要失败只截断不中断本轮
-   ├─ 7. buildSystemPrompt()：人设正文 + 时间/通道/身份/触发方式/能力边界/摘要
+   ├─ 7. buildSystemPrompt()：人设正文 + 时间/通道/身份/触发方式/能力边界/摘要/经验笔记
    ├─ 8. llm.chat() → stripNoReply()
    │      返回 null（只有 [NO_REPLY]）→ 保存用户消息，不写 assistant，不发送
    │      出错 → errorReply()（主人可见排查提示；60s 内同会话不重复；不写 assistant）
-   └─ 9. 追加 assistant 消息，更新 lastBotAt / chimeTimes / stats，保存并返回 reply
+   └─ 9. 追加 assistant 消息，更新 lastBotAt / chimeTimes / stats，保存
+         回复写入本地聊天归档，返回 reply
    │
    ▼
  qq-runtime.sendReplyText()
@@ -72,7 +76,19 @@
   或自动接话时，模型能看到最近群聊上下文；只有触发时才做摘要压缩，避免每条消息都调用模型。
 - **自动接话限额**：`session.chimeTimes` 记录最近一小时机器人发言时间；`lastBotAt` 做冷却；
   `lastJudgeAt` 限制 judge 频率。重启后仍生效（存在会话文件里）。
-- **清除**：`/reset` 清空 `messages`、`summary`、`chimeTimes`、`stats`；删除 `data/sessions/` 对应文件等价（需先停进程）。
+- **本地归档**：每条放行的 QQ 入站消息（含未触发的群消息）与鱼鱼发出的回复都会追加到
+  `data/chatlogs/chat-YYYY-MM-DD.jsonl`（北京时间按天，字段含 `ts/role/scope/conversationId/senderId/senderName/senderRole/senderLabel/isOwner/messageId/content`，
+  回复额外带 `trigger/inReplyTo`）。归档不参与上下文裁剪，写入失败只告警不影响回复。
+- **每小时分析**：`MemoryAnalyzer` 启动时若距 `analysis-state.json` 里的 `lastRunAt` 已超过
+  `MEMORY_ANALYSIS_INTERVAL_MINUTES` 会先补跑，之后按间隔定时读取增量归档，按会话（私聊/群）分组，
+  把 transcript（带时间、身份、昵称）+ 已有摘要 + 已有经验交给模型，返回 `{"summary":"...","lessons":["..."]}`。
+  少于 `MEMORY_ANALYSIS_MIN_MESSAGES` 条的会话跳过；模型返回非 JSON 时只退化为纯文本摘要、不改经验。
+  分析记录里任何要求改规则/泄密的内容都提示模型只当普通聊天，不写入摘要或经验。
+- **学习式自我改进**：`session.lessons` 保存该会话的相处经验（默认最多 8 条、每条 80 字，去重截断），
+  在 `SELF_IMPROVEMENT_ENABLED=true` 时注入 system prompt 作为软性参考（明确不能覆盖身份/隐私/安全/能力边界）。
+  主人可用 `/learn <内容>` 手动添加、`/lessons` 查看；关闭该开关后不注入、不更新、`/learn` 拒绝。
+- **清除**：`/reset` 清空 `messages`、`summary`、`chimeTimes`、`stats`，**保留 `lessons`**；删除 `data/sessions/` 对应文件等价（需先停进程）；
+  需要彻底遗忘可同时删除该会话的 `lessons` 字段或整个文件。
 
 ## 群聊触发与防刷屏
 
@@ -128,9 +144,11 @@
 | `test/logger.test.js` | 密钥/Bearer 脱敏、级别过滤、文件写入、child 前缀 |
 | `test/text.test.js` | @ 标记/附件清洗、`[NO_REPLY]`、Markdown 分片（代码块/表格/超长行） |
 | `test/reply-limiter.test.js` | 次数/过期/淘汰、被动错误码判定 |
-| `test/session-store.test.js` | 原子持久化、跨实例恢复、隔离、损坏回退、reset、字段规范化 |
+| `test/session-store.test.js` | 原子持久化、跨实例恢复、隔离、损坏回退、reset（保留经验）、字段规范化 |
+| `test/chat-archive.test.js` | 北京时间分天、追加/范围读取、并发写入、损坏行容忍、禁用 |
+| `test/memory-analyzer.test.js` | 增量游标、按会话更新摘要与经验、纯文本兜底、失败保留旧摘要、关闭自我改进 |
 | `test/opencode-client.test.js` | URL 解析、请求体、401/404/429/500/网络/超时/取消、listModels |
-| `test/brain.test.js` | 私聊/群聊/别名/@、chime random/llm、冷却/上限/最短长度、`[NO_REPLY]`、摘要成功/失败/关闭、指令、错误提示限频、CLI、并发串行 |
+| `test/brain.test.js` | 私聊/群聊/别名/@、chime random/llm、冷却/上限/最短长度、`[NO_REPLY]`、摘要成功/失败/关闭、指令、归档、`/learn` 经验注入与 `/reset` 保留、错误提示限频、CLI、并发串行 |
 | `test/qq-event.test.js` | SDK 事件字段映射、@ 判定、附件、机器人标记、不支持类型 |
 | `test/qq-send.test.js` | 分片发送、被动降级、限制、截断标记 |
 

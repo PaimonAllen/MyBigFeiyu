@@ -22,10 +22,13 @@
 | 人设 | `bot/persona/dafeiyu.md`（可热改，保存后下一条消息生效）；蓝色大肥鱼「鱼鱼」：阳光活泼、软萌亲近的小鲸鱼娘女仆，称呼与语气随主人/群友身份区分 |
 | 头像与角色素材 | `bot/assets/avatar.png`（640×640 可爱大肥鱼头像）；`bot/assets/big-blue-fish/` 常服/冬装立绘、图标、预览图、动作清单；完整 440 段 WebM 动作约 943MB，按需用脚本下载 |
 | 记忆 | 每个私聊用户 / 每个群独立 JSON 会话；上下文超限自动让模型压缩为长期摘要；重启后保留 |
+| 本地聊天归档 | 所有放行会话的入站消息与鱼鱼回复追加保存到 `data/chatlogs/chat-YYYY-MM-DD.jsonl`（北京时间按天分文件，不参与上下文裁剪） |
+| 每小时记忆分析 | 后台定时读取上次分析后的新归档，按会话更新长期摘要与「相处经验笔记」；启动时若距上次已满一小时会自动补跑 |
+| 学习式自我改进 | 分析器从聊天里总结相处偏好（称呼/语气/长短/话题/雷区）写入经验笔记，之后对话作为软性参考注入；主人可用 `/learn` 手动教、`/lessons` 查看 |
 | 群聊触发 | @ 必回；消息包含称呼（默认「大肥鱼 / 肥鱼」）必回；其余可配置 `QQ_GROUP_CHIME_MODE=random` 或 `llm` 自动接话 |
 | 防刷屏 | 自动接话有概率、冷却时间、每小时上限、最短长度、判断间隔；支持回复分片与长度上限 |
 | 被动回复规则 | 自动跟踪每条消息最多 4 次被动回复；超限/过期自动降级为主动消息；群/私聊都安全 |
-| 指令 | `/id` `/help` `/ping` `/status` `/reset` |
+| 指令 | `/id` `/help` `/ping` `/status` `/reset` `/learn` `/lessons` |
 | 本地工具 | `npm run doctor`（体检 + `--online` 真连测试）；`npm run chat`（终端里直接和大肥鱼聊天，不需要 QQ 凭证） |
 | 安全 | 私聊/群聊白名单（默认关闭陌生人）；日志密钥脱敏；`.env` / `data/` / `logs/` 全部 gitignore |
 
@@ -47,7 +50,9 @@ MyBigFeiyu（Node.js）
    ├─ 指令：/reset、/ping、/status
    ├─ 触发：@ / 叫名字 / random 或 llm 自动接话（冷却 + 每小时上限）
    ├─ 记忆：data/sessions/*.json；超过上限自动生成长期摘要
-   ├─ 人设：bot/persona/dafeiyu.md + 本轮运行信息 + 记忆摘要
+   ├─ 聊天归档：data/chatlogs/chat-YYYY-MM-DD.jsonl（所有放行会话入站 + 回复）
+   ├─ 每小时分析：MemoryAnalyzer 定时读新归档 → 更新摘要 + 经验笔记（学习式自我改进）
+   ├─ 人设：bot/persona/dafeiyu.md + 本轮运行信息 + 记忆摘要 + 经验笔记
    └─ 模型：OpenCode API（OpenAI 兼容 /chat/completions，自备 Key）
    │
    ▼
@@ -124,6 +129,11 @@ npm start
 | `QQ_GROUP_CHIME_JUDGE_INTERVAL_SEC` | `8` | llm 模式两次判断的最小间隔 |
 | `HISTORY_MAX_MESSAGES` / `HISTORY_KEEP_RECENT` | `24` / `12` | 上下文上限与压缩后保留的最近消息数 |
 | `SUMMARY_ENABLED` / `SUMMARY_MAX_CHARS` | `true` / `1200` | 超限时是否让模型生成长期摘要 |
+| `CHAT_ARCHIVE_ENABLED` / `CHAT_ARCHIVE_DIR` | `true` / `data/chatlogs` | 是否把放行会话的聊天与回复归档到本地 JSONL |
+| `MEMORY_ANALYSIS_ENABLED` / `MEMORY_ANALYSIS_INTERVAL_MINUTES` | `true` / `60` | 是否定时分析归档并更新记忆/经验，以及间隔（分钟） |
+| `MEMORY_ANALYSIS_MIN_MESSAGES` | `2` | 一个会话在分析窗口内至少多少条记录才调用模型 |
+| `SELF_IMPROVEMENT_ENABLED` | `true` | 学习式自我改进：分析维护经验笔记并注入对话；关闭后 `/learn` 不可用且不注入 |
+| `LESSONS_MAX_ITEMS` / `LESSONS_MAX_CHARS` | `8` / `80` | 每个会话经验笔记的最大条数与单条字数上限 |
 | `PERSONA_FILE` | `bot/persona/dafeiyu.md` | 人设文件（热加载） |
 | `REPLY_CHUNK_LIMIT` / `REPLY_MAX_CHUNKS` | `1800` / `4` | 长回复切分上限与最多发送段数 |
 | `LOG_LEVEL` / `LOG_CONTENT` | `info` / `false` | 日志级别；默认不记录聊天正文 |
@@ -137,19 +147,31 @@ npm start
 | `/id` | 返回当前发送者 openid、会话 openid 和该填到哪个配置项 | 任何人（首次配置用） |
 | `/help` | 显示指令列表 | 任何人 |
 | `/ping` | 返回 `pong 🐟` | 放行的会话 |
-| `/status` | 显示会话类型、模型、上下文条数、摘要长度等 | 放行的会话 |
-| `/reset` | 清空当前会话上下文 + 记忆摘要 | 私聊：放行用户；群聊：仅主人 |
+| `/status` | 显示会话类型、模型、上下文条数、摘要长度、经验笔记数量与归档/分析开关 | 放行的会话 |
+| `/reset` | 清空当前会话上下文 + 记忆摘要（**保留经验笔记**） | 私聊：放行用户；群聊：仅主人 |
+| `/learn <内容>` | 教鱼鱼一条本会话的相处偏好，写入经验笔记 | 仅主人 |
+| `/lessons` | 查看本会话当前的经验笔记 | 仅主人 |
 
 未知的 `/xxx` 会当普通消息交给模型。
+
+### 手动触发一次记忆分析
+
+后台每小时会自动分析；也可以随时手动跑最近 N 小时（默认 1 小时，不推进定时器游标）：
+
+```powershell
+npm run analyze-memory -- --hours 1
+```
 
 ---
 
 ## 数据与隐私
 
 - `.env`：只放本机，已被 `.gitignore` 排除；`doctor` / 日志都会对密钥脱敏。
-- `data/sessions/`：每个私聊用户 / 每个群一个 JSON 文件，保存最近上下文与摘要；删除某个文件即可清空对应记忆（或发 `/reset`）。
+- `data/sessions/`：每个私聊用户 / 每个群一个 JSON 文件，保存最近上下文、摘要与经验笔记；删除某个文件即可清空对应记忆（或发 `/reset`）。
+- `data/chatlogs/chat-YYYY-MM-DD.jsonl`：**本地完整聊天归档**（放行会话的入站消息 + 鱼鱼回复，按北京时间分天，每行一条 JSON）。它不会参与对话上下文裁剪，只用于本地留存和每小时记忆分析；已被 `.gitignore` 排除，不会上传到 Git。注意：入站消息本身会按原流程发给模型（以及 QQ 官方服务器），归档只是多一份本机记录；不想要可在 `.env` 设 `CHAT_ARCHIVE_ENABLED=false`。
+- `data/memory/analysis-state.json`：每小时分析的上次运行时间（游标），删除后会重新分析最近一个周期。
 - `logs/mybigfeiyu.log`：默认只记录元信息（会话、字数、触发方式、耗时等），`LOG_CONTENT=false` 不写聊天正文。
-- 你发送的消息和记忆摘要会发给你配置的 OpenCode 接口（以及 QQ 官方服务器），请按各自隐私政策与群规使用。
+- 你发送的消息、记忆摘要与经验笔记会发给你配置的 OpenCode 接口（以及 QQ 官方服务器），请按各自隐私政策与群规使用。
 - 建议只在自己的可信群使用；机器人输出由模型生成，平台要求开发者对内容负责，请遵守 QQ 机器人运营规范并做好内容管理。
 
 ---
@@ -189,7 +211,9 @@ npm start
 | 回复发送失败 `40034128`/`40034005` | 被动回复过期或超次；程序会自动降级为主动消息，需群主开启「机器人主动在群内发言」 |
 | 主动消息失败 `40034105` | 群主没有开启机器人主动发言权限；被动回复正常时不受影响 |
 | 日志乱码（PowerShell） | 切 UTF-8 终端，或用 `Get-Content logs\mybigfeiyu.log -Encoding UTF8` |
-| 想重新开始记忆 | 私聊/群里发 `/reset`；或删 `data/sessions/` 下对应文件（先停进程） |
+| 想重新开始记忆 | 私聊/群里发 `/reset`（保留经验笔记）；或删 `data/sessions/` 下对应文件（先停进程）；想清空原始归档就删 `data/chatlogs/` 对应日期文件 |
+| 想看/改经验笔记 | 主人私聊或群里发 `/lessons` 查看、`/learn 内容` 手动添加；自动总结由每小时分析更新 |
+| 定时分析没跑 | 检查 `.env` 里 `MEMORY_ANALYSIS_ENABLED=true`，看日志中 `[memory]` 行；也可手动 `npm run analyze-memory` |
 
 > 官方机器人有账号安全与内容规范约束，**个人主体不能公开发布机器人、只能拉进自己管理的群**；不要用主号去试非官方协议端（这个项目也不需要）。
 
@@ -207,7 +231,9 @@ MyBigFeiyu/
 │   ├── persona.js               人设文件读取（frontmatter + 热加载）
 │   ├── brain.js                 消息决策、指令、记忆压缩、人设 prompt、LLM 调用
 │   ├── llm/opencode-client.js   OpenCode / OpenAI 兼容客户端（超时/重试/错误分级）
-│   ├── memory/session-store.js  会话持久化（原子写入 JSON）
+│   ├── memory/session-store.js  会话持久化（原子写入 JSON，含摘要与经验笔记）
+│   ├── memory/chat-archive.js   本地聊天归档（按天 JSONL，串行追加 / 范围读取）
+│   ├── memory/memory-analyzer.js 每小时分析归档：更新摘要 + 学习式自我改进经验笔记
 │   ├── platform/
 │   │   ├── qq-runtime.js        QQ 官方 SDK 接入 + 回复发送/降级
 │   │   ├── qq-event.js          QQ 事件 → Brain 事件
@@ -215,7 +241,8 @@ MyBigFeiyu/
 │   └── util/                    文本清洗、分片、会话锁
 ├── scripts/
 │   ├── doctor.js                配置体检 + 在线测试（--online / --models）
-│   └── chat-cli.js              本地终端对话（npm run chat）
+│   ├── chat-cli.js              本地终端对话（npm run chat）
+│   └── analyze-memory.js        手动立即分析最近 N 小时聊天归档（npm run analyze-memory）
 ├── bot/
 │   ├── persona/dafeiyu.md       蓝色大肥鱼（鱼鱼）人设（改编自 Bai-Cute 桌宠，MITNC-1.0）
 │   ├── persona/NOTICE.md        人设来源、署名与许可

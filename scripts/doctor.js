@@ -130,6 +130,12 @@ async function main() {
   console.log(
     `       上下文：最多 ${config.historyMaxMessages} 条，压缩后保留最近 ${config.historyKeepRecent} 条；摘要=${config.summaryEnabled ? `开（≤${config.summaryMaxChars} 字）` : '关'}`,
   );
+  console.log(
+    `       聊天归档：${config.chatArchiveEnabled ? `开 → ${config.chatArchiveDir}` : '关'}`,
+  );
+  console.log(
+    `       每小时分析：${config.memoryAnalysisEnabled ? `开（每 ${config.memoryAnalysisIntervalMinutes} 分钟，最少 ${config.memoryAnalysisMinMessages} 条/会话）` : '关'}；学习式自我改进=${config.selfImprovementEnabled ? `开（最多 ${config.lessonsMaxItems} 条 × ${config.lessonsMaxChars} 字/会话）` : '关'}`,
+  );
 
   console.log('\n访问控制与群聊');
   console.log(`       私聊：${config.qq.c2cMode}${config.qq.c2cAllowlist.length ? `（白名单 ${config.qq.c2cAllowlist.length} 个）` : '（白名单为空）'}`);

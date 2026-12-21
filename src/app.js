@@ -3,6 +3,8 @@ import { ROOT_DIR, loadConfig, loadDotEnv } from './config.js';
 import { createLogger } from './logger.js';
 import { OpenCodeClient } from './llm/opencode-client.js';
 import { SessionStore } from './memory/session-store.js';
+import { ChatArchive } from './memory/chat-archive.js';
+import { MemoryAnalyzer } from './memory/memory-analyzer.js';
 import { PersonaStore } from './persona.js';
 import { BigFeiyuBrain } from './brain.js';
 
@@ -35,7 +37,26 @@ export function createCoreServices({ config, logger }) {
     logger,
   });
   const sessions = new SessionStore({ dataDir: config.dataDir, logger });
+  const chatArchive = new ChatArchive({
+    dir: config.chatArchiveDir,
+    logger,
+    enabled: config.chatArchiveEnabled,
+  });
   const personaStore = new PersonaStore(config.personaFile, logger);
-  const brain = new BigFeiyuBrain({ config, llm, sessions, personaStore, logger });
-  return { llm, sessions, personaStore, brain };
+  const brain = new BigFeiyuBrain({
+    config,
+    llm,
+    sessions,
+    personaStore,
+    logger,
+    archive: chatArchive,
+  });
+  const memoryAnalyzer = new MemoryAnalyzer({
+    config,
+    llm,
+    archive: chatArchive,
+    sessions,
+    logger,
+  });
+  return { llm, sessions, chatArchive, memoryAnalyzer, personaStore, brain };
 }

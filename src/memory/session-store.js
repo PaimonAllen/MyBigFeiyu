@@ -16,6 +16,7 @@ function freshSession(scope, targetId) {
     updatedAt: now,
     summary: '',
     summaryUpdatedAt: null,
+    lessons: [],
     messages: [],
     lastBotAt: 0,
     lastJudgeAt: 0,
@@ -37,6 +38,12 @@ function normalizeSession(raw, scope, targetId) {
     updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : base.updatedAt,
     summary: typeof raw.summary === 'string' ? raw.summary : '',
     summaryUpdatedAt: typeof raw.summaryUpdatedAt === 'string' ? raw.summaryUpdatedAt : null,
+    lessons: Array.isArray(raw.lessons)
+      ? raw.lessons
+          .filter((item) => typeof item === 'string' && item.trim())
+          .map((item) => item.trim())
+          .slice(0, 50)
+      : [],
     messages: Array.isArray(raw.messages)
       ? raw.messages
           .filter(
@@ -115,6 +122,7 @@ export class SessionStore {
     }
   }
 
+  // 注意：/reset 只清空对话上下文、摘要、接话节流与统计；lessons（学习到的相处经验）刻意保留
   async reset(session) {
     session.messages = [];
     session.summary = '';

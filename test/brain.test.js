@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { LLMError } from '../src/llm/opencode-client.js';
-import { FakeLLM, c2cEvent, cliEvent, groupEvent, makeBrain } from './helpers.js';
+import { FakeLLM, c2cEvent, cliEvent, groupEvent, makeBrain, makeTempDir } from './helpers.js';
+import { ChatArchive } from '../src/memory/chat-archive.js';
 
 test('私聊主人：人设与运行环境注入、回复、上下文持久化', async () => {
   const llm = new FakeLLM('哼，我在呢。');
@@ -525,4 +526,138 @@ test('同一会话并发消息被串行处理，第二个请求能看到第一�
   assert.ok(secondMessages.some((m) => m.role === 'assistant' && m.content === '第一条回复'));
   const session = await sessions.load('c2c', 'owner-1');
   assert.equal(session.messages.length, 4);
+});
+
+test('聊天归档：记录私聊/群聊入站消息与鱼鱼回复，包括未触发的群消息', async () => {
+  let now = Date.parse('2026-12-21T08:00:00Z');
+  const dir = makeTempDir();
+  const archive = new ChatArchive({ dir });
+  const llm = new FakeLLM('鱼鱼收到啦～');
+  const { brain } = makeBrain({
+    llm,
+    archive,
+    clock: () => now,
+    env: { QQ_GROUP_CHIME_MODE: 'off' },
+  });
+
+  // 私聊一问一答
+  await brain.handle(c2cEvent('今天好累', { messageId: 'm-1' }));
+  // 群里没有 @ / 叫名字的消息：仍应归档，但不回复
+  const quiet = await brain.handle(
+    groupEvent('今天晚上吃什么', {
+      messageId: 'm-2',
+      senderName: '小明',
+      senderRole: 'admin',
+    }),
+  );
+  assert.equal(quiet, null);
+  now += 5000;
+  // 群里 @ 鱼鱼：入站 + 回复都归档
+  const replied = await brain.handle(
+    groupEvent('鱼鱼在吗', { messageId: 'm-3', mentioned: true, senderName: '小红', senderRole: 'owner' }),
+  );
+  assert.equal(replied.meta.trigger, 'mention');
+  // CLI 调试对话不进入 QQ 归档
+  await brain.handle(cliEvent('本地测试'));
+
+  const rows = await archive.readRange(now - 3600_000, now + 1000);
+  assert.equal(rows.length, 5);
+  assert.deepEqual(
+    rows.map((r) => [r.role, r.scope, r.content]),
+    [
+      ['user', 'c2c', '今天好累'],
+      ['assistant', 'c2c', '鱼鱼收到啦～'],
+      ['user', 'group', '今天晚上吃什么'],
+      ['user', 'group', '鱼鱼在吗'],
+      ['assistant', 'group', '鱼鱼收到啦～'],
+    ],
+  );
+  const quietRow = rows[2];
+  assert.equal(quietRow.conversationId, 'group-1');
+  assert.equal(quietRow.senderName, '小明');
+  assert.equal(quietRow.senderRole, 'admin');
+  assert.equal(quietRow.senderLabel, '[管理员 小明]');
+  assert.equal(quietRow.messageId, 'm-2');
+  const replyRow = rows[4];
+  assert.equal(replyRow.trigger, 'mention');
+  assert.equal(replyRow.inReplyTo, 'm-3');
+  assert.equal(rows[0].isOwner, true);
+});
+
+test('经验笔记：/learn 仅主人可用并注入 system prompt；/lessons 查看；/reset 保留', async () => {
+  const llm = new FakeLLM('好的。');
+  const { brain, sessions, llm: fake } = makeBrain({
+    llm,
+    env: { LESSONS_MAX_ITEMS: '2', LESSONS_MAX_CHARS: '20' },
+  });
+
+  // 群里普通成员不能教
+  const denied = await brain.handle(
+    groupEvent('/learn 回复简短一点', { senderId: 'member-2', senderName: '小红' }),
+  );
+  assert.match(denied.reply, /只有主人/);
+  const deniedList = await brain.handle(groupEvent('/lessons', { senderId: 'member-2', senderName: '小红' }));
+  assert.match(deniedList.reply, /只有主人/);
+  assert.deepEqual((await sessions.load('group', 'group-1')).lessons, []);
+
+  // 主人私聊 /learn
+  const empty = await brain.handle(c2cEvent('/learn'));
+  assert.match(empty.reply, /用法/);
+  const learned = await brain.handle(c2cEvent('/learn 在群里回复简短一点，少用波浪线'));
+  assert.match(learned.reply, /记在小本本上/);
+  assert.match(learned.reply, /在群里回复简短一点/);
+  const dup = await brain.handle(c2cEvent('/learn 在群里回复简短一点，少用波浪线'));
+  assert.match(dup.reply, /已经记住/);
+  assert.equal(fake.calls.length, 0);
+
+  const list = await brain.handle(c2cEvent('/lessons'));
+  assert.match(list.reply, /经验笔记（1 条）/);
+  assert.match(list.reply, /在群里回复简短一点/);
+
+  // 后续对话 system prompt 带上经验笔记
+  await brain.handle(c2cEvent('你好'));
+  assert.match(fake.chatCalls()[0].messages[0].content, /本会话经验笔记/);
+  assert.match(fake.chatCalls()[0].messages[0].content, /在群里回复简短一点/);
+
+  // 最多保留 2 条，新的挤掉最旧的；每条不超过配置长度
+  await brain.handle(c2cEvent('/learn 第二条经验'));
+  await brain.handle(c2cEvent('/learn 第三条经验'));
+  let session = await sessions.load('c2c', 'owner-1');
+  assert.equal(session.lessons.length, 2);
+  assert.equal(session.lessons[0], '第二条经验');
+  assert.equal(session.lessons[1], '第三条经验');
+
+  // /reset 清空对话但保留经验笔记
+  await brain.handle(c2cEvent('/reset'));
+  session = await sessions.load('c2c', 'owner-1');
+  assert.deepEqual(session.messages, []);
+  assert.equal(session.lessons.length, 2);
+
+  // 群里主人（群主）也可以用
+  const groupLearned = await brain.handle(
+    groupEvent('/learn 群里回复别超过两句', { senderId: 'owner-1', senderName: '群主' }),
+  );
+  assert.match(groupLearned.reply, /记在小本本上/);
+  const groupSession = await sessions.load('group', 'group-1');
+  assert.deepEqual(groupSession.lessons, ['群里回复别超过两句']);
+
+  // 关闭学习式自我改进：/learn 拒绝且已有经验不再注入
+  const off = makeBrain({
+    llm: new FakeLLM('好的。'),
+    env: { SELF_IMPROVEMENT_ENABLED: 'false' },
+  });
+  const seeded = await off.sessions.load('c2c', 'owner-1');
+  seeded.lessons = ['旧经验'];
+  await off.sessions.save(seeded);
+  const closed = await off.brain.handle(c2cEvent('/learn 不应写入'));
+  assert.match(closed.reply, /关闭/);
+  await off.brain.handle(c2cEvent('在吗'));
+  assert.doesNotMatch(off.llm.chatCalls()[0].messages[0].content, /本会话经验笔记/);
+  assert.deepEqual((await off.sessions.load('c2c', 'owner-1')).lessons, ['旧经验']);
+
+  // /status 显示归档/分析/经验状态
+  const status = await brain.handle(c2cEvent('/status'));
+  assert.match(status.reply, /聊天本地归档=开/);
+  assert.match(status.reply, /每小时分析=开/);
+  assert.match(status.reply, /经验笔记：2 条/);
 });

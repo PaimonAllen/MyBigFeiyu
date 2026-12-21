@@ -12,6 +12,7 @@
     "dev": "node --watch src/index.js",
     "chat": "node scripts/chat-cli.js",
     "doctor": "node scripts/doctor.js",
+    "analyze-memory": "node scripts/analyze-memory.js",
     "test": "node --test",
     "test:watch": "node --test --watch"
   },

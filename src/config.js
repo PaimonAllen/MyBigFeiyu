@@ -214,6 +214,18 @@ export function loadConfig({ env = process.env, rootDir = ROOT_DIR } = {}) {
     summaryEnabled: bool(env, 'SUMMARY_ENABLED', true),
     summaryMaxChars: int(env, 'SUMMARY_MAX_CHARS', 1200, { min: 100, max: 8000 }),
     messageMaxChars: int(env, 'MESSAGE_MAX_CHARS', 4000, { min: 200, max: 20000 }),
+    chatArchiveEnabled: bool(env, 'CHAT_ARCHIVE_ENABLED', true),
+    chatArchiveDir: path.resolve(
+      rootDir,
+      str(env, 'CHAT_ARCHIVE_DIR', path.join(str(env, 'DATA_DIR', 'data') || 'data', 'chatlogs')) ||
+        'data/chatlogs',
+    ),
+    memoryAnalysisEnabled: bool(env, 'MEMORY_ANALYSIS_ENABLED', true),
+    memoryAnalysisIntervalMinutes: int(env, 'MEMORY_ANALYSIS_INTERVAL_MINUTES', 60, { min: 1, max: 1440 }),
+    memoryAnalysisMinMessages: int(env, 'MEMORY_ANALYSIS_MIN_MESSAGES', 2, { min: 1, max: 1000 }),
+    selfImprovementEnabled: bool(env, 'SELF_IMPROVEMENT_ENABLED', true),
+    lessonsMaxItems: int(env, 'LESSONS_MAX_ITEMS', 8, { min: 1, max: 50 }),
+    lessonsMaxChars: int(env, 'LESSONS_MAX_CHARS', 80, { min: 10, max: 500 }),
   };
 
   return config;

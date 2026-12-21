@@ -35,12 +35,17 @@ export async function main() {
   fs.mkdirSync(config.dataDir, { recursive: true });
 
   let runtime;
+  let analyzer = null;
   try {
-    const { personaStore, brain } = createCoreServices({ config, logger });
+    const services = createCoreServices({ config, logger });
+    const { personaStore, brain, memoryAnalyzer } = services;
+    analyzer = memoryAnalyzer;
     const persona = await personaStore.get();
     logger.info(`人格「${persona.name}」加载成功${persona.version ? `（${persona.version}）` : ''}，正文 ${persona.body.length} 字`);
     runtime = createQqRuntime({ config, brain, logger });
+    analyzer.start();
   } catch (err) {
+    analyzer?.stop();
     logger.error(`初始化失败：${err?.stack || err?.message || err}`);
     logger.close();
     process.exitCode = 1;
@@ -55,6 +60,7 @@ export async function main() {
     logger.info(`收到 ${sig}，正在停止机器人…`);
     try {
       ac.abort();
+      analyzer?.stop();
       runtime.stop();
     } catch {
       // 忽略停止过程中的次生错误
@@ -75,6 +81,7 @@ export async function main() {
       logger.error('看起来是 QQ AppID / AppSecret 或 token 获取失败，请检查 .env，并运行 `npm run doctor -- --online`。');
     }
   } finally {
+    analyzer?.stop();
     logger.close();
   }
 }

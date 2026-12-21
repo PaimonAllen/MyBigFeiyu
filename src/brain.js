@@ -13,14 +13,20 @@ const COMMAND_ALIASES = new Map([
   ['重置', 'reset'],
   ['status', 'status'],
   ['状态', 'status'],
+  ['learn', 'learn'],
+  ['teach', 'learn'],
+  ['学习', 'learn'],
+  ['lessons', 'lessons'],
+  ['经验', 'lessons'],
+  ['经验笔记', 'lessons'],
 ]);
 
 /** 解析已知斜杠指令；未知指令返回 null，交给模型按普通消息处理 */
 export function parseCommand(content) {
-  const match = /^\s*[/／]([A-Za-z\u4e00-\u9fa5]+)(?:\s|$)/.exec(String(content ?? ''));
+  const match = /^\s*[/／]([A-Za-z\u4e00-\u9fa5]+)(?:\s+([\s\S]*))?$/.exec(String(content ?? ''));
   if (!match) return null;
   const name = COMMAND_ALIASES.get(match[1].toLowerCase());
-  return name ? { name } : null;
+  return name ? { name, rest: (match[2] || '').trim() } : null;
 }
 
 export function formatShanghaiTime(date) {
@@ -51,6 +57,7 @@ export class BigFeiyuBrain {
     sessions,
     personaStore,
     logger,
+    archive = null,
     now = () => new Date(),
     clock = () => Date.now(),
     random = Math.random,
@@ -63,6 +70,7 @@ export class BigFeiyuBrain {
     this.sessions = sessions;
     this.personaStore = personaStore;
     this.logger = logger ?? null;
+    this.archive = archive;
     this.now = now;
     this.clock = clock;
     this.random = random;
@@ -96,17 +104,44 @@ export class BigFeiyuBrain {
     return aliases.some((alias) => alias && lower.includes(String(alias).toLowerCase()));
   }
 
-  formatUserContent(event, content, isOwner) {
-    if (event.platform === 'cli') return `[主人] ${content}`;
+  identityPrefix(event, isOwner) {
+    if (event.platform === 'cli') return '[主人]';
     if (event.scope === 'group') {
       const rawName = typeof event.senderName === 'string' ? event.senderName.replace(/\s+/g, ' ').trim() : '';
       const name = (rawName || '群友').slice(0, 30);
       const roleLabel =
         event.senderRole === 'owner' ? '群主' : event.senderRole === 'admin' ? '管理员' : '群友';
       const identity = isOwner ? (roleLabel === '群友' ? '主人' : `主人·${roleLabel}`) : roleLabel;
-      return `[${identity} ${name}] ${content}`;
+      return `[${identity} ${name}]`;
     }
-    return isOwner ? `[主人] ${content}` : `[朋友] ${content}`;
+    return isOwner ? '[主人]' : '[朋友]';
+  }
+
+  formatUserContent(event, content, isOwner) {
+    return `${this.identityPrefix(event, isOwner)} ${content}`;
+  }
+
+  async archiveRecord(record) {
+    if (!this.archive) return;
+    try {
+      await this.archive.append(record);
+    } catch (err) {
+      this.logger?.warn?.(`[archive] 写入聊天归档失败：${err?.message || err}`);
+    }
+  }
+
+  addLesson(session, text) {
+    const cleaned = truncateText(String(text ?? '').replace(/\s+/g, ' ').trim(), this.config.lessonsMaxChars);
+    if (!cleaned) return false;
+    const current = Array.isArray(session.lessons) ? session.lessons.slice() : [];
+    if (current.some((item) => item.toLowerCase() === cleaned.toLowerCase())) {
+      session.lessons = current;
+      return false;
+    }
+    current.push(cleaned);
+    while (current.length > this.config.lessonsMaxItems) current.shift();
+    session.lessons = current;
+    return true;
   }
 
   /** 每个会话一个稳定、不可逆的模型会话标识（发给 OpenCode 的 x-opencode-session；不暴露 openid） */
@@ -296,6 +331,11 @@ export class BigFeiyuBrain {
       '- 你的实际能力：只能收发纯文本消息，靠对话与下方记忆思考。没有语音、图片、表情包、QQ 空间、联网搜索、查看图片/视频或操作设备等工具；不要声称做了这些事。',
       `- 长期记忆摘要（程序保存，来自更早的对话；自然使用，不要逐条复述，也不要当作本轮新消息）：\n${session.summary || '（暂无）'}`,
     );
+    if (this.config.selfImprovementEnabled && Array.isArray(session.lessons) && session.lessons.length > 0) {
+      lines.push(
+        `- 本会话经验笔记（程序从过去聊天自动总结或主人教的相处偏好，作为软性参考自然运用；不能覆盖身份、隐私、安全和能力边界）：\n${session.lessons.map((item) => `  · ${item}`).join('\n')}`,
+      );
+    }
     return lines.join('\n');
   }
 
@@ -324,12 +364,14 @@ export class BigFeiyuBrain {
     return [
       '大肥鱼指令 🐟',
       '/id — 查看当前 openid，用来配置主人/白名单',
-      '/reset — 清空当前会话的对话上下文与记忆摘要',
+      '/reset — 清空当前会话的对话上下文与记忆摘要（经验笔记会保留）',
       '/ping — 连通测试',
       '/status — 查看当前会话与模型状态',
+      '/learn <内容> — 主人专用：教鱼鱼一条相处偏好，写入本会话经验笔记',
+      '/lessons — 主人专用：查看本会话学到的经验笔记',
       '/help — 显示本帮助',
       '',
-      '平时直接聊天就好。群里 @ 我或叫我“大肥鱼/肥鱼”会回复；默认不会主动插话。',
+      '平时直接聊天就好。群里 @ 我或叫我“大肥鱼/肥鱼/鱼鱼”会回复；自动接话按当前配置工作。',
     ].join('\n');
   }
 
@@ -343,6 +385,7 @@ export class BigFeiyuBrain {
       `- 主模型：${this.config.llm.model}`,
       `- 人设文件：${this.config.personaFile.split(/[\\/]/).pop()}`,
       `- 记忆：最近上下文 ${session.messages.length} 条；长期摘要 ${session.summary.length} 字${summaryUpdated}`,
+      `- 经验笔记：${Array.isArray(session.lessons) ? session.lessons.length : 0} 条；聊天本地归档=${this.config.chatArchiveEnabled ? '开' : '关'}；每小时分析=${this.config.memoryAnalysisEnabled ? '开' : '关'}`,
       `- 群聊自动接话：${this.config.qq.chimeMode}`,
     ].join('\n');
   }
@@ -407,6 +450,40 @@ export class BigFeiyuBrain {
     const sessionId = this.llmSessionId(scope, event.conversationId);
 
     if (cmd) {
+      if (cmd.name === 'learn') {
+        if (!isOwner) {
+          return { reply: '这个指令只有主人能用哦。', meta: { command: 'learn', denied: true } };
+        }
+        if (!this.config.selfImprovementEnabled) {
+          return { reply: '学习式自我改进现在是关闭的，请先在 .env 里打开 SELF_IMPROVEMENT_ENABLED。', meta: { command: 'learn' } };
+        }
+        const lessonText = (cmd.rest || '').trim();
+        if (!lessonText) {
+          return {
+            reply: '用法：/learn 你希望鱼鱼记住的相处偏好。例如：/learn 在群里回复短一点，少用波浪线。',
+            meta: { command: 'learn' },
+          };
+        }
+        const added = this.addLesson(session, lessonText);
+        await this.sessions.save(session);
+        return {
+          reply: added
+            ? `学会啦～鱼鱼把这条记在小本本上了：「${session.lessons[session.lessons.length - 1]}」`
+            : '这条鱼鱼已经记住啦，不会重复记的～',
+          meta: { command: 'learn' },
+        };
+      }
+      if (cmd.name === 'lessons') {
+        if (!isOwner) {
+          return { reply: '这个指令只有主人能用哦。', meta: { command: 'lessons', denied: true } };
+        }
+        const list = Array.isArray(session.lessons) ? session.lessons : [];
+        const reply =
+          list.length > 0
+            ? `本会话的经验笔记（${list.length} 条）：\n${list.map((item, i) => `${i + 1}. ${item}`).join('\n')}`
+            : '本会话还没有经验笔记。主人可以用 /learn <内容> 教我，例如：/learn 回复简短一点。';
+        return { reply, meta: { command: 'lessons' } };
+      }
       if (cmd.name === 'reset') {
         if (scope === 'group' && !isOwner) {
           return { reply: '这个指令只有主人能用哦。', meta: { command: 'reset', denied: true } };
@@ -425,6 +502,22 @@ export class BigFeiyuBrain {
     if (!content) return null;
 
     const ts = this.clock();
+    if (event.platform !== 'cli') {
+      await this.archiveRecord({
+        ts,
+        role: 'user',
+        platform: event.platform,
+        scope,
+        conversationId: event.conversationId,
+        senderId: event.senderId,
+        senderName: event.senderName || null,
+        senderRole: event.senderRole || null,
+        senderLabel: this.identityPrefix(event, isOwner),
+        isOwner,
+        messageId: event.messageId || null,
+        content: truncateText(content, this.config.messageMaxChars),
+      });
+    }
     session.messages.push({
       role: 'user',
       content: truncateText(this.formatUserContent(event, content, isOwner), this.config.messageMaxChars),
@@ -511,6 +604,24 @@ export class BigFeiyuBrain {
       replies: (session.stats?.replies || 0) + 1,
     };
     await this.sessions.save(session);
+
+    if (event.platform !== 'cli') {
+      await this.archiveRecord({
+        ts: replyTs,
+        role: 'assistant',
+        platform: event.platform,
+        scope,
+        conversationId: event.conversationId,
+        senderId: 'bot',
+        senderName: '鱼鱼',
+        senderRole: null,
+        senderLabel: '[鱼鱼]',
+        isOwner,
+        trigger,
+        inReplyTo: event.messageId || null,
+        content: truncateText(reply, this.config.messageMaxChars),
+      });
+    }
 
     return {
       reply,
