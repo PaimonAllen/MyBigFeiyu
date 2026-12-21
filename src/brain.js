@@ -2,6 +2,12 @@ import { createHash } from 'node:crypto';
 import { KeyedLock } from './util/keyed-lock.js';
 import { stripNoReply, truncateText } from './util/text.js';
 import { extractStickerMarker } from './stickers/sticker-store.js';
+import {
+  ACTIVITY_LEVELS,
+  getChimeSettings,
+  isActivityResetInput,
+  parseActivityLevel,
+} from './activity.js';
 
 const COMMAND_ALIASES = new Map([
   ['id', 'id'],
@@ -23,6 +29,11 @@ const COMMAND_ALIASES = new Map([
   ['sticker', 'sticker'],
   ['表情', 'sticker'],
   ['表情包', 'sticker'],
+  ['频率', 'activity'],
+  ['活跃度', 'activity'],
+  ['活跃', 'activity'],
+  ['activity', 'activity'],
+  ['chime', 'activity'],
 ]);
 
 /** 解析已知斜杠指令；未知指令返回 null，交给模型按普通消息处理 */
@@ -192,11 +203,11 @@ export class BigFeiyuBrain {
   }
 
   async maybeChime(session, event, content, { signal, sessionId } = {}) {
-    const cfg = this.config.qq;
-    if (cfg.chimeMode === 'off') return false;
+    const cfg = getChimeSettings(this.config, session);
+    if (cfg.mode === 'off') return false;
     if (event.senderIsBot) return false;
     if (!content || /^\s*[/／]/.test(content)) return false;
-    if (content.length < cfg.chimeMinChars) return false;
+    if (content.length < cfg.minChars) return false;
 
     const now = this.clock();
     const hourAgo = now - 3600_000;
@@ -204,15 +215,15 @@ export class BigFeiyuBrain {
       (t) => Number.isFinite(t) && t > hourAgo,
     );
     session.chimeTimes = times;
-    if (times.length >= cfg.chimeMaxPerHour) return false;
-    if (session.lastBotAt && now - session.lastBotAt < cfg.chimeCooldownSec * 1000) return false;
+    if (times.length >= cfg.maxPerHour) return false;
+    if (session.lastBotAt && now - session.lastBotAt < cfg.cooldownSec * 1000) return false;
 
-    if (cfg.chimeMode === 'random') {
-      return this.random() < cfg.chimeProbability;
+    if (cfg.mode === 'random') {
+      return this.random() < cfg.probability;
     }
 
-    if (cfg.chimeMode === 'llm') {
-      if (session.lastJudgeAt && now - session.lastJudgeAt < cfg.chimeJudgeIntervalSec * 1000) {
+    if (cfg.mode === 'llm') {
+      if (session.lastJudgeAt && now - session.lastJudgeAt < cfg.judgeIntervalSec * 1000) {
         return false;
       }
       session.lastJudgeAt = now;
@@ -408,15 +419,62 @@ export class BigFeiyuBrain {
       '/learn <内容> — 主人专用：教鱼鱼一条相处偏好，写入本会话经验笔记',
       '/lessons — 主人专用：查看本会话学到的经验笔记',
       '/表情 [关键词]（或 /sticker）— 让鱼鱼发一张表情包：默认大肥鱼（如“摸鱼”“开心”）；加“GPT娘”要双人表情；加“电棍 xxx”要电棍表情；加“超时空辉夜姬 xxx”或“辉夜姬 xxx”要辉夜姬表情',
+      '/频率 [档位] — 查看/设置本群活跃度（1 安静 / 2 低 / 3 中 / 4 高 / 5 拉满；主人/群主/管理员可改；/频率 默认 恢复全局）',
       '/help — 显示本帮助',
       '',
       '平时直接聊天就好。群里 @ 我或叫我“大肥鱼/肥鱼/鱼鱼”会回复；自动接话按当前配置工作。',
     ].join('\n');
   }
 
+  activitySummary(session) {
+    const effective = getChimeSettings(this.config, session);
+    if (effective.level) {
+      return {
+        effective,
+        label: `${effective.level} 档「${effective.name}」`,
+        detail:
+          effective.mode === 'off'
+            ? '只回 @ / 叫名字，不自动接话'
+            : `${effective.mode}：冷却 ${effective.cooldownSec} 秒，每小时最多 ${effective.maxPerHour} 次，判断间隔 ${effective.judgeIntervalSec} 秒，最短 ${effective.minChars} 字`,
+      };
+    }
+    return {
+      effective,
+      label: '跟随全局配置',
+      detail:
+        effective.mode === 'off'
+          ? '不自动接话（只回 @ / 叫名字）'
+          : `${effective.mode}：冷却 ${effective.cooldownSec} 秒，每小时最多 ${effective.maxPerHour} 次，判断间隔 ${effective.judgeIntervalSec} 秒，最短 ${effective.minChars} 字`,
+    };
+  }
+
+  activityReply(event, session, isOwner) {
+    const scopeLabel = event.platform === 'cli' ? '本地终端' : event.scope === 'group' ? '本群' : '私聊';
+    const { label, detail } = this.activitySummary(session);
+    const lines = [
+      `大肥鱼活跃度 🐟 当前（${scopeLabel}）：${label}（${detail}）`,
+      '',
+      '五个档位：',
+      ...ACTIVITY_LEVELS.map((item) => {
+        const params =
+          item.chimeMode === 'off'
+            ? ''
+            : `（冷却 ${item.cooldownSec} 秒，每小时最多 ${item.maxPerHour} 次，判断间隔 ${item.judgeIntervalSec} 秒，最短 ${item.minChars} 字）`;
+        return `${item.level}. ${item.name} — ${item.desc}${params}`;
+      }),
+      '',
+      '用法：/频率 <1-5 或 档位名>，例如 /频率 高、/频率 4、/频率 拉满；/频率 默认 可恢复跟随全局配置。',
+      event.scope === 'group'
+        ? '修改档位需要主人、群主或管理员权限；@ 和叫名字始终会回复。'
+        : '请在群里使用 /频率 <档位> 来设置该群活跃度；这里只能查看。',
+    ];
+    return lines.join('\n');
+  }
+
   statusReply(event, session, isOwner) {
     const scopeLabel = event.platform === 'cli' ? '本地终端' : event.scope === 'group' ? 'QQ 群聊' : 'QQ 私聊';
     const summaryUpdated = session.summaryUpdatedAt ? `（更新于 ${session.summaryUpdatedAt}）` : '';
+    const { label, detail } = this.activitySummary(session);
     return [
       '大肥鱼状态 🐟',
       `- 会话：${scopeLabel}`,
@@ -426,7 +484,7 @@ export class BigFeiyuBrain {
       `- 记忆：最近上下文 ${session.messages.length} 条；长期摘要 ${session.summary.length} 字${summaryUpdated}`,
       `- 经验笔记：${Array.isArray(session.lessons) ? session.lessons.length : 0} 条；聊天本地归档=${this.config.chatArchiveEnabled ? '开' : '关'}；每小时分析=${this.config.memoryAnalysisEnabled ? '开' : '关'}`,
       `- 表情包：${this.config.stickerEnabled ? `开（已加载 ${this.stickers?.count || 0} 张）` : '关'}`,
-      `- 群聊自动接话：${this.config.qq.chimeMode}`,
+      `- 群聊自动接话：${label}（${detail}）`,
     ].join('\n');
   }
 
@@ -491,6 +549,47 @@ export class BigFeiyuBrain {
     if (this.config.stickerEnabled && this.stickers) await this.stickers.ensureLoaded();
 
     if (cmd) {
+      if (cmd.name === 'activity') {
+        const arg = (cmd.rest || '').trim();
+        if (!arg) {
+          return { reply: this.activityReply(event, session, isOwner), meta: { command: 'activity' } };
+        }
+        if (scope !== 'group') {
+          return {
+            reply: '这是群聊活跃度设置哦～请在群里发送 /频率 <档位>（例如 /频率 高）。',
+            meta: { command: 'activity' },
+          };
+        }
+        const canSet = isOwner || event.senderRole === 'owner' || event.senderRole === 'admin';
+        if (!canSet) {
+          return { reply: '设置活跃度需要主人、群主或管理员权限哦。', meta: { command: 'activity', denied: true } };
+        }
+        if (isActivityResetInput(arg)) {
+          session.activityLevel = null;
+          await this.sessions.save(session);
+          return {
+            reply: '好哒～本群活跃度已恢复为跟随全局配置。',
+            meta: { command: 'activity', level: null },
+          };
+        }
+        const preset = parseActivityLevel(arg);
+        if (!preset) {
+          return {
+            reply: `没有「${truncateText(arg, 20)}」这个档位呢…可用：${ACTIVITY_LEVELS.map((l) => `${l.level} ${l.name}`).join(' / ')}（例如 /频率 高）。`,
+            meta: { command: 'activity' },
+          };
+        }
+        session.activityLevel = preset.level;
+        await this.sessions.save(session);
+        const detail =
+          preset.chimeMode === 'off'
+            ? '只回 @ / 叫名字，不自动接话'
+            : `冷却 ${preset.cooldownSec} 秒、每小时最多 ${preset.maxPerHour} 次、判断间隔 ${preset.judgeIntervalSec} 秒、最短 ${preset.minChars} 字`;
+        return {
+          reply: `好哒～本群活跃度已切到 ${preset.level} 档「${preset.name}」：${preset.desc}（${detail}）。`,
+          meta: { command: 'activity', level: preset.level },
+        };
+      }
       if (cmd.name === 'sticker') {
         if (!this.stickersAvailable()) {
           return {

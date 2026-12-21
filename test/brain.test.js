@@ -821,6 +821,7 @@ test('表情包指令：/表情 或 /sticker 直接发图且不调用模型，�
 
   const help = await brain.handle(c2cEvent('/help'));
   assert.match(help.reply, /\/表情 \[关键词\]/);
+  assert.match(help.reply, /\/频率 \[档位\]/);
   const status = await brain.handle(c2cEvent('/status'));
   assert.match(status.reply, /表情包：开（已加载 6 张）/);
 });
@@ -854,6 +855,106 @@ test('表情包：/表情 电棍 xxx（及 Otto 别名/语境）从电棍套组�
     assert.equal(r.sticker.name, '急眼');
     assert.match(fake.chatCalls()[0].messages[0].content, /\[表情:电棍/);
   }
+});
+
+test('活跃度 /频率：查看五档、权限校验、按群持久化并真正影响自动接话', async () => {
+  let now = 1_000_000;
+  const calls = [];
+  const llm = new FakeLLM((messages, options) => {
+    calls.push({ messages, options });
+    if (options.purpose === 'chime-judge') return { text: 'YES', model: 'm', usage: null };
+    return { text: '鱼鱼来啦～', model: 'm', usage: null };
+  });
+  const { brain, sessions, config } = makeBrain({
+    llm,
+    clock: () => now,
+    env: { QQ_GROUP_CHIME_MODE: 'off' }, // 全局默认关闭自动接话
+  });
+
+  // 查看：显示五档与当前跟随全局配置
+  const info = await brain.handle(groupEvent('/频率'));
+  assert.match(info.reply, /当前（本群）：跟随全局配置/);
+  assert.match(info.reply, /1\. 安静/);
+  assert.match(info.reply, /5\. 拉满/);
+  assert.match(info.reply, /\/频率 默认/);
+  assert.equal(llm.calls.length, 0);
+
+  // 普通群友不能改
+  const denied = await brain.handle(groupEvent('/频率 高', { senderId: 'member-2', senderName: '小红' }));
+  assert.match(denied.reply, /需要主人、群主或管理员权限/);
+  assert.equal((await sessions.load('group', 'group-1')).activityLevel, null);
+
+  // 群主/管理员可以改
+  const adminSet = await brain.handle(
+    groupEvent('/频率 低', { senderId: 'member-2', senderName: '小红', senderRole: 'admin' }),
+  );
+  assert.match(adminSet.reply, /2 档「低」/);
+  assert.equal(adminSet.meta.level, 2);
+  assert.equal((await sessions.load('group', 'group-1')).activityLevel, 2);
+
+  // 主人私聊不能改群档位
+  const dmSet = await brain.handle(c2cEvent('/频率 高'));
+  assert.match(dmSet.reply, /请在群里发送 \/频率/);
+
+  // 无效档位提示
+  const bad = await brain.handle(
+    groupEvent('/频率 超级活跃', { senderId: 'owner-1', senderName: '主人', senderRole: 'member' }),
+  );
+  assert.match(bad.reply, /没有「超级活跃」这个档位/);
+
+  // 主人设置 4 档「高」：即使全局 chimeMode=off，也会开启 llm 自动接话
+  const setHigh = await brain.handle(
+    groupEvent('/频率 高', { senderId: 'owner-1', senderName: '主人', senderRole: 'member' }),
+  );
+  assert.match(setHigh.reply, /4 档「高」/);
+  let session = await sessions.load('group', 'group-1');
+  assert.equal(session.activityLevel, 4);
+
+  // 持久化到磁盘：新 SessionStore 也能读到
+  const reloaded = await new (await import('../src/memory/session-store.js')).SessionStore({
+    dataDir: config.dataDir,
+  }).load('group', 'group-1');
+  assert.equal(reloaded.activityLevel, 4);
+
+  // 普通群聊消息现在会触发自动接话
+  now += 1000;
+  const chime = await brain.handle(groupEvent('今天吃火锅好开心'));
+  assert.equal(chime?.reply, '鱼鱼来啦～');
+  assert.equal(chime.meta.trigger, 'auto');
+  assert.equal(calls.filter((c) => c.options.purpose === 'chime-judge').length, 1);
+
+  // 切到 1 档「安静」：只回 @，不再自动接话
+  now += 1000;
+  const setQuiet = await brain.handle(
+    groupEvent('/频率 1', { senderId: 'owner-1', senderName: '主人', senderRole: 'owner' }),
+  );
+  assert.match(setQuiet.reply, /1 档「安静」/);
+  const beforeJudges = calls.filter((c) => c.options.purpose === 'chime-judge').length;
+  now += 1000;
+  const silent = await brain.handle(groupEvent('今天吃火锅好开心呀'));
+  assert.equal(silent, null);
+  assert.equal(calls.filter((c) => c.options.purpose === 'chime-judge').length, beforeJudges);
+  // @ 依然必回
+  const mention = await brain.handle(groupEvent('大肥鱼在吗', { mentioned: true }));
+  assert.equal(mention?.reply, '鱼鱼来啦～');
+
+  // /status 显示当前档位
+  const status = await brain.handle(groupEvent('/status', { senderId: 'owner-1', senderName: '主人' }));
+  assert.match(status.reply, /群聊自动接话：1 档「安静」/);
+
+  // /频率 默认 恢复跟随全局配置（全局 off）
+  const reset = await brain.handle(
+    groupEvent('/频率 默认', { senderId: 'owner-1', senderName: '主人', senderRole: 'member' }),
+  );
+  assert.match(reset.reply, /恢复为跟随全局配置/);
+  session = await sessions.load('group', 'group-1');
+  assert.equal(session.activityLevel, null);
+
+  // /reset 不会清掉活跃度档位
+  await brain.handle(groupEvent('/频率 拉满', { senderId: 'owner-1', senderName: '主人', senderRole: 'member' }));
+  assert.equal((await sessions.load('group', 'group-1')).activityLevel, 5);
+  await brain.handle(groupEvent('/reset', { senderId: 'owner-1', senderName: '主人', senderRole: 'member' }));
+  assert.equal((await sessions.load('group', 'group-1')).activityLevel, 5);
 });
 
 test('表情包：超时空辉夜姬套组（/表情 辉夜姬 xxx 与上下文触发）', async () => {

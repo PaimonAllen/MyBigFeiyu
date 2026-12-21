@@ -18,6 +18,7 @@ function freshSession(scope, targetId) {
     summaryUpdatedAt: null,
     lessons: [],
     recentStickers: [],
+    activityLevel: null,
     messages: [],
     lastBotAt: 0,
     lastJudgeAt: 0,
@@ -48,6 +49,10 @@ function normalizeSession(raw, scope, targetId) {
     recentStickers: Array.isArray(raw.recentStickers)
       ? raw.recentStickers.filter((item) => typeof item === 'string' && item.trim()).map((item) => item.trim()).slice(-50)
       : [],
+    activityLevel:
+      Number.isInteger(raw.activityLevel) && raw.activityLevel >= 1 && raw.activityLevel <= 5
+        ? raw.activityLevel
+        : null,
     messages: Array.isArray(raw.messages)
       ? raw.messages
           .filter(
@@ -126,7 +131,7 @@ export class SessionStore {
     }
   }
 
-  // 注意：/reset 只清空对话上下文、摘要、接话节流与统计；lessons（学习到的相处经验）刻意保留
+  // 注意：/reset 只清空对话上下文、摘要、接话节流与统计；lessons（相处经验）与 activityLevel（群活跃度）刻意保留
   async reset(session) {
     session.messages = [];
     session.summary = '';

@@ -31,7 +31,7 @@
 | 群聊触发 | @ 必回；消息包含称呼（默认「大肥鱼 / 肥鱼」）必回；其余可配置 `QQ_GROUP_CHIME_MODE=random` 或 `llm` 自动接话 |
 | 防刷屏 | 自动接话有概率、冷却时间、每小时上限、最短长度、判断间隔；支持回复分片与长度上限 |
 | 被动回复规则 | 自动跟踪每条消息最多 4 次被动回复；超限/过期自动降级为主动消息；群/私聊都安全 |
-| 指令 | `/id` `/help` `/ping` `/status` `/reset` `/learn` `/lessons` `/表情 [关键词]` |
+| 指令 | `/id` `/help` `/ping` `/status` `/reset` `/learn` `/lessons` `/表情 [关键词]` `/频率 [档位]` |
 | 本地工具 | `npm run doctor`（体检 + `--online` 真连测试）；`npm run chat`（终端里直接和大肥鱼聊天，不需要 QQ 凭证）；`node scripts/fetch-nekowhale-stickers.mjs`（下载大肥鱼表情包） |
 | 安全 | 私聊/群聊白名单（默认关闭陌生人）；日志密钥脱敏；`.env` / `data/` / `logs/` / 大体积素材全部 gitignore |
 
@@ -50,7 +50,7 @@ QQ 官方开放平台（WebSocket / Webhook 事件）
    ▼
 MyBigFeiyu（Node.js）
    ├─ 访问控制：/id、/help 免鉴权；其余按白名单 / 主人
-   ├─ 指令：/reset、/ping、/status、/learn、/lessons、/表情
+   ├─ 指令：/reset、/ping、/status、/learn、/lessons、/表情、/频率
    ├─ 触发：@ / 叫名字 / random 或 llm 自动接话（冷却 + 每小时上限）
    ├─ 记忆：data/sessions/*.json；超过上限自动生成长期摘要
    ├─ 聊天归档：data/chatlogs/chat-YYYY-MM-DD.jsonl（所有放行会话入站 + 回复）
@@ -136,6 +136,7 @@ npm start
 | `QQ_GROUP_CHIME_MAX_PER_HOUR` | `12` | 每群每小时最多自动接话次数 |
 | `QQ_GROUP_CHIME_MIN_CHARS` | `2` | 太短的消息不自动接话 |
 | `QQ_GROUP_CHIME_JUDGE_INTERVAL_SEC` | `8` | llm 模式两次判断的最小间隔 |
+| （群内 `/频率`） | 跟随全局 | 群内可用 `/频率 1~5` 按群覆盖活跃度档位（安静/低/中/高/拉满），设置保存在该群会话的 `activityLevel`；`/频率 默认` 恢复跟随全局配置 |
 | `HISTORY_MAX_MESSAGES` / `HISTORY_KEEP_RECENT` | `24` / `12` | 上下文上限与压缩后保留的最近消息数 |
 | `SUMMARY_ENABLED` / `SUMMARY_MAX_CHARS` | `true` / `1200` | 超限时是否让模型生成长期摘要 |
 | `CHAT_ARCHIVE_ENABLED` / `CHAT_ARCHIVE_DIR` | `true` / `data/chatlogs` | 是否把放行会话的聊天与回复归档到本地 JSONL |
@@ -159,10 +160,11 @@ npm start
 | `/help` | 显示指令列表 | 任何人 |
 | `/ping` | 返回 `pong 🐟` | 放行的会话 |
 | `/status` | 显示会话类型、模型、上下文条数、摘要长度、经验笔记数量与归档/分析开关 | 放行的会话 |
-| `/reset` | 清空当前会话上下文 + 记忆摘要（**保留经验笔记**） | 私聊：放行用户；群聊：仅主人 |
+| `/reset` | 清空当前会话上下文 + 记忆摘要（**保留经验笔记与群活跃度档位**） | 私聊：放行用户；群聊：仅主人 |
 | `/learn <内容>` | 教鱼鱼一条本会话的相处偏好，写入经验笔记 | 仅主人 |
 | `/lessons` | 查看本会话当前的经验笔记 | 仅主人 |
 | `/表情 [关键词]`（或 `/sticker`） | 直接让鱼鱼发一张表情包：默认从大肥鱼套组挑（如 `/表情 摸鱼`、`/sticker 开心`），不带关键词随机一张。关键词带 **`GPT娘` / `GPT` / `ChatGPT` / `OpenAI` / `白龙` / `双人`** 时从 36 张双人表情里挑（如 `/表情 GPT娘 比心`）；带 **`电棍` / `Otto` / `稳健棍` / `吉吉国王` / `侯国玉`** 时从 33 张电棍表情里挑（如 `/表情 电棍 急眼`、`/表情 电棍 红温`）；带 **`超时空辉夜姬` / `辉夜姬` / `超かぐや姫` / `kaguya`** 时从 617 张辉夜姬表情里挑（如 `/表情 超时空辉夜姬 可爱`、`/表情 辉夜姬 贴贴`、`/表情 超时空辉夜姬`） | 放行的会话 |
+| `/频率 [档位]` | 查看/设置本群大肥鱼活跃度五档：`1 安静`（不自动接话）、`2 低`（冷却45s·8次/时·判断20s）、`3 中`（25s·15次/时·12s）、`4 高`（15s·25次/时·6s）、`5 拉满`（6s·50次/时·3s）；支持数字/中文档位名/别名（如 `/频率 4`、`/频率 高`、`/频率 拉满`、`/频率 话痨`）；`/频率 默认` 恢复跟随 `.env` 全局配置。设置按群保存在会话文件里，重启不丢，`/reset` 不清活跃度 | 查看：放行的会话；修改：主人 / 群主 / 管理员 |
 
 未知的 `/xxx` 会当普通消息交给模型。
 
@@ -184,7 +186,7 @@ npm run analyze-memory -- --hours 1
 - `data/memory/analysis-state.json`：每小时分析的上次运行时间（游标），删除后会重新分析最近一个周期。
 - `logs/mybigfeiyu.log`：默认只记录元信息（会话、字数、触发方式、耗时等），`LOG_CONTENT=false` 不写聊天正文。
 - 你发送的消息、记忆摘要与经验笔记会发给你配置的 OpenCode 接口（以及 QQ 官方服务器），请按各自隐私政策与群规使用。
-- `data/sessions/` 里的会话文件还会保存最近用过的表情 ID（`recentStickers`，用于避免连续重复）；`/reset` 会一并清空。
+- `data/sessions/` 里的会话文件还会保存最近用过的表情 ID（`recentStickers`，用于避免连续重复）以及群活跃度档位（`activityLevel`）；`/reset` 会清空 `recentStickers`，但保留 `activityLevel` 与经验笔记。
 - 表情包分四套：**大肥鱼单人 286 张**（默认）、**大肥鱼和 GPT娘双人 36 张**（关键词或语境提到 `GPT娘`/`GPT`/`ChatGPT`/`OpenAI`/`白龙`/`双人` 时启用）、**电棍（Otto）33 张**（关键词或语境提到 `电棍`/`Otto`/`稳健棍`/`吉吉国王`/`侯国玉` 等时启用）、**超时空辉夜姬 617 张**（关键词或语境提到 `超时空辉夜姬`/`辉夜姬`/`超かぐや姫`/`かぐや`/`kaguya` 时启用）。大肥鱼两套由脚本下载；只补双人套组可运行 `node scripts/fetch-nekowhale-stickers.mjs --pack "大肥鱼和GPT娘"`。
 - 表情包素材分别从 `bot/assets/stickers/nekowhale/gif/`、`bot/assets/stickers/otto/media/` 与 `bot/assets/stickers/kaguya/media/` 读取（均被 `.gitignore` 忽略，仅在机器人本机使用）。大肥鱼素材请遵守作者的非商业分享许可（详见 [`bot/assets/stickers/nekowhale/ATTRIBUTION.md`](bot/assets/stickers/nekowhale/ATTRIBUTION.md)）；电棍素材见 [`bot/assets/stickers/otto/ATTRIBUTION.md`](bot/assets/stickers/otto/ATTRIBUTION.md)；超时空辉夜姬素材整理自 B 站公开合集，版权归电影制作委员会/原作者所有，详见 [`bot/assets/stickers/kaguya/ATTRIBUTION.md`](bot/assets/stickers/kaguya/ATTRIBUTION.md)。
 - 建议只在自己的可信群使用；机器人输出由模型生成，平台要求开发者对内容负责，请遵守 QQ 机器人运营规范并做好内容管理。
@@ -222,7 +224,8 @@ npm run analyze-memory -- --hours 1
 | 模型 429 | 限流或余额不足，稍后再试/检查控制台 |
 | 私聊没反应 | 是否把 `/id` 拿到的 openid 加到 `QQ_C2C_ALLOWLIST`（或 `QQ_C2C_MODE=open`）并重启？是否用 `/id` 而不是靠猜？ |
 | 群里 @ 了没反应 | 群 `group_openid` 是否加入 `QQ_GROUP_ALLOWLIST`？群主是否把机器人加进群并开启权限？看日志是否有 `[qq] 收到 群聊消息` |
-| 群里不 @ 她不说话 | 这是默认行为。需要：群主开「获取群内全部消息」+ `QQ_GROUP_CHIME_MODE` 设 `random`/`llm` + 群在 `QQ_GROUP_ALLOWLIST` |
+| 群里不 @ 她不说话 | 这是默认行为。需要：群主开「获取群内全部消息」+ `QQ_GROUP_CHIME_MODE` 设 `random`/`llm`（或群里发 `/频率 高` 等档位） + 群在 `QQ_GROUP_ALLOWLIST` |
+| 想调大肥鱼在群里的活跃度 | 群内发 `/频率` 查看五档，`/频率 1~5` 或 `/频率 安静/低/中/高/拉满` 切换；`/频率 默认` 恢复跟随 `.env` 全局配置 |
 | 回复发送失败 `40034128`/`40034005` | 被动回复过期或超次；程序会自动降级为主动消息，需群主开启「机器人主动在群内发言」 |
 | 主动消息失败 `40034105` | 群主没有开启机器人主动发言权限；被动回复正常时不受影响 |
 | 日志乱码（PowerShell） | 切 UTF-8 终端，或用 `Get-Content logs\mybigfeiyu.log -Encoding UTF8` |
@@ -247,6 +250,7 @@ MyBigFeiyu/
 │   ├── logger.js                分级日志 + 密钥脱敏
 │   ├── persona.js               人设文件读取（frontmatter + 热加载）
 │   ├── brain.js                 消息决策、指令、记忆压缩、人设 prompt、LLM 调用
+│   ├── activity.js              群聊活跃度五档预设、/频率 参数解析与生效配置
 │   ├── llm/opencode-client.js   OpenCode / OpenAI 兼容客户端（超时/重试/错误分级）
 │   ├── memory/session-store.js  会话持久化（原子写入 JSON，含摘要与经验笔记）
 │   ├── memory/chat-archive.js   本地聊天归档（按天 JSONL，串行追加 / 范围读取）
