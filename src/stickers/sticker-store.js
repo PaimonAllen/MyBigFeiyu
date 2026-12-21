@@ -67,6 +67,7 @@ const PACK_ALIASES = [
   { pack: '超时空辉夜姬', re: /超时空辉夜姬|超かぐや姫|かぐや姫|辉夜姬|kaguya/i },
   { pack: '哈基米', re: /哈基米|hachimi|gemini娘|gemini猫|gemini|猫娘|猫猫|紫猫/i },
   { pack: '大肥鱼', re: /大肥鱼|鱼鱼|肥鱼|dafeiyu|bigfish/i },
+  { pack: '奶龙', re: /奶龙|乃龙|奶蛙|小奶龙|naiwa|nailong/i },
 ];
 
 /** 回复语境里的常见词 → 情绪（只做小幅加分，避免压过显式关键词） */

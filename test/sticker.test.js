@@ -238,10 +238,30 @@ test('StickerStore 支持从根目录扫描多个套组子目录（catalog.json�
       use: '比心时',
     },
   ]);
+  writePack('nailong', [
+    {
+      id: '奶龙/抽象大笑',
+      pack: '奶龙',
+      name: '抽象大笑',
+      file: 'media/f.gif',
+      emotion: '大笑',
+      tags: ['奶龙', '奶蛙', '小奶龙', 'Nailong', 'Naiwa', '大笑', '捧腹', '抽象'],
+      use: '奶龙捧腹大笑时',
+    },
+    {
+      id: '奶龙/无语凝噎',
+      pack: '奶龙',
+      name: '无语凝噎',
+      file: 'media/g.gif',
+      emotion: '无语',
+      tags: ['奶龙', '奶蛙', '无语', '沉默', '服了'],
+      use: '奶龙无语时',
+    },
+  ]);
   const store = new StickerStore({ dir: root });
   await store.load();
-  assert.equal(store.count, 5);
-  assert.equal(store.catalogMetas.length, 4);
+  assert.equal(store.count, 7);
+  assert.equal(store.catalogMetas.length, 5);
   assert.equal(store.pick('吃瓜').pack, '大肥鱼');
   assert.equal(store.pick('电棍 红温').pack, '电棍');
   assert.equal(store.pick('电棍 红温').name, '红温');
@@ -251,6 +271,16 @@ test('StickerStore 支持从根目录扫描多个套组子目录（catalog.json�
   assert.equal(store.pick('辉夜姬 贴贴').pack, '超时空辉夜姬');
   assert.equal(store.pick('kaguya').pack, '超时空辉夜姬');
   assert.equal(store.pick('可爱').pack, '大肥鱼'); // 没带套组关键词时不混入
+
+  // 奶龙/奶蛙套组：关键词与别名触发，且不影响默认套组
+  assert.equal(store.pick('奶龙 大笑').pack, '奶龙');
+  assert.equal(store.pick('奶龙 大笑').name, '抽象大笑');
+  assert.equal(store.pick('乃龙').pack, '奶龙');
+  assert.equal(store.pick('奶蛙 无语').name, '无语凝噎');
+  assert.equal(store.pick('小奶龙 捧腹').pack, '奶龙');
+  assert.equal(store.pick('nailong 无语').pack, '奶龙');
+  assert.equal(store.pick('naiwa 抽象').pack, '奶龙');
+  assert.equal(store.pick('可爱').pack, '大肥鱼');
 
   // defaultPack 可随当前人设切换
   assert.equal(store.pick('可爱', { defaultPack: '哈基米' }).pack, '哈基米');

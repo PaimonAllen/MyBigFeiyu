@@ -21,6 +21,8 @@ npm-debug.log*
 /bot/assets/stickers/kaguya/media/
 # 哈基米 / Gemini猫猫娘表情包（188 张，同人非商业素材）媒体本地保存，不随仓库分发
 /bot/assets/stickers/hachimi/media/
+# 奶龙 / 奶蛙表情包（公开社区合集，角色版权归原权利人所有）媒体仅本地保存，不随仓库分发
+/bot/assets/stickers/nailong/media/
 
 # 本地运行时与日志
 /data/

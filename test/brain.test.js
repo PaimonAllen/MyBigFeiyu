@@ -739,6 +739,26 @@ function makeTestStickers() {
       use: '比心贴贴时',
       desc: '哈基米猫猫比心',
     },
+    {
+      id: '奶龙/抽象大笑',
+      pack: '奶龙',
+      name: '抽象大笑',
+      file: 'gif/11.gif',
+      emotion: '大笑',
+      tags: ['奶龙', '奶蛙', '小奶龙', 'Nailong', 'Naiwa', '大笑', '捧腹', '抽象', '搞怪'],
+      use: '奶龙捧腹大笑时',
+      desc: '奶龙抽象捧腹大笑',
+    },
+    {
+      id: '奶龙/无语',
+      pack: '奶龙',
+      name: '无语',
+      file: 'gif/12.gif',
+      emotion: '无语',
+      tags: ['奶龙', '奶蛙', '无语', '沉默', '服了', '抽象'],
+      use: '奶龙无语时',
+      desc: '奶龙无语凝噎',
+    },
   ];
   for (const item of items) {
     const file = path.join(dir, ...item.file.split('/'));
@@ -774,6 +794,7 @@ test('表情包：模型带 [表情:关键词] 时挑本地表情，正文/历�
   assert.match(systemPrompt, /GPT娘/);
   assert.match(systemPrompt, /电棍/);
   assert.match(systemPrompt, /超时空辉夜姬/);
+  assert.match(systemPrompt, /奶龙/);
 
   let session = await sessions.load('c2c', 'owner-1');
   assert.equal(session.messages[1].content, '好耶，鱼鱼也来围观～\n[表情:吃瓜]');
@@ -834,7 +855,7 @@ test('表情包指令：/表情 或 /sticker 直接发图且不调用模型，�
   assert.match(help.reply, /\/表情 \[关键词\]/);
   assert.match(help.reply, /\/频率 \[档位\]/);
   const status = await brain.handle(c2cEvent('/status'));
-  assert.match(status.reply, /表情包：开（已加载 7 张）/);
+  assert.match(status.reply, /表情包：开（已加载 9 张）/);
 });
 
 test('表情包：/表情 电棍 xxx（及 Otto 别名/语境）从电棍套组挑图', async () => {
@@ -1360,6 +1381,42 @@ test('表情包：超时空辉夜姬套组（/表情 辉夜姬 xxx 与上下文�
     const { brain } = makeBrain({ llm: new FakeLLM('x'), stickers: makeTestStickers() });
     const help = await brain.handle(c2cEvent('/help'));
     assert.match(help.reply, /超时空辉夜姬/);
+  }
+});
+
+test('表情包：奶龙/奶蛙套组（/表情 奶龙 xxx、别名与帮助提示）', async () => {
+  for (const cmd of ['/表情 奶龙 大笑', '/表情 乃龙', '/表情 奶蛙 无语', '/表情 小奶龙 捧腹', '/sticker nailong', '/sticker naiwa 抽象']) {
+    const { brain } = makeBrain({ llm: new FakeLLM('x'), stickers: makeTestStickers() });
+    const r = await brain.handle(c2cEvent(cmd));
+    assert.equal(r.reply, '', cmd);
+    assert.equal(r.sticker.pack, '奶龙', cmd);
+  }
+  {
+    const { brain } = makeBrain({ llm: new FakeLLM('x'), stickers: makeTestStickers() });
+    const r = await brain.handle(c2cEvent('/表情 奶龙 大笑'));
+    assert.equal(r.sticker.name, '抽象大笑');
+    const r2 = await brain.handle(c2cEvent('/表情 奶蛙 无语'));
+    assert.equal(r2.sticker.name, '无语');
+  }
+  {
+    // 普通关键词不会混入奶龙套组
+    const { brain } = makeBrain({ llm: new FakeLLM('x'), stickers: makeTestStickers() });
+    const r = await brain.handle(c2cEvent('/表情 可爱'));
+    assert.notEqual(r.sticker.pack, '奶龙');
+  }
+  {
+    // 模型标记 [表情:奶龙 关键词] 也能发奶龙表情
+    const llm = new FakeLLM('奶龙来咯[表情:奶龙 大笑]');
+    const { brain } = makeBrain({ llm, stickers: makeTestStickers() });
+    const r = await brain.handle(c2cEvent('发个奶龙看看'));
+    assert.equal(r.reply, '奶龙来咯');
+    assert.equal(r.sticker.pack, '奶龙');
+    assert.equal(r.sticker.name, '抽象大笑');
+  }
+  {
+    const { brain } = makeBrain({ llm: new FakeLLM('x'), stickers: makeTestStickers() });
+    const help = await brain.handle(c2cEvent('/help'));
+    assert.match(help.reply, /奶龙/);
   }
 });
 

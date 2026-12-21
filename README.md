@@ -25,6 +25,7 @@
 | 电棍表情包 | 本地收集 **33 张**主播「电棍」（Otto / 稳健棍 / 吉吉国王）表情包（6 张 GIF 动图 + 27 张梗图，约 4.9MB，媒体本地保存不随 Git 提交）；`/表情 电棍 [关键词]`、`/表情 Otto [关键词]` 或聊天提到电棍相关梗时触发，和大肥鱼套组互不混淆 |
 | 超时空辉夜姬表情包 | 本地收集 **617 张**电影《超时空辉夜姬》（超かぐや姫！）表情包（440 张 GIF 动图 + 157 张 JPG + 20 张 PNG，约 1.03GB，整理自 B 站公开表情包合集，媒体本地保存不随 Git 提交）；**已用视觉模型逐张重新分类主情绪与二级标签**（可爱、贴贴、生气、无语、哭、吃饭等），支持按标签检索；`/表情 超时空辉夜姬 [关键词]`、`/表情 辉夜姬 [关键词]` 或聊天提到该作时触发 |
 | 哈基米表情包 | 本地收集 **188 张** Gemini 拟人化紫猫猫娘「哈基米 / Gemini娘」表情包（166 张 240×240 透明动态 GIF + 22 张 Q 版静态 PNG，约 89MB；来自 `YuAiXi0914/gemini-catgirl-stickers` 与 `Pixel-fish-123/gemini-catgirl-stickers`，非商业同人素材，媒体本地保存不随 Git 提交）；带情绪/场景标签；`/修改人设 哈基米` 后成为默认表情包套组，也可用 `/表情 哈基米 [关键词]`、`/表情 Gemini [关键词]`、`/表情 猫娘 [关键词]` 直接指定 |
+| 奶龙/奶蛙表情包 | 本地收集 **1494 张**「奶龙 / 奶蛙」表情包（327 张动态 GIF + 519 张 WebP + 496 张 JPG + 152 张 PNG，约 394MB；来自 `fisher-byte/NaiwaHub` 社区公开档案 1479 张与 `Nailong-Studio/NaiWa-Wallpaper` 去重后 15 张；角色版权归原权利人所有，仅限个人非商业本地使用，媒体本地保存不随 Git 提交）；带标题/描述/情绪/标签元数据；`/表情 奶龙 [关键词]`（别名 `乃龙` / `奶蛙` / `小奶龙` / `Naiwa` / `Nailong`）或 `[表情:奶龙 关键词]` 触发 |
 | 记忆 | 每个私聊用户 / 每个群独立 JSON 会话；上下文超限自动让模型压缩为长期摘要；重启后保留 |
 | 本地聊天归档 | 所有放行会话的入站消息与鱼鱼回复追加保存到 `data/chatlogs/chat-YYYY-MM-DD.jsonl`（北京时间按天分文件，不参与上下文裁剪） |
 | 每小时记忆分析 | 后台定时读取上次分析后的新归档，按会话更新长期摘要与「相处经验笔记」；启动时若距上次已满一小时会自动补跑 |
@@ -37,7 +38,7 @@
 | 本地工具 | `npm run doctor`（体检 + `--online` 真连测试）；`npm run chat`（终端里直接和大肥鱼聊天，不需要 QQ 凭证）；`node scripts/fetch-nekowhale-stickers.mjs`（下载大肥鱼表情包） |
 | 安全 | 私聊/群聊白名单（默认关闭陌生人）；日志密钥脱敏；`.env` / `data/` / `logs/` / 大体积素材全部 gitignore |
 
-**文字 + 本地 GIF 表情包**：普通消息仍以文字为主；表情包通过模型在回复末尾标记 `[表情:关键词]` 触发，程序从本地 **1160 张**表情（当前人设默认套组：大肥鱼 286 张单人 或 哈基米 188 张；另有 GPT娘双人 36 张、电棍 33 张、超时空辉夜姬 617 张）里按套组/情绪/标签/语境挑一张，用 QQ 官方富媒体图片接口（`msg_type=7`）发出。语音、视频、QQ 空间、戳一戳、自定义 QQ 表情等仍不在官方机器人文本/图片能力内，人设会如实说明，不会假装做了做不到的事。
+**文字 + 本地 GIF 表情包**：普通消息仍以文字为主；表情包通过模型在回复末尾标记 `[表情:关键词]` 触发，程序从本地 **2654 张**表情（当前人设默认套组：大肥鱼 286 张单人 或 哈基米 188 张；另有奶龙/奶蛙 1494 张、GPT娘双人 36 张、电棍 33 张、超时空辉夜姬 617 张）里按套组/情绪/标签/语境挑一张，用 QQ 官方富媒体图片接口（`msg_type=7`）发出。语音、视频、QQ 空间、戳一戳、自定义 QQ 表情等仍不在官方机器人文本/图片能力内，人设会如实说明，不会假装做了做不到的事。
 
 ---
 
@@ -57,7 +58,7 @@ MyBigFeiyu（Node.js）
    ├─ 记忆：data/sessions/*.json；超过上限自动生成长期摘要
    ├─ 聊天归档：data/chatlogs/chat-YYYY-MM-DD.jsonl（所有放行会话入站 + 回复）
    ├─ 每小时分析：MemoryAnalyzer 定时读新归档 → 更新摘要 + 经验笔记（学习式自我改进）
-   ├─ 表情包：StickerStore 扫描本地 1160 张套组目录 → 按当前人设默认套组/关键词/[表情:关键词] 检索（避开最近用过）
+   ├─ 表情包：StickerStore 扫描本地 2654 张套组目录 → 按当前人设默认套组/关键词/[表情:关键词] 检索（避开最近用过）
    ├─ 人设：bot/persona/<当前人设>.md（默认 dafeiyu.md；/修改人设 同步默认表情套组与本地形象）+ 本轮运行信息 + 记忆摘要 + 经验笔记
    └─ 模型：OpenCode API（OpenAI 兼容 /chat/completions，自备 Key）
    │
@@ -85,6 +86,7 @@ node scripts/fetch-nekowhale-stickers.mjs
 # 电棍（Otto）表情包 33 张：媒体文件需本地收集/备份到 bot/assets/stickers/otto/media/（不随 Git 提交）
 # 超时空辉夜姬表情包 617 张：媒体文件需本地收集/备份到 bot/assets/stickers/kaguya/media/（不随 Git 提交）
 # 哈基米/Gemini猫猫娘表情包 188 张：媒体文件需本地收集/备份到 bot/assets/stickers/hachimi/media/（不随 Git 提交）
+# 奶龙/奶蛙表情包 1494 张：媒体文件需本地收集/备份到 bot/assets/stickers/nailong/media/（不随 Git 提交）
 
 # 3. 体检（先看缺什么；加 --online 会真实请求 OpenCode 与 QQ token 接口）
 npm run doctor
@@ -167,7 +169,7 @@ npm start
 | `/reset` | 清空当前会话上下文 + 记忆摘要（**保留经验笔记与群活跃度档位**） | 私聊：放行用户；群聊：仅主人 |
 | `/learn <内容>` | 教鱼鱼一条本会话的相处偏好，写入经验笔记 | 仅主人 |
 | `/lessons` | 查看本会话当前的经验笔记 | 仅主人 |
-| `/表情 [关键词]`（或 `/sticker`） | 直接让鱼鱼发一张表情包：默认从**当前人设的默认表情套组**挑（大肥鱼人设→大肥鱼 286 张，如 `/表情 摸鱼`、`/sticker 开心`；哈基米人设→哈基米 188 张，如 `/表情 可爱`、`/表情 犯困`），不带关键词随机一张。关键词带 **`哈基米` / `hachimi` / `Gemini娘` / `Gemini` / `猫娘` / `猫猫` / `紫猫`** 时从 188 张哈基米表情里挑；带 **`大肥鱼` / `鱼鱼` / `肥鱼`** 时从 286 张大肥鱼表情里挑；带 **`GPT娘` / `GPT` / `ChatGPT` / `OpenAI` / `白龙` / `双人`** 时从 36 张双人表情里挑（如 `/表情 GPT娘 比心`）；带 **`电棍` / `Otto` / `稳健棍` / `吉吉国王` / `侯国玉`** 时从 33 张电棍表情里挑（如 `/表情 电棍 急眼`、`/表情 电棍 红温`）；带 **`超时空辉夜姬` / `辉夜姬` / `超かぐや姫` / `kaguya`** 时从 617 张辉夜姬表情里挑（如 `/表情 超时空辉夜姬 可爱`、`/表情 辉夜姬 贴贴`） | 放行的会话 |
+| `/表情 [关键词]`（或 `/sticker`） | 直接让鱼鱼发一张表情包：默认从**当前人设的默认表情套组**挑（大肥鱼人设→大肥鱼 286 张，如 `/表情 摸鱼`、`/sticker 开心`；哈基米人设→哈基米 188 张，如 `/表情 可爱`、`/表情 犯困`），不带关键词随机一张。关键词带 **`哈基米` / `hachimi` / `Gemini娘` / `Gemini` / `猫娘` / `猫猫` / `紫猫`** 时从 188 张哈基米表情里挑；带 **`大肥鱼` / `鱼鱼` / `肥鱼`** 时从 286 张大肥鱼表情里挑；带 **`GPT娘` / `GPT` / `ChatGPT` / `OpenAI` / `白龙` / `双人`** 时从 36 张双人表情里挑（如 `/表情 GPT娘 比心`）；带 **`电棍` / `Otto` / `稳健棍` / `吉吉国王` / `侯国玉`** 时从 33 张电棍表情里挑（如 `/表情 电棍 急眼`、`/表情 电棍 红温`）；带 **`超时空辉夜姬` / `辉夜姬` / `超かぐや姫` / `kaguya`** 时从 617 张辉夜姬表情里挑（如 `/表情 超时空辉夜姬 可爱`、`/表情 辉夜姬 贴贴`）；带 **`奶龙` / `乃龙` / `奶蛙` / `小奶龙` / `Naiwa` / `Nailong`** 时从海量奶龙/奶蛙表情套组里挑（如 `/表情 奶龙 大笑`、`/表情 奶龙 无语`、`/表情 奶蛙 捧腹`、`/表情 奶龙`） | 放行的会话 |
 | `/贴吧笑话 [主题]`（或 `/tieba`） | 让大肥鱼模仿百度贴吧老哥极其抽象的风格现编一个笑话（会提示模型使用贴吧抽象文学/楼层回复/标题党/锐评等写法，40~180 字，带反转；可选主题如 `/贴吧笑话 加班`、`/贴吧笑话 相亲`；内容做了安全边界） | 放行的会话 |
 | `/今日新闻`（或 `/news`、`/今日热点`） | 自动抓取当天有点热度的新闻：优先 Google 新闻中文头条（过滤政治/战争/灾难/案件等沉重内容），回退 IT之家/中新网；让模型用鱼鱼口吻写 60~160 字简短分享并附来源链接；抓取失败不编造新闻 | 放行的会话 |
 | `/今日核爆`（或 `/核爆`、`/ainews`、`/ai核爆`） | 自动抓取 AI 进展新闻（量子位、Google 新闻科技/AI、IT之家等，过滤广告/政策/非进展内容），让模型以「新智元 / 核弹瘫坐」风格写夸张整活快讯，强制附「夸张整活风格演绎；事实来源：…」；模型失败回退原文标题摘要 | 放行的会话 |
@@ -196,8 +198,8 @@ npm run analyze-memory -- --hours 1
 - 你发送的消息、记忆摘要与经验笔记会发给你配置的 OpenCode 接口（以及 QQ 官方服务器），请按各自隐私政策与群规使用。
 - `data/sessions/` 里的会话文件还会保存最近用过的表情 ID（`recentStickers`，用于避免连续重复）以及群活跃度档位（`activityLevel`）；`/reset` 会清空 `recentStickers`，但保留 `activityLevel` 与经验笔记。
 - `data/persona-state.json`：保存 `/修改人设` 选择的当前人设（如 `hachimi`，默认/大肥鱼为 `null`）以及对应的 `default_stickers`、`avatar`、`name`；`data/active-avatar.png` 是当前人设本地形象头像的副本，供外部脚本/部署同步使用。删除状态文件或发 `/修改人设 默认` 即可还原大肥鱼。人设文件在 `bot/persona/`，可放入新的 `.md` 人设文件并配 frontmatter `aliases` / `default_stickers` / `avatar` 扩展。
-- 表情包分五套：**大肥鱼单人 286 张**（默认人设大肥鱼的默认套组）、**哈基米 188 张**（默认人设哈基米的默认套组；166 GIF + 22 PNG）、**大肥鱼和 GPT娘双人 36 张**（关键词或语境提到 `GPT娘`/`GPT`/`ChatGPT`/`OpenAI`/`白龙`/`双人` 时启用）、**电棍（Otto）33 张**（关键词或语境提到 `电棍`/`Otto`/`稳健棍`/`吉吉国王`/`侯国玉` 等时启用）、**超时空辉夜姬 617 张**（关键词或语境提到 `超时空辉夜姬`/`辉夜姬`/`超かぐや姫`/`かぐや`/`kaguya` 时启用）。普通关键词只从当前人设默认套组挑；大肥鱼两套由脚本下载；只补双人套组可运行 `node scripts/fetch-nekowhale-stickers.mjs --pack "大肥鱼和GPT娘"`。
-- 表情包素材分别从 `bot/assets/stickers/nekowhale/gif/`、`bot/assets/stickers/hachimi/media/`、`bot/assets/stickers/otto/media/` 与 `bot/assets/stickers/kaguya/media/` 读取（均被 `.gitignore` 忽略，仅在机器人本机使用）。大肥鱼素材请遵守作者的非商业分享许可（详见 [`bot/assets/stickers/nekowhale/ATTRIBUTION.md`](bot/assets/stickers/nekowhale/ATTRIBUTION.md)）；哈基米素材角色原设归 ZipZipPipe，动态/静态表情分别来自 YuAiXi0914 与 Pixel-fish-123（CC BY-NC-SA 4.0），详见 [`bot/assets/stickers/hachimi/ATTRIBUTION.md`](bot/assets/stickers/hachimi/ATTRIBUTION.md)；电棍素材见 [`bot/assets/stickers/otto/ATTRIBUTION.md`](bot/assets/stickers/otto/ATTRIBUTION.md)；超时空辉夜姬素材整理自 B 站公开合集，版权归电影制作委员会/原作者所有，详见 [`bot/assets/stickers/kaguya/ATTRIBUTION.md`](bot/assets/stickers/kaguya/ATTRIBUTION.md)。
+- 表情包分六套：**大肥鱼单人 286 张**（默认人设大肥鱼的默认套组）、**哈基米 188 张**（默认人设哈基米的默认套组；166 GIF + 22 PNG）、**奶龙/奶蛙 1494 张**（关键词或语境提到 `奶龙`/`乃龙`/`奶蛙`/`小奶龙`/`naiwa`/`nailong` 时启用）、**大肥鱼和 GPT娘双人 36 张**（关键词或语境提到 `GPT娘`/`GPT`/`ChatGPT`/`OpenAI`/`白龙`/`双人` 时启用）、**电棍（Otto）33 张**（关键词或语境提到 `电棍`/`Otto`/`稳健棍`/`吉吉国王`/`侯国玉` 等时启用）、**超时空辉夜姬 617 张**（关键词或语境提到 `超时空辉夜姬`/`辉夜姬`/`超かぐや姫`/`かぐや`/`kaguya` 时启用）。普通关键词只从当前人设默认套组挑；大肥鱼两套由脚本下载；只补双人套组可运行 `node scripts/fetch-nekowhale-stickers.mjs --pack "大肥鱼和GPT娘"`。
+- 表情包素材分别从 `bot/assets/stickers/nekowhale/gif/`、`bot/assets/stickers/hachimi/media/`、`bot/assets/stickers/nailong/media/`、`bot/assets/stickers/otto/media/` 与 `bot/assets/stickers/kaguya/media/` 读取（均被 `.gitignore` 忽略，仅在机器人本机使用）。大肥鱼素材请遵守作者的非商业分享许可（详见 [`bot/assets/stickers/nekowhale/ATTRIBUTION.md`](bot/assets/stickers/nekowhale/ATTRIBUTION.md)）；哈基米素材角色原设归 ZipZipPipe，动态/静态表情分别来自 YuAiXi0914 与 Pixel-fish-123（CC BY-NC-SA 4.0），详见 [`bot/assets/stickers/hachimi/ATTRIBUTION.md`](bot/assets/stickers/hachimi/ATTRIBUTION.md)；奶龙/奶蛙素材来自 NaiwaHub 社区档案与 NaiWa-Wallpaper，角色版权归原权利人所有，仅限个人非商业本地使用，详见 [`bot/assets/stickers/nailong/ATTRIBUTION.md`](bot/assets/stickers/nailong/ATTRIBUTION.md)；电棍素材见 [`bot/assets/stickers/otto/ATTRIBUTION.md`](bot/assets/stickers/otto/ATTRIBUTION.md)；超时空辉夜姬素材整理自 B 站公开合集，版权归电影制作委员会/原作者所有，详见 [`bot/assets/stickers/kaguya/ATTRIBUTION.md`](bot/assets/stickers/kaguya/ATTRIBUTION.md)。
 - 建议只在自己的可信群使用；机器人输出由模型生成，平台要求开发者对内容负责，请遵守 QQ 机器人运营规范并做好内容管理。
 
 ---
@@ -241,7 +243,7 @@ npm run analyze-memory -- --hours 1
 | 想重新开始记忆 | 私聊/群里发 `/reset`（保留经验笔记）；或删 `data/sessions/` 下对应文件（先停进程）；想清空原始归档就删 `data/chatlogs/` 对应日期文件 |
 | 想看/改经验笔记 | 主人私聊或群里发 `/lessons` 查看、`/learn 内容` 手动添加；自动总结由每小时分析更新 |
 | 定时分析没跑 | 检查 `.env` 里 `MEMORY_ANALYSIS_ENABLED=true`，看日志中 `[memory]` 行；也可手动 `npm run analyze-memory` |
-| 表情包没发出/日志提示未加载 | 大肥鱼套组先跑 `node scripts/fetch-nekowhale-stickers.mjs` 下载 GIF；哈基米/电棍/辉夜姬套组需确认 `bot/assets/stickers/hachimi/media/`、`bot/assets/stickers/otto/media/`、`bot/assets/stickers/kaguya/media/` 有文件；看日志 `[sticker] 表情包已加载：1160 张（哈基米 188 / 超时空辉夜姬 617 / 大肥鱼 286 / 大肥鱼和GPT娘 36 / 电棍 33）`（顺序按目录扫描顺序）；若提示上传/发送失败，检查日志中的 `bizCode`（群主是否允许机器人发言/主动消息） |
+| 表情包没发出/日志提示未加载 | 大肥鱼套组先跑 `node scripts/fetch-nekowhale-stickers.mjs` 下载 GIF；哈基米/奶龙/电棍/辉夜姬套组需确认 `bot/assets/stickers/hachimi/media/`、`bot/assets/stickers/nailong/media/`、`bot/assets/stickers/otto/media/`、`bot/assets/stickers/kaguya/media/` 有文件；看日志 `[sticker] 表情包已加载：2654 张（哈基米 188 / 超时空辉夜姬 617 / 奶龙 1494 / 大肥鱼 286 / 大肥鱼和GPT娘 36 / 电棍 33）`（顺序按目录扫描顺序）；若提示上传/发送失败，检查日志中的 `bizCode`（群主是否允许机器人发言/主动消息） |
 | 想关闭或更换表情包 | `.env` 设 `STICKER_ENABLED=false` 重启即可；或替换 `STICKER_DIR` 下各套组的 `catalog.json` 与媒体文件 |
 
 > 官方机器人有账号安全与内容规范约束，**个人主体不能公开发布机器人、只能拉进自己管理的群**；不要用主号去试非官方协议端（这个项目也不需要）。
@@ -286,6 +288,7 @@ MyBigFeiyu/
 │   │   └── animations/          （gitignore）完整 440 段 WebM，按需运行脚本下载
 │   ├── assets/stickers/nekowhale/ 大肥鱼表情包（322 张）catalog.json + ATTRIBUTION.md；gif/（gitignore，按需脚本下载）
 │   ├── assets/stickers/hachimi/ 哈基米/Gemini猫猫娘表情包（188 张）catalog.json + ATTRIBUTION.md；media/（gitignore，本地保存）
+│   ├── assets/stickers/nailong/ 奶龙/奶蛙表情包（1494 张）catalog.json + ATTRIBUTION.md；media/（gitignore，本地保存）
 │   ├── assets/stickers/otto/    电棍表情包（33 张）catalog.json + ATTRIBUTION.md；media/（gitignore，本地保存）
 │   └── assets/stickers/kaguya/  超时空辉夜姬表情包（617 张）catalog.json + ATTRIBUTION.md；media/（gitignore，本地保存）
 ├── test/                        node:test 离线单测（无需网络/真实凭证）
@@ -309,6 +312,7 @@ MyBigFeiyu/
 - **电棍（Otto）表情包（33 张）**：直播切片与网络二创梗图，部分来自 **[CandaceZcc/otto-pet](https://github.com/CandaceZcc/otto-pet)**（视觉素材 CC BY-NC-SA 4.0）与 **[WorseFive/Clover_Database](https://github.com/WorseFive/Clover_Database/tree/main/otto)**（标注来源 gengtu.net），其余来自公开网络检索。**仅限个人非商业使用，版权归原作者/权利人所有**；媒体文件不随 Git 分发，详见 [`bot/assets/stickers/otto/ATTRIBUTION.md`](bot/assets/stickers/otto/ATTRIBUTION.md)。
 - **超时空辉夜姬表情包（617 张）**：2026 年动画电影《超时空辉夜姬》（超かぐや姫！）相关表情包/动图，整理自哔哩哔哩公开专栏与 opus 合集（如 cv45161921、cv45162022、cv46122505、cv45386211、cv45088548 及多个 GIF 表情包合集等）。**角色与画面版权归电影制作委员会、原作者及各位整理者所有，仅限个人非商业本地使用**；媒体文件不随 Git 分发，详见 [`bot/assets/stickers/kaguya/ATTRIBUTION.md`](bot/assets/stickers/kaguya/ATTRIBUTION.md)。
 - **哈基米 / Gemini 猫猫娘表情包（188 张）与哈基米头像**：角色原设归 **ZipZipPipe（胖次狐）** 所有；动态 GIF（166 张）来自 **[YuAiXi0914/gemini-catgirl-stickers](https://github.com/YuAiXi0914/gemini-catgirl-stickers)**（外观图层 Gemini 4 Neon / ChatGPT 6.2sol，基础骨架与预设动作 EmoteLab CoffeeBean）；静态 PNG（22 张）来自 **[Pixel-fish-123/gemini-catgirl-stickers](https://github.com/Pixel-fish-123/gemini-catgirl-stickers)**（作者 Pixel_fish，**CC BY-NC-SA 4.0**）；形象立绘/头像参考 **[StevenYang37/dsh-gemini-cat-theme](https://github.com/StevenYang37/dsh-gemini-cat-theme)** 与 **ApprenTice** 的 Gemini 二创（**CC BY-NC-SA 4.0**）。**仅限个人非商业使用**，媒体文件不随 Git 分发，详见 [`bot/assets/stickers/hachimi/ATTRIBUTION.md`](bot/assets/stickers/hachimi/ATTRIBUTION.md) 与 [`bot/assets/personas/hachimi/NOTICE.md`](bot/assets/personas/hachimi/NOTICE.md)。
+- **奶龙 / 奶蛙表情包（1494 张）**：本地收集的奶龙、奶蛙（Naiwa）社区表情包（327 GIF + 519 WebP + 496 JPG + 152 PNG，约 394 MB）；主要来自 **[fisher-byte/NaiwaHub](https://github.com/fisher-byte/NaiwaHub)** 公开社区档案（[naiwahub.com](https://naiwahub.com/zh)）1479 张，以及 **[Nailong-Studio/NaiWa-Wallpaper](https://github.com/Nailong-Studio/NaiWa-Wallpaper)** 去重后 15 张（含奶蛙艺术圣殿自制 MIT 素材与 TarelX/Milk-Frog MIT 素材）。**奶龙角色版权归原权利人所有，奶蛙为社区二创形象；仅限个人非商业本地使用**，媒体文件不随 Git 分发，详见 [`bot/assets/stickers/nailong/ATTRIBUTION.md`](bot/assets/stickers/nailong/ATTRIBUTION.md)。
 - 历史版本（v0.1）人设曾改编自 **[whyever77/dafeiyu-astrbot](https://github.com/whyever77/dafeiyu-astrbot)**（MIT）；该版本已保留在 Git 历史中。
 - 完整清单、许可原文与「大肥鱼」非官方声明见 **[CREDITS.md](CREDITS.md)**。
 
