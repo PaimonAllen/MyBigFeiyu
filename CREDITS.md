@@ -145,6 +145,9 @@ MyBigFeiyu 站在开源社区和官方 SDK 的肩膀上。这里列出实际使�
 | `bot/assets/personas/hachimi/avatar.png` 与 `NOTICE.md`（哈基米形象头像） | 角色原设归 ZipZipPipe 所有；衍生图 **CC BY-NC-SA 4.0** | 由 StevenYang37/dsh-gemini-cat-theme 的 `gemini-sidebar-seated-v1.png` 衍生（基于 ApprenTice 的 Gemini 二创，CC BY-NC-SA 4.0）；仅限非商业使用 |
 | `bot/assets/big-blue-fish/licenses/Character-MIT.txt`、`Character-pet-MIT.txt` | MIT / 上游原样保留 | 上游额外致谢，随素材保留 |
 | `@tencent-connect/qqbot-nodejs`（npm 依赖） | MIT，© 2026 Tencent Connect | 通过 npm 安装，不随仓库源码分发 |
+| `sharp`（npm 依赖，`/地震速报` SVG→PNG 绘图） | Apache-2.0，© 2013 Lovell Fuller 及贡献者（含 libvips 等依赖，按其各自许可） | 通过 npm 安装，不随仓库源码分发 |
+| `bot/assets/geo/ne_110m_land.geojson`（世界陆地轮廓） | Public Domain（Natural Earth） | 来自 Natural Earth 1:110m land，详见 `bot/assets/geo/NOTICE.md`；用于 `/地震速报` 地图绘制 |
+| `/地震速报` 地震数据（USGS `summary/all_day.geojson`） | 美国政府公开数据 / Public Domain（USGS Earthquake Hazards Program） | 实时通过 HTTPS 拉取近 24 小时全球地震，仅 2 分钟内存缓存，不存储离线地震数据；速报图保存在 gitignored 的 `data/earthquake/` 并自动清理 |
 | 天气数据（`/天气` 命令实时查询） | Open-Meteo 免费 API（CC BY 4.0）；地名兜底：OpenStreetMap Nominatim（© OpenStreetMap contributors，ODbL）、维基百科（CC BY-SA）；必应搜索结果摘要 | 通过 HTTPS 实时查询，不存储离线数据；回复保留「数据来源：Open-Meteo」署名，联网搜索定位时在回复中注明维基百科/必应；Nominatim 请求带项目 User-Agent 并限制在查询失败兜底时调用 |
 | `/图图` 图片搜索结果（Wallhaven / 百度图片 / 必应图片） | 搜索接口与检索到的图片版权归各平台及原作者所有；本项目仅个人非商业下载转发 | 通过公开接口/网页按准确标签与关键词联网检索清晰壁纸图片并校验分辨率；每次检索保存图片与 `history.json` 用于避免重复，图片仅保存在 gitignored 的 `data/image-search/`（7 天/100 张自动清理），回复附带来源页面链接 |
 | 外部服务（QQ 开放平台、OpenCode API 等） | 各自服务条款 | 不在本仓库中，需自行申请与配置 |

@@ -246,7 +246,7 @@ export function createQqRuntime({ config, brain, logger }) {
         try {
           await sendReplySticker(bot, msg.replyTarget, result.image.path, { logger, replyLimiter });
           logger.info(
-            `[qq] 已发送图图 ${event.scope === 'group' ? '群聊' : '私聊'} sender=${event.senderId} image=${result.image.name || '图图'} size=${result.image.width || '?'}x${result.image.height || '?'} source=${result.meta?.source || '?'}`,
+            `[qq] 已发送图片 ${event.scope === 'group' ? '群聊' : '私聊'} sender=${event.senderId} image=${result.image.name || '图图'} size=${result.image.width || '?'}x${result.image.height || '?'} source=${result.meta?.source || '?'}`,
           );
         } catch (err) {
           logger.error(`[qq] 图片发送失败（${result.image.name || '图图'}）：${describeSendError(err)}`);

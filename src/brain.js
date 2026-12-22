@@ -10,6 +10,7 @@ import {
 } from './activity.js';
 import { buildAiNukeMessages, buildHotNewsMessages } from './news.js';
 import { formatWeather, formatWebSearchReply } from './weather.js';
+import { formatEarthquakeSummary } from './earthquake.js';
 
 const COMMAND_ALIASES = new Map([
   ['id', 'id'],
@@ -52,6 +53,11 @@ const COMMAND_ALIASES = new Map([
   ['tutu', 'tutu'],
   ['找图', 'tutu'],
   ['壁纸', 'tutu'],
+  ['地震速报', 'earthquake'],
+  ['地震', 'earthquake'],
+  ['地震信息', 'earthquake'],
+  ['earthquake', 'earthquake'],
+  ['quake', 'earthquake'],
   ['修改人设', 'persona'],
   ['切换人设', 'persona'],
   ['人设', 'persona'],
@@ -138,6 +144,7 @@ export class BigFeiyuBrain {
     news = null,
     weather = null,
     wallpaper = null,
+    earthquake = null,
     now = () => new Date(),
     clock = () => Date.now(),
     random = Math.random,
@@ -155,6 +162,7 @@ export class BigFeiyuBrain {
     this.news = news;
     this.weather = weather;
     this.wallpaper = wallpaper;
+    this.earthquake = earthquake;
     this.now = now;
     this.clock = clock;
     this.random = random;
@@ -459,7 +467,7 @@ export class BigFeiyuBrain {
     const defaultPack = this.defaultStickerPackFor(persona);
     lines.push(
       this.stickersAvailable()
-        ? '- 你的实际能力：可以收发文字消息，也能通过程序发送本地表情包（蓝色大肥鱼、哈基米/Gemini猫猫娘、奶龙/奶蛙、维维/张维为VV、GPT娘、电棍、超时空辉夜姬等 GIF/梗图），靠对话与下方记忆思考。没有语音、QQ 空间、可自由调用的联网搜索、查看图片/视频或操作设备等工具（/天气、/今日新闻、/今日核爆、/图图 等指令由程序联网查询后返回）；不要声称做了这些事，也不要假装自己画了表情包或发了别的图片。'
+        ? '- 你的实际能力：可以收发文字消息，也能通过程序发送本地表情包（蓝色大肥鱼、哈基米/Gemini猫猫娘、奶龙/奶蛙、维维/张维为VV、GPT娘、电棍、超时空辉夜姬等 GIF/梗图），靠对话与下方记忆思考。没有语音、QQ 空间、可自由调用的联网搜索、查看图片/视频或操作设备等工具（/天气、/今日新闻、/今日核爆、/图图、/地震速报 等指令由程序联网查询后返回）；不要声称做了这些事，也不要假装自己画了表情包或发了别的图片。'
         : '- 你的实际能力：只能收发纯文本消息（可使用普通 emoji 或颜文字），靠对话与下方记忆思考。没有语音、图片、QQ 空间、可自由调用的联网搜索、查看图片/视频或操作设备等工具；不要声称做了这些事。',
       `- 长期记忆摘要（程序保存，来自更早的对话；自然使用，不要逐条复述，也不要当作本轮新消息）：\n${session.summary || '（暂无）'}`,
     );
@@ -517,6 +525,7 @@ export class BigFeiyuBrain {
       '/今日核爆 [关键词] — 自动扒一条 AI 进展新闻（可带关键词检索，如 /今日核爆 OpenAI、/今日核爆 机器人），用「新智元 / 核弹瘫坐」的夸张整活风格改写（附真实来源）',
       '/天气 城市名 — 查询全球城市/区县当前天气与今天/明天/后天预报（支持模糊匹配与联网搜索兜底，如 /天气 北京、/天气 杭州西湖区、/天气 姜堰；也支持 /weather 城市名）',
       '/图图 <关键词> — 联网搜索并推送一张清晰壁纸图（优先 Wallhaven/百度/必应图片，标签匹配与清晰度校验：优先 1080P+、至少 720P 清晰图；每次检索自动保存并尽量不重复；如 /图图 星空 4K、/图图 超时空辉夜姬、/图图 猫娘）',
+      '/地震速报 — 获取过去 24 小时全球地震信息（USGS），绘制全球震中分布图 + 逐小时统计图并推送（如 /地震速报、/地震）',
       '/修改人设 [人设名] — 主人专用：查看/切换机器人人设（默认大肥鱼；/修改人设 哈基米 切换为哈基米并同步默认表情包与本地形象；/修改人设 默认 还原大肥鱼；不清空记忆）',
       '/reset — 清空当前会话上下文与记忆摘要（保留经验笔记和群活跃度；群聊仅主人可用）',
       '',
@@ -1017,6 +1026,43 @@ export class BigFeiyuBrain {
           return {
             reply: '图图搜索失败了，稍后再试试吧…',
             meta: { command: 'tutu', error: true, keyword },
+          };
+        }
+      }
+      if (cmd.name === 'earthquake') {
+        if (!this.earthquake) {
+          return { reply: '地震速报还没接好，等会儿再试试吧…', meta: { command: 'earthquake', error: true } };
+        }
+        try {
+          const report = await this.earthquake.generateReport();
+          const image = {
+            id: `earthquake/${report.generatedAt}`,
+            name: '过去24小时地震速报图',
+            path: report.chartPath,
+            width: report.chartWidth || 1200,
+            height: report.chartHeight || 760,
+            source: 'USGS',
+            sourceUrl: 'https://earthquake.usgs.gov/',
+          };
+          return {
+            reply: formatEarthquakeSummary(report),
+            image,
+            meta: {
+              command: 'earthquake',
+              source: 'USGS',
+              total: report.stats?.total ?? 0,
+              m25: report.stats?.m25 ?? 0,
+              m45: report.stats?.m45 ?? 0,
+              m6: report.stats?.m6 ?? 0,
+              maxMag: report.stats?.maxMag ?? null,
+              chart: report.chartPath,
+            },
+          };
+        } catch (err) {
+          this.logger?.warn?.(`[地震速报] 获取失败：${err?.message || err}`);
+          return {
+            reply: '地震速报获取失败了，稍后再试试吧…',
+            meta: { command: 'earthquake', error: true },
           };
         }
       }

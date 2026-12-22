@@ -9,6 +9,7 @@ import { StickerStore } from './stickers/sticker-store.js';
 import { NewsFetcher } from './news.js';
 import { WeatherFetcher } from './weather.js';
 import { WallpaperFetcher } from './wallpaper.js';
+import { EarthquakeReporter } from './earthquake.js';
 import { PersonaStore } from './persona.js';
 import { BigFeiyuBrain } from './brain.js';
 
@@ -57,6 +58,11 @@ export function createCoreServices({ config, logger }) {
     logger,
     outDir: path.join(config.dataDir, 'image-search'),
   });
+  const earthquake = new EarthquakeReporter({
+    logger,
+    outDir: path.join(config.dataDir, 'earthquake'),
+    landGeoJsonPath: path.join(config.rootDir, 'bot', 'assets', 'geo', 'ne_110m_land.geojson'),
+  });
   const brain = new BigFeiyuBrain({
     config,
     llm,
@@ -68,6 +74,7 @@ export function createCoreServices({ config, logger }) {
     news,
     weather,
     wallpaper,
+    earthquake,
   });
   const memoryAnalyzer = new MemoryAnalyzer({
     config,
@@ -76,5 +83,5 @@ export function createCoreServices({ config, logger }) {
     sessions,
     logger,
   });
-  return { llm, sessions, chatArchive, memoryAnalyzer, personaStore, stickers, news, weather, wallpaper, brain };
+  return { llm, sessions, chatArchive, memoryAnalyzer, personaStore, stickers, news, weather, wallpaper, earthquake, brain };
 }

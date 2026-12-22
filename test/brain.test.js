@@ -1546,6 +1546,72 @@ test('指令：/图图 关键词 联网搜索高清壁纸并推送图片，支�
   assert.equal(llm.chatCalls().length, 0);
 });
 
+test('指令：/地震速报 获取过去24小时地震并推送速报图与摘要，支持别名/失败容错', async () => {
+  const quake = {
+    id: 'q4',
+    mag: 6.2,
+    place: 'Taiwan region',
+    time: Date.parse('2026-12-22T05:00:00Z'),
+    depth: 12,
+  };
+  const report = {
+    generatedAt: Date.parse('2026-12-22T10:00:00Z'),
+    windowStart: Date.parse('2026-12-21T10:00:00Z'),
+    chartPath: 'C:/tmp/earthquake-chart.png',
+    chartWidth: 1200,
+    chartHeight: 760,
+    stats: {
+      total: 215,
+      m25: 29,
+      m45: 10,
+      m6: 1,
+      tsunamiCount: 2,
+      maxMag: 6.2,
+      maxQuake: quake,
+      top: [quake],
+    },
+  };
+  let shouldFail = false;
+  const calls = [];
+  const earthquake = {
+    async generateReport() {
+      calls.push('generateReport');
+      if (shouldFail) throw new Error('USGS down');
+      return report;
+    },
+  };
+  const { brain, llm } = makeBrain({ llm: new FakeLLM('不应调用模型'), earthquake });
+  const r = await brain.handle(c2cEvent('/地震速报'));
+  assert.equal(calls.length, 1);
+  assert.equal(r.meta.command, 'earthquake');
+  assert.equal(r.meta.source, 'USGS');
+  assert.equal(r.meta.total, 215);
+  assert.equal(r.meta.maxMag, 6.2);
+  assert.match(r.reply, /过去 24 小时全球地震速报（USGS/);
+  assert.match(r.reply, /共 215 次地震：M2\.5\+ 29 次 · M4\.5\+ 10 次 · M6\+ 1 次 · 海啸提示 2 次/);
+  assert.match(r.reply, /最强：M6\.2 Taiwan region/);
+  assert.equal(r.image.path, 'C:/tmp/earthquake-chart.png');
+  assert.equal(r.image.width, 1200);
+  assert.equal(r.image.height, 760);
+  assert.equal(r.image.name, '过去24小时地震速报图');
+
+  // 别名 /地震、/quake
+  const alias = await brain.handle(c2cEvent('/地震'));
+  assert.equal(alias.meta.command, 'earthquake');
+  const alias2 = await brain.handle(c2cEvent('/quake'));
+  assert.equal(alias2.meta.command, 'earthquake');
+  assert.equal(calls.length, 3);
+
+  shouldFail = true;
+  const failed = await brain.handle(c2cEvent('/地震速报'));
+  assert.match(failed.reply, /地震速报获取失败了/);
+  assert.equal(failed.meta.error, true);
+
+  const menu = await brain.handle(c2cEvent('/菜单'));
+  assert.match(menu.reply, /\/地震速报/);
+  assert.equal(llm.chatCalls().length, 0);
+});
+
 test('指令：/今日新闻 与 /今日核爆 抓取新闻并改写，附来源，失败时降级', async () => {
   const hotItem = {
     title: '“蛟龙”号迭代升级后7000米级海试成功',
