@@ -1260,7 +1260,7 @@ test('人设联动：切换哈基米时默认表情包与本地头像一起切�
   fs.writeFileSync(path.join(root, 'hachimi-avatar.png'), Buffer.from('hachimi-avatar'));
   fs.writeFileSync(
     path.join(root, 'hachimi.md'),
-    '---\nname: 哈基米（Gemini 拟人态）\nversion: test\naliases: 哈基米,hachimi\ndefault_stickers: 哈基米\navatar: hachimi-avatar.png\n---\n\n# Role: 哈基米\n\n你是 Gemini 拟人化的星辰猫耳少女“哈基米”，有蓝紫渐变长发、毛茸茸的猫耳和尾巴，自称“本哈基米”，软萌黏人又傲娇。\n',
+    '---\nname: 哈基米（Gemini 拟人态）\nversion: test\nself_name: 本哈基米\naliases: 哈基米,hachimi\ndefault_stickers: 哈基米\navatar: hachimi-avatar.png\n---\n\n# Role: 哈基米\n\n你是 Gemini 拟人化的星辰猫耳少女“哈基米”，有蓝紫渐变长发、毛茸茸的猫耳和尾巴，自称“本哈基米”，软萌黏人又傲娇。\n',
     'utf8',
   );
   let nextReply = '好的。';
@@ -1296,12 +1296,15 @@ test('人设联动：切换哈基米时默认表情包与本地头像一起切�
 
   // 模型标记 [表情:关键词] 也走当前默认套组，且系统提示词说明默认套组
   nextReply = '好耶[表情:可爱]';
-  const chat = await brain.handle(c2cEvent('夸夸我'));
+  const chat = await brain.handle(c2cEvent('主人说要吃大肥鱼，夸夸我'));
   assert.equal(chat.reply, '好耶');
   assert.equal(chat.sticker.pack, '哈基米');
+  assert.equal(chat.sticker.name, '比心');
   const system = fake.chatCalls().at(-1).messages[0].content;
   assert.match(system, /默认表情包套组是「哈基米」/);
   assert.match(system, /猫耳和尾巴/);
+  assert.match(system, /当前人设锁定：你是「哈基米（Gemini 拟人态）」，自称「本哈基米」/);
+  assert.match(system, /普通情绪\/场景关键词只会在当前默认套组「哈基米」里挑/);
 
   // /status 显示默认表情包（不暴露本地文件路径）
   const st = await brain.handle(c2cEvent('/status'));
@@ -1722,7 +1725,7 @@ test('表情包：超时空辉夜姬套组（/表情 辉夜姬 xxx 与上下文�
     const { brain } = makeBrain({ llm, stickers: makeTestStickers() });
     const r = await brain.handle(c2cEvent('超时空辉夜姬里的辉夜姬好可爱'));
     assert.equal(r.reply, '辉夜姬超可爱');
-    assert.equal(r.sticker.pack, '超时空辉夜姬');
+    assert.equal(r.sticker.pack, '大肥鱼'); // 语境提到其它套组也不会抢走当前默认套组
   }
   {
     const { brain } = makeBrain({ llm: new FakeLLM('x'), stickers: makeTestStickers() });

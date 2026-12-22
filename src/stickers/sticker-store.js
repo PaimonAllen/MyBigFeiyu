@@ -288,10 +288,19 @@ export class StickerStore {
    * 根据关键词（情绪/场景/名字/ID）挑一张表情；同一会话最近用过的会被避开。
    * - `defaultPack` 指定当前人设的默认表情套组（如大肥鱼人设=大肥鱼、哈基米人设=哈基米），未传时回退大肥鱼；
    * - 关键词里带某个套组的名字或别名（如「电棍」「GPT娘」「哈基米」「大肥鱼」）→ 只从该套组挑；
-   * - 普通关键词默认只用当前默认套组，语境提到其他套组时才把对应套组加入候选；
-   * - 没有命中关键词时会用回复语境辅助，再不行就从候选套组里随机挑一张。
+   * - 普通关键词只从当前默认套组挑，绝不因聊天语境/回复提到旧人设或其它套组就混入别的套组；
+   * - 没有命中关键词时会用回复语境辅助，再不行也从当前默认套组随机挑一张。
    */
-  pick(query, { context = '', excludeIds = [], random = this.random, defaultPack: preferredPack = null, strictQuery = false } = {}) {
+  pick(
+    query,
+    {
+      context = '',
+      excludeIds = [],
+      random = this.random,
+      defaultPack: preferredPack = null,
+      strictQuery = false,
+    } = {},
+  ) {
     if (this.stickers.length === 0) return null;
     const rawQuery = String(query ?? '').trim();
     const exclude = new Set(Array.isArray(excludeIds) ? excludeIds : []);
@@ -324,7 +333,6 @@ export class StickerStore {
     };
 
     const explicitPacks = matchPacks(rawQuery);
-    const contextPacks = matchPacks(context);
 
     // 去掉套组触发词，让「/表情 电棍 急眼」里的「急眼」成为主要检索词
     let scoringQuery = rawQuery;
@@ -342,16 +350,12 @@ export class StickerStore {
       base = this.stickers.filter((s) => explicitPacks.has(s.pack));
       if (base.length === 0) base = this.stickers;
     } else {
-      const contextItems = this.stickers.filter((s) => contextPacks.has(s.pack));
-      if (contextItems.length > 0) {
-        base = defaultPackItems.length > 0 ? [...defaultPackItems, ...contextItems] : contextItems;
-      } else {
-        base = defaultPackItems.length > 0 ? defaultPackItems : this.stickers;
-      }
+      // 当前人设默认套组优先：任何语境提及/旧人设自称都不混入其它套组
+      base = defaultPackItems.length > 0 ? defaultPackItems : this.stickers;
     }
     const packBonus = (sticker) => {
       if (sticker.pack === defaultPack) return 2;
-      if (explicitPacks.has(sticker.pack) || contextPacks.has(sticker.pack)) return 14;
+      if (explicitPacks.has(sticker.pack)) return 14;
       return -4;
     };
     const scored = base.map((sticker) => {

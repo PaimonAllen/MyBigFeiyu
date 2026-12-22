@@ -148,7 +148,7 @@ test('StickerStore 加载目录、跳过缺失文件并可按情绪/同义词/�
   assert.equal(store.pick('ChatGPT').pack, '大肥鱼和GPT娘');
   assert.equal(store.pick('GPT娘 整活').id, '大肥鱼和GPT娘/105_双人整活');
   assert.equal(store.pick('整活').pack, '大肥鱼'); // 普通关键词默认只用单人表情
-  assert.equal(store.pick('整活', { context: '他们在聊GPT娘' }).pack, '大肥鱼和GPT娘'); // 语境提到 GPT娘才启用双人
+  assert.equal(store.pick('整活', { context: '他们在聊GPT娘' }).pack, '大肥鱼'); // 语境提到其它套组不抢默认套组
 
   // 电棍套组：/表情 电棍 xxx 或 /表情 Otto xxx 只从电棍套组挑
   assert.equal(store.pick('电棍').pack, '电棍');
@@ -156,7 +156,7 @@ test('StickerStore 加载目录、跳过缺失文件并可按情绪/同义词/�
   assert.equal(store.pick('电棍 可爱').id, '电棍/可爱滴捏');
   assert.equal(store.pick('Otto 红温').id, '电棍/急眼');
   assert.equal(store.pick('急眼').pack, '大肥鱼'); // 不带套组关键词时默认不混入电棍
-  assert.equal(store.pick('急眼', { context: '群里在聊电棍' }).pack, '电棍'); // 语境提到电棍时才启用
+  assert.equal(store.pick('急眼', { context: '群里在聊电棍' }).pack, '大肥鱼'); // 语境提到电棍也不抢默认套组
 
   // 最近用过的会被避开（没有其他同分强匹配时改挑其他表情）
   const next = store.pick('吃瓜', { excludeIds: ['大肥鱼/101_吃瓜'] });
@@ -334,4 +334,65 @@ test('StickerStore 支持从根目录扫描多个套组子目录（catalog.json�
   assert.ok(store.pickMany('', 100, { defaultPack: '奶龙', random: () => 0 }).length <= 30);
   assert.equal(store.pickMany('维维', 5, { random: () => 0 }).length, 2);
   assert.equal(store.pickMany('维维 自信', 5, { random: () => 0 }).length, 1);
+});
+
+test('切换人设后默认套组优先：旧套组名字精确命中/语境提到也有人设隔离，显式套组仍可切换', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mbf-hachimi-pack-'));
+  const writePack = (folder, items) => {
+    const base = path.join(root, folder);
+    fs.mkdirSync(path.join(base, 'media'), { recursive: true });
+    for (const item of items) {
+      fs.writeFileSync(path.join(base, ...item.file.split('/')), Buffer.from('GIF89a'));
+    }
+    fs.writeFileSync(path.join(base, 'catalog.json'), JSON.stringify({ source: folder, stickers: items }));
+  };
+  writePack('hachimi', [
+    {
+      id: '哈基米/瑟瑟发抖',
+      pack: '哈基米',
+      name: '瑟瑟发抖',
+      file: 'media/a.gif',
+      emotion: '害怕',
+      tags: ['哈基米', '害怕', '瑟瑟发抖'],
+      use: '害怕时',
+      desc: '哈基米瑟瑟发抖',
+    },
+  ]);
+  writePack('nekowhale', [
+    {
+      id: '大肥鱼/害怕',
+      pack: '大肥鱼',
+      name: '害怕',
+      file: 'media/b.gif',
+      emotion: '害怕',
+      tags: ['大肥鱼', '害怕'],
+      use: '害怕时',
+      desc: '大肥鱼害怕',
+    },
+  ]);
+  const store = new StickerStore({ dir: root });
+  await store.load();
+
+  // 哈基米人设：即使大肥鱼有同名表情且回复/语境出现「吃大肥鱼」「本哈基米」，也只用哈基米套组
+  const picked = store.pick('害怕', {
+    defaultPack: '哈基米',
+    context: '主人要吃大肥鱼\n本哈基米有点害怕[表情:害怕]',
+    random: () => 0,
+  });
+  assert.equal(picked.pack, '哈基米');
+  assert.equal(picked.name, '瑟瑟发抖');
+  // 默认套组没有匹配时也只回退当前默认套组，不混入旧套组
+  const fallback = store.pick('完全未知词', {
+    defaultPack: '哈基米',
+    context: '大肥鱼来一个',
+    random: () => 0,
+  });
+  assert.equal(fallback.pack, '哈基米');
+
+  // 明确指定其它套组时仍可切换
+  const explicitFish = store.pick('大肥鱼 害怕', { defaultPack: '哈基米' });
+  assert.equal(explicitFish.pack, '大肥鱼');
+  assert.equal(explicitFish.name, '害怕');
+  const explicitHachimi = store.pick('哈基米 害怕', { defaultPack: '大肥鱼' });
+  assert.equal(explicitHachimi.pack, '哈基米');
 });
