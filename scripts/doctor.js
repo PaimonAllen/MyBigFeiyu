@@ -157,9 +157,9 @@ async function main() {
   console.log(
     `       群聊自动接话：${config.qq.chimeMode}${
       config.qq.chimeMode === 'random'
-        ? `（概率 ${config.qq.chimeProbability}，冷却 ${config.qq.chimeCooldownSec}s，每小时最多 ${config.qq.chimeMaxPerHour} 次）`
+        ? `（概率 ${config.qq.chimeProbability}，冷却 ${config.qq.chimeCooldownSec}s，每 3 小时最多 ${config.qq.chimeMaxPer3Hours} 次）`
         : config.qq.chimeMode === 'llm'
-          ? `（判断间隔 ${config.qq.chimeJudgeIntervalSec}s，冷却 ${config.qq.chimeCooldownSec}s，每小时最多 ${config.qq.chimeMaxPerHour} 次）`
+          ? `（判断间隔 ${config.qq.chimeJudgeIntervalSec}s，冷却 ${config.qq.chimeCooldownSec}s，每 3 小时最多 ${config.qq.chimeMaxPer3Hours} 次）`
           : ''
     }`,
   );

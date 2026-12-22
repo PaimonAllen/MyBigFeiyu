@@ -102,7 +102,7 @@ npm start
      QQ_GROUP_CHIME_MODE=random
      QQ_GROUP_CHIME_PROBABILITY=0.12
      QQ_GROUP_CHIME_COOLDOWN_SEC=60
-     QQ_GROUP_CHIME_MAX_PER_HOUR=6
+     QQ_GROUP_CHIME_MAX_PER_3H=6
      QQ_GROUP_CHIME_MIN_CHARS=4
      ```
 
@@ -113,7 +113,7 @@ npm start
      OPENCODE_JUDGE_MODEL=<便宜的小模型 ID>
      QQ_GROUP_CHIME_JUDGE_INTERVAL_SEC=15
      QQ_GROUP_CHIME_COOLDOWN_SEC=60
-     QQ_GROUP_CHIME_MAX_PER_HOUR=6
+     QQ_GROUP_CHIME_MAX_PER_3H=6
      ```
 
 4. 重启。日志会出现 `[qq] 收到 群聊消息 ... mentioned=false`；若触发，日志会显示 `trigger=auto`。
@@ -155,7 +155,7 @@ npm start
 | 启动报 token 失败 | AppID/AppSecret 是否正确、是否复制了空格、机器人是否被封禁；`doctor --online` |
 | 私聊没回复 | `/id` 是否拿到？对应 openid 是否加到 `OWNER_OPENID` / `QQ_C2C_ALLOWLIST`？改完是否重启？看日志 `[brain] 未放行的会话` |
 | 群里 @ 没回复 | 是否把群 `group_openid` 加到 `QQ_GROUP_ALLOWLIST`？日志是否出现 `[qq] 收到 群聊消息`？是否用群主/管理员把机器人加入该群？ |
-| 群里不 @ 不回复 | 群主是否开「获取群内全部消息」？`QQ_GROUP_CHIME_MODE` 是否为 `random`/`llm`？是否在冷却/达到每小时上限？看日志 |
+| 群里不 @ 不回复 | 群主是否开「获取群内全部消息」？`QQ_GROUP_CHIME_MODE` 是否为 `random`/`llm`？是否在冷却/达到每 3 小时上限？看日志 |
 | 日志拒绝启动：4914 / 4915 | 机器人下线/仅沙箱可用/被封禁；到 QQ 开放平台查看状态，不要反复重启 |
 | 发送回复报 `40034105` | 群主未开「机器人主动在群内发言」，通常是主动兜底失败；开启权限或让被动回复正常工作 |
 | 发送回复报 `40034128` / `40034005` | 被动回复超次/过期后降级主动消息仍失败时出现；检查群权限与配额 |

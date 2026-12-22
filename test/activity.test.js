@@ -23,7 +23,7 @@ test('活跃度六档预设参数齐全且逐档递增；新增极低档为低�
   for (let i = 1; i < ACTIVITY_LEVELS.length; i += 1) {
     assert.equal(ACTIVITY_LEVELS[i].chimeMode, 'llm');
     assert.ok(ACTIVITY_LEVELS[i].cooldownSec < ACTIVITY_LEVELS[i - 1].cooldownSec);
-    assert.ok(ACTIVITY_LEVELS[i].maxPerHour > ACTIVITY_LEVELS[i - 1].maxPerHour);
+    assert.ok(ACTIVITY_LEVELS[i].maxPer3Hours > ACTIVITY_LEVELS[i - 1].maxPer3Hours);
     assert.ok(ACTIVITY_LEVELS[i].judgeIntervalSec < ACTIVITY_LEVELS[i - 1].judgeIntervalSec);
   }
   assert.equal(new Set(ACTIVITY_LEVELS.map((l) => l.name)).size, 6);
@@ -32,7 +32,7 @@ test('活跃度六档预设参数齐全且逐档递增；新增极低档为低�
   const low = ACTIVITY_LEVELS.find((l) => l.name === '低');
   assert.equal(minimal.level, 2);
   assert.equal(minimal.cooldownSec, low.cooldownSec * 2); // 90s
-  assert.equal(minimal.maxPerHour, low.maxPerHour / 2); // 4/小时
+  assert.equal(minimal.maxPer3Hours, low.maxPer3Hours / 2); // 4 次/3小时
   assert.equal(minimal.judgeIntervalSec, low.judgeIntervalSec * 2); // 40s
   assert.equal(minimal.minChars, low.minChars);
 });
@@ -74,7 +74,7 @@ test('getChimeSettings 未设置时跟随全局，设置后由档位覆盖', () 
       chimeMode: 'random',
       chimeProbability: 0.25,
       chimeCooldownSec: 33,
-      chimeMaxPerHour: 11,
+      chimeMaxPer3Hours: 11,
       chimeMinChars: 5,
       chimeJudgeIntervalSec: 9,
     },
@@ -83,7 +83,7 @@ test('getChimeSettings 未设置时跟随全局，设置后由档位覆盖', () 
   assert.equal(base.mode, 'random');
   assert.equal(base.level, null);
   assert.equal(base.cooldownSec, 33);
-  assert.equal(base.maxPerHour, 11);
+  assert.equal(base.maxPer3Hours, 11);
   assert.equal(base.minChars, 5);
 
   const quiet = getChimeSettings(config, { activityLevel: 1 });
@@ -96,7 +96,7 @@ test('getChimeSettings 未设置时跟随全局，设置后由档位覆盖', () 
   assert.equal(minimal.level, 2);
   assert.equal(minimal.name, '极低');
   assert.equal(minimal.cooldownSec, 90);
-  assert.equal(minimal.maxPerHour, 4);
+  assert.equal(minimal.maxPer3Hours, 4);
   assert.equal(minimal.judgeIntervalSec, 40);
   assert.equal(minimal.minChars, 4);
 
@@ -105,7 +105,7 @@ test('getChimeSettings 未设置时跟随全局，设置后由档位覆盖', () 
   assert.equal(max.level, 6);
   assert.equal(max.name, '拉满');
   assert.equal(max.cooldownSec, 6);
-  assert.equal(max.maxPerHour, 50);
+  assert.equal(max.maxPer3Hours, 50);
   assert.equal(max.judgeIntervalSec, 3);
   assert.equal(max.minChars, 1);
   assert.equal(max.probability, 0.25); // 保留全局 random 概率配置

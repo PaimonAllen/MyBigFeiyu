@@ -185,7 +185,12 @@ export function loadConfig({ env = process.env, rootDir = ROOT_DIR } = {}) {
       chimeMode,
       chimeProbability: float(env, 'QQ_GROUP_CHIME_PROBABILITY', 0.12, { min: 0, max: 1 }),
       chimeCooldownSec: int(env, 'QQ_GROUP_CHIME_COOLDOWN_SEC', 30, { min: 0, max: 86400 }),
-      chimeMaxPerHour: int(env, 'QQ_GROUP_CHIME_MAX_PER_HOUR', 12, { min: 0, max: 1000 }),
+      chimeMaxPer3Hours: int(
+        env,
+        env.QQ_GROUP_CHIME_MAX_PER_3H !== undefined ? 'QQ_GROUP_CHIME_MAX_PER_3H' : 'QQ_GROUP_CHIME_MAX_PER_HOUR',
+        12,
+        { min: 0, max: 1000 },
+      ),
       chimeMinChars: int(env, 'QQ_GROUP_CHIME_MIN_CHARS', 2, { min: 0, max: 1000 }),
       chimeJudgeIntervalSec: int(env, 'QQ_GROUP_CHIME_JUDGE_INTERVAL_SEC', 8, { min: 0, max: 3600 }),
       replyChunkLimit: int(env, 'REPLY_CHUNK_LIMIT', 1800, { min: 200, max: 4500 }),

@@ -58,7 +58,7 @@
    │      文案命中 QQ_GROUP_ALIASES → trigger=alias
    │      否则进入 maybeChime():
    │        chimeMode=off  → 静默（仅记录上下文）
-   │        random：最短长度 + 冷却 + 每小时上限 + 概率
+   │        random：最短长度 + 冷却 + 每3小时上限 + 概率
    │        llm：在上述限制上再按判断间隔调用 judge 模型（只认 YES/NO）
    │      仍未触发 → boundHistory + 保存会话 → 返回 null
    ├─ 6. compactIfNeeded()：消息数 > HISTORY_MAX_MESSAGES 时
@@ -92,7 +92,7 @@
 - **摘要失败**：继续保留最近消息，不阻塞回复：宁可少记，不编造。
 - **未触发群消息**：照常写入 `session.messages`（受 `2 × HISTORY_MAX_MESSAGES` 上限保护），这样下一轮被 @
   或自动接话时，模型能看到最近群聊上下文；只有触发时才做摘要压缩，避免每条消息都调用模型。
-- **自动接话限额**：`session.chimeTimes` 记录最近一小时机器人发言时间；`lastBotAt` 做冷却；
+- **自动接话限额**：`session.chimeTimes` 记录最近 3 小时机器人发言时间（`CHIME_WINDOW_MS = 3 小时`）；`lastBotAt` 做冷却；
   `lastJudgeAt` 限制 judge 频率，`recentStickers` 记住最近用过的表情 ID（默认 8 条）避免连续重复。重启后仍生效（存在会话文件里）。
 - **本地归档**：每条放行的 QQ 入站消息（含未触发的群消息）与鱼鱼发出的回复都会追加到
   `data/chatlogs/chat-YYYY-MM-DD.jsonl`（北京时间按天，字段含 `ts/role/scope/conversationId/senderId/senderName/senderRole/senderLabel/isOwner/messageId/content`，
@@ -113,7 +113,7 @@
 | 模式 | 行为 | 成本 |
 |---|---|---|
 | `off`（默认） | 只响应 @ / `QQ_GROUP_ALIASES` / 指令 | 无额外调用 |
-| `random` | 非 @ 消息先过 最短字数 → 每小时上限 → 冷却 → 概率；命中才回复 | 命中后 1 次聊天调用 |
+| `random` | 非 @ 消息先过 最短字数 → 每 3 小时上限 → 冷却 → 概率；命中才回复 | 命中后 1 次聊天调用 |
 | `llm` | 同 `random` 的限制，再用 judge 模型看最近 10 条消息判断是否自然插话；判断也有最小间隔 | 判断 1 次（max_tokens=32）+ 命中后聊天 |
 
 - **平台前提**：`GROUP_MESSAGE_CREATE`（全量消息）需要群主在手机 QQ 群机器人设置中打开「获取群内全部消息」；
@@ -121,8 +121,8 @@
 - 自动接话时 system prompt 明确告诉模型这是插话，不适合时输出 `[NO_REPLY]`；模型选择静默时不写 assistant 历史。
 - 别名命中简单使用大小写不敏感的子串匹配（默认 `大肥鱼`、`肥鱼`）。
 - **活跃度六档（`/频率`）**：每个群可在会话里保存 `activityLevel`（1~6）与 `activityVersion: 2`，覆盖 `.env` 的 `QQ_GROUP_CHIME_*` 参数：
-  1 安静 = `off`（只回 @/叫名字）；2 极低 = llm 冷却90s / 每小时4次 / 判断40s / 最短4字（约为低档频率一半）；
-  3 低 = 45s / 8次 / 20s / 4字；4 中 = 25s / 15次 / 12s / 3字；5 高 = 15s / 25次 / 6s / 2字；6 拉满 = 6s / 50次 / 3s / 1字。
+  1 安静 = `off`（只回 @/叫名字）；2 极低 = llm 冷却90s / 每3小时4次 / 判断40s / 最短4字（约为低档频率一半）；
+  3 低 = 45s / 8次/3小时 / 20s / 4字；4 中 = 25s / 15次/3小时 / 12s / 3字；5 高 = 15s / 25次/3小时 / 6s / 2字；6 拉满 = 6s / 50次/3小时 / 3s / 1字。
   旧版无 `activityVersion` 的五档会话加载时自动迁移（1 安静不变，旧 2~5 档 → 新 3~6 档，保持原实际频率）；
   未设置时跟随全局配置；`/频率 默认` 清除本群覆盖；`/reset` 不清活跃度。
   活跃度只作用于 `maybeChime()`（不 @ 时的自动接话）：@ / 叫名字分支在此之前直接触发，已知斜线指令更早返回；

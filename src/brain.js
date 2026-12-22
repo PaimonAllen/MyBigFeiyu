@@ -4,6 +4,7 @@ import { stripNoReply, truncateText } from './util/text.js';
 import { extractStickerMarker } from './stickers/sticker-store.js';
 import {
   ACTIVITY_LEVELS,
+  CHIME_WINDOW_MS,
   getChimeSettings,
   isActivityResetInput,
   parseActivityLevel,
@@ -305,12 +306,12 @@ export class BigFeiyuBrain {
     if (content.length < cfg.minChars) return false;
 
     const now = this.clock();
-    const hourAgo = now - 3600_000;
+    const windowStart = now - CHIME_WINDOW_MS;
     const times = (Array.isArray(session.chimeTimes) ? session.chimeTimes : []).filter(
-      (t) => Number.isFinite(t) && t > hourAgo,
+      (t) => Number.isFinite(t) && t > windowStart,
     );
     session.chimeTimes = times;
-    if (times.length >= cfg.maxPerHour) return false;
+    if (times.length >= cfg.maxPer3Hours) return false;
     if (session.lastBotAt && now - session.lastBotAt < cfg.cooldownSec * 1000) return false;
 
     if (cfg.mode === 'random') {
@@ -550,7 +551,7 @@ export class BigFeiyuBrain {
         detail:
           effective.mode === 'off'
             ? '只回 @ / 叫名字，不自动接话'
-            : `${effective.mode}：冷却 ${effective.cooldownSec} 秒，每小时最多 ${effective.maxPerHour} 次，判断间隔 ${effective.judgeIntervalSec} 秒，最短 ${effective.minChars} 字`,
+            : `${effective.mode}：冷却 ${effective.cooldownSec} 秒，每 3 小时最多 ${effective.maxPer3Hours} 次，判断间隔 ${effective.judgeIntervalSec} 秒，最短 ${effective.minChars} 字`,
       };
     }
     return {
@@ -559,7 +560,7 @@ export class BigFeiyuBrain {
       detail:
         effective.mode === 'off'
           ? '不自动接话（只回 @ / 叫名字）'
-          : `${effective.mode}：冷却 ${effective.cooldownSec} 秒，每小时最多 ${effective.maxPerHour} 次，判断间隔 ${effective.judgeIntervalSec} 秒，最短 ${effective.minChars} 字`,
+          : `${effective.mode}：冷却 ${effective.cooldownSec} 秒，每 3 小时最多 ${effective.maxPer3Hours} 次，判断间隔 ${effective.judgeIntervalSec} 秒，最短 ${effective.minChars} 字`,
     };
   }
 
@@ -574,7 +575,7 @@ export class BigFeiyuBrain {
         const params =
           item.chimeMode === 'off'
             ? ''
-            : `（冷却 ${item.cooldownSec} 秒，每小时最多 ${item.maxPerHour} 次，判断间隔 ${item.judgeIntervalSec} 秒，最短 ${item.minChars} 字）`;
+            : `（冷却 ${item.cooldownSec} 秒，每 3 小时最多 ${item.maxPer3Hours} 次，判断间隔 ${item.judgeIntervalSec} 秒，最短 ${item.minChars} 字）`;
         return `${item.level}. ${item.name} — ${item.desc}${params}`;
       }),
       '',
@@ -906,7 +907,7 @@ export class BigFeiyuBrain {
         const detail =
           preset.chimeMode === 'off'
             ? '只回 @ / 叫名字，不自动接话'
-            : `冷却 ${preset.cooldownSec} 秒、每小时最多 ${preset.maxPerHour} 次、判断间隔 ${preset.judgeIntervalSec} 秒、最短 ${preset.minChars} 字`;
+            : `冷却 ${preset.cooldownSec} 秒、每 3 小时最多 ${preset.maxPer3Hours} 次、判断间隔 ${preset.judgeIntervalSec} 秒、最短 ${preset.minChars} 字`;
         return {
           reply: `好哒～本群活跃度已切到 ${preset.level} 档「${preset.name}」：${preset.desc}（${detail}）。`,
           meta: { command: 'activity', level: preset.level },
@@ -1317,10 +1318,10 @@ export class BigFeiyuBrain {
     this.boundHistory(session);
     session.lastBotAt = replyTs;
     if (scope === 'group') {
-      const hourAgo = replyTs - 3600_000;
+      const windowStart = replyTs - CHIME_WINDOW_MS;
       session.chimeTimes = [
         ...(Array.isArray(session.chimeTimes) ? session.chimeTimes : []).filter(
-          (t) => Number.isFinite(t) && t > hourAgo,
+          (t) => Number.isFinite(t) && t > windowStart,
         ),
         replyTs,
       ];

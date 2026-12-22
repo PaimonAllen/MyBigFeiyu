@@ -187,7 +187,7 @@ test('群聊透传群主/管理员/主人身份与引用消息，提示词说明
   assert.match(lastCall.messages[0].content, /\[管理员 昵称\]/);
 });
 
-test('群聊自动接话 random：概率、冷却、每小时上限与最短长度', async () => {
+test('群聊自动接话 random：概率、冷却、每3小时上限与最短长度', async () => {
   let now = 1_000_000;
   let roll = 0;
   const llm = new FakeLLM('是挺热闹的。');
@@ -199,7 +199,7 @@ test('群聊自动接话 random：概率、冷却、每小时上限与最短长�
       QQ_GROUP_CHIME_MODE: 'random',
       QQ_GROUP_CHIME_PROBABILITY: '0.5',
       QQ_GROUP_CHIME_COOLDOWN_SEC: '60',
-      QQ_GROUP_CHIME_MAX_PER_HOUR: '2',
+      QQ_GROUP_CHIME_MAX_PER_3H: '2',
       QQ_GROUP_CHIME_MIN_CHARS: '4',
     },
   });
@@ -226,16 +226,25 @@ test('群聊自动接话 random：概率、冷却、每小时上限与最短长�
 
   now += 61_000;
   roll = 0;
-  assert.equal(await brain.handle(groupEvent('那家新开的店好吃吗')), null); // 每小时上限 2
+  assert.equal(await brain.handle(groupEvent('那家新开的店好吃吗')), null); // 每 3 小时上限 2
   assert.equal(fake.chatCalls().length, 2);
 
-  now += 3_600_000; // 一小时后额度恢复、冷却也过去
-  assert.equal(await brain.handle(groupEvent('好')), null); // 消息太短
+  now += 2 * 3600_000; // 还在 3 小时窗口内
+  roll = 0;
+  assert.equal(await brain.handle(groupEvent('那我们晚上去吃火锅吧')), null);
   assert.equal(fake.chatCalls().length, 2);
+
+  now += 3600_000; // 超过 3 小时窗口后额度恢复、冷却也过去
+  roll = 0;
+  const third = await brain.handle(groupEvent('现在额度应该恢复了吧'));
+  assert.equal(third?.meta?.trigger, 'auto');
+  assert.equal(fake.chatCalls().length, 3);
+  assert.equal(await brain.handle(groupEvent('好')), null); // 消息太短
+  assert.equal(fake.chatCalls().length, 3);
 
   const session = await sessions.load('group', 'group-1');
   assert.equal(session.stats.judgeCalls, undefined);
-  assert.equal(session.chimeTimes.length, 2);
+  assert.equal(session.chimeTimes.length, 1); // 前两次已滚出 3 小时窗口
 });
 
 test('群聊自动接话 llm：用 judge 模型判断，遵守判断间隔，统计判断结果', async () => {
@@ -251,7 +260,7 @@ test('群聊自动接话 llm：用 judge 模型判断，遵守判断间隔，统
     env: {
       QQ_GROUP_CHIME_MODE: 'llm',
       QQ_GROUP_CHIME_COOLDOWN_SEC: '0',
-      QQ_GROUP_CHIME_MAX_PER_HOUR: '10',
+      QQ_GROUP_CHIME_MAX_PER_3H: '10',
       QQ_GROUP_CHIME_JUDGE_INTERVAL_SEC: '10',
       OPENCODE_JUDGE_MODEL: 'judge-x',
       QQ_GROUP_CHIME_MIN_CHARS: '2',
@@ -931,7 +940,7 @@ test('活跃度 /频率：查看六档、权限校验、按群持久化并真正
   const info = await brain.handle(groupEvent('/频率'));
   assert.match(info.reply, /当前（本群）：跟随全局配置/);
   assert.match(info.reply, /1\. 安静/);
-  assert.match(info.reply, /2\. 极低 — .*冷却 90 秒，每小时最多 4 次，判断间隔 40 秒，最短 4 字/);
+  assert.match(info.reply, /2\. 极低 — .*冷却 90 秒，每 3 小时最多 4 次，判断间隔 40 秒，最短 4 字/);
   assert.match(info.reply, /3\. 低/);
   assert.match(info.reply, /6\. 拉满/);
   assert.match(info.reply, /\/频率 <1-6 或 档位名>/);
@@ -951,12 +960,12 @@ test('活跃度 /频率：查看六档、权限校验、按群持久化并真正
   assert.equal(adminSet.meta.level, 3);
   assert.equal((await sessions.load('group', 'group-1')).activityLevel, 3);
 
-  // 新增 2 档「极低」：冷却/判断间隔翻倍、每小时上限减半
+  // 新增 2 档「极低」：冷却/判断间隔翻倍、每 3 小时上限减半
   const minimalSet = await brain.handle(
     groupEvent('/频率 极低', { senderId: 'member-2', senderName: '小红', senderRole: 'admin' }),
   );
   assert.match(minimalSet.reply, /2 档「极低」/);
-  assert.match(minimalSet.reply, /冷却 90 秒、每小时最多 4 次、判断间隔 40 秒、最短 4 字/);
+  assert.match(minimalSet.reply, /冷却 90 秒、每 3 小时最多 4 次、判断间隔 40 秒、最短 4 字/);
   assert.equal(minimalSet.meta.level, 2);
   assert.equal((await sessions.load('group', 'group-1')).activityLevel, 2);
 

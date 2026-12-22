@@ -6,6 +6,9 @@
  * 也不影响聊天归档（ChatArchive）和每小时记忆分析（MemoryAnalyzer）。
  */
 export const ACTIVITY_SCHEMA_VERSION = 2;
+/** 自动接话上限的统计窗口：每 3 小时最多 maxPer3Hours 次 */
+export const CHIME_WINDOW_HOURS = 3;
+export const CHIME_WINDOW_MS = CHIME_WINDOW_HOURS * 3600_000;
 
 export const ACTIVITY_LEVELS = [
   {
@@ -16,7 +19,7 @@ export const ACTIVITY_LEVELS = [
     desc: '只回 @ / 叫名字，不自动接话',
     chimeMode: 'off',
     cooldownSec: 120,
-    maxPerHour: 0,
+    maxPer3Hours: 0,
     judgeIntervalSec: 60,
     minChars: 10,
   },
@@ -28,7 +31,7 @@ export const ACTIVITY_LEVELS = [
     desc: '极偶尔接话，几乎隐身（频率约为低档的一半）',
     chimeMode: 'llm',
     cooldownSec: 90,
-    maxPerHour: 4,
+    maxPer3Hours: 4,
     judgeIntervalSec: 40,
     minChars: 4,
   },
@@ -40,7 +43,7 @@ export const ACTIVITY_LEVELS = [
     desc: '偶尔接话，存在感低一点',
     chimeMode: 'llm',
     cooldownSec: 45,
-    maxPerHour: 8,
+    maxPer3Hours: 8,
     judgeIntervalSec: 20,
     minChars: 4,
   },
@@ -52,7 +55,7 @@ export const ACTIVITY_LEVELS = [
     desc: '正常活跃，适合日常群聊',
     chimeMode: 'llm',
     cooldownSec: 25,
-    maxPerHour: 15,
+    maxPer3Hours: 15,
     judgeIntervalSec: 12,
     minChars: 3,
   },
@@ -64,7 +67,7 @@ export const ACTIVITY_LEVELS = [
     desc: '经常自然接话，气氛组',
     chimeMode: 'llm',
     cooldownSec: 15,
-    maxPerHour: 25,
+    maxPer3Hours: 25,
     judgeIntervalSec: 6,
     minChars: 2,
   },
@@ -76,7 +79,7 @@ export const ACTIVITY_LEVELS = [
     desc: '话痨模式，频繁接话（注意刷屏）',
     chimeMode: 'llm',
     cooldownSec: 6,
-    maxPerHour: 50,
+    maxPer3Hours: 50,
     judgeIntervalSec: 3,
     minChars: 1,
   },
@@ -152,7 +155,7 @@ export function getChimeSettings(config, session) {
       mode: base.chimeMode || 'off',
       probability: base.chimeProbability ?? 0.12,
       cooldownSec: base.chimeCooldownSec ?? 30,
-      maxPerHour: base.chimeMaxPerHour ?? 12,
+      maxPer3Hours: base.chimeMaxPer3Hours ?? 12,
       minChars: base.chimeMinChars ?? 2,
       judgeIntervalSec: base.chimeJudgeIntervalSec ?? 8,
       level: null,
@@ -163,7 +166,7 @@ export function getChimeSettings(config, session) {
     mode: level.chimeMode,
     probability: base.chimeProbability ?? 0.12,
     cooldownSec: level.cooldownSec,
-    maxPerHour: level.maxPerHour,
+    maxPer3Hours: level.maxPer3Hours,
     minChars: level.minChars,
     judgeIntervalSec: level.judgeIntervalSec,
     level: level.level,
