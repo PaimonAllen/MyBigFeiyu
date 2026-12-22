@@ -559,3 +559,324 @@ test('所有候选无新图时，复用旧图优先已成功下载过的图，�
   assert.ok(calls.filter((u) => u.startsWith('https://bad.test/')).length <= 12);
   assert.equal(calls.filter((u) => u === knownGoodUrl).length, 1);
 });
+
+test('在线译名：萌娘百科（优先）+ 维基百科，中文角色解锁 Wallhaven 搜索并用于组合查询', async () => {
+  const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mbf-tutu-alias-'));
+  const calls = [];
+  const wallQueries = [];
+  const fetchImpl = async (url) => {
+    const u = String(url);
+    calls.push(u);
+    if (u.startsWith('https://moegirl.test/api.php')) {
+      const parsed = new URL(u);
+      assert.equal(parsed.searchParams.get('titles'), '芙宁娜');
+      return makeRes({
+        jsonBody: {
+          batchcomplete: true,
+          query: {
+            pages: [
+              {
+                pageid: 569458,
+                title: '芙宁娜·德·枫丹',
+                extract: '芙宁娜·德·枫丹是米哈游研发的游戏《原神》及其衍生作品中的角色。',
+              },
+            ],
+          },
+        },
+      });
+    }
+    if (u.startsWith('https://moegirl.test/')) {
+      const title = decodeURIComponent(new URL(u).pathname.slice(1));
+      assert.equal(title, '芙宁娜·德·枫丹');
+      return makeRes({
+        textBody:
+          '<div><span>外文名</span></div><div style="padding:2px"> 英：<span lang="en">Furina de Fontaine</span><br />日：<span lang="ja">フリーナ</span></div>',
+      });
+    }
+    if (u.startsWith('https://wiki.test/w/api.php')) {
+      const parsed = new URL(u);
+      assert.equal(parsed.searchParams.get('titles'), '芙宁娜');
+      return makeRes({
+        textBody: JSON.stringify({
+          batchcomplete: true,
+          query: {
+            pages: [
+              {
+                pageid: 8433104,
+                title: '芙宁娜',
+                langlinks: [{ lang: 'en', title: 'Furina (Genshin Impact)' }],
+                extract: '芙宁娜是《原神》中的虚构角色。',
+              },
+            ],
+          },
+        }),
+      });
+    }
+    if (u.startsWith('https://wallhaven.test/api')) {
+      const parsed = new URL(u);
+      const q = parsed.searchParams.get('q');
+      wallQueries.push(q);
+      if (q === 'furina') {
+        return makeRes({
+          jsonBody: makeWallJson([
+            {
+              id: 'furina1',
+              url: 'https://wallhaven.cc/w/furina1',
+              purity: 'sfw',
+              dimension_x: 2560,
+              dimension_y: 1440,
+              file_size: 500000,
+              path: 'https://img.test/furina.png',
+            },
+          ]),
+        });
+      }
+      return makeRes({ jsonBody: { data: [] } });
+    }
+    if (u === 'https://img.test/furina.png') return makeRes({ buffer: pngBuffer(2560, 1440, 21) });
+    throw new Error(`unexpected ${u}`);
+  };
+  const fetcher = new WallpaperFetcher({
+    fetchImpl,
+    outDir,
+    random: () => 0,
+    moegirlApiUrl: 'https://moegirl.test/api.php',
+    moegirlBaseUrl: 'https://moegirl.test',
+    wikipediaApiUrl: 'https://wiki.test/w/api.php',
+    wallhavenApiUrl: 'https://wallhaven.test/api',
+    baiduImagesUrl: 'https://baidu.test/acjson',
+    bingImagesUrl: 'https://bing.test/images',
+  });
+  const result = await fetcher.findImage('芙宁娜');
+  assert.equal(result.found, true);
+  assert.equal(result.source, 'wallhaven');
+  assert.equal(result.imageUrl, 'https://img.test/furina.png');
+  assert.equal(result.width, 2560);
+  assert.equal(result.height, 1440);
+  // 萌娘百科摘要无英文时读取信息框；维基百科给出简短官方名，短名优先用于 Wallhaven
+  assert.ok(calls.some((u) => u.startsWith('https://moegirl.test/api.php')));
+  assert.ok(calls.some((u) => u.startsWith('https://moegirl.test/') && !u.includes('api.php')));
+  assert.ok(calls.some((u) => u.startsWith('https://wiki.test/w/api.php')));
+  assert.deepEqual(wallQueries, ['furina']);
+
+  // 带 coser 等明确意图词时，Wallhaven 不丢掉原词（避免把 coser 变成纯插画）；百度/必应仍额外尝试纯译名
+  const coser = await fetcher.resolveKeywordForWallhaven('芙宁娜 coser');
+  assert.equal(coser.wallQueries[0], 'furina coser');
+  assert.ok(coser.wallQueries.every((q) => q.includes('coser')));
+  assert.deepEqual(coser.extraVariants, ['furina coser', 'furina']);
+
+  // 混合本地标签 + 在线译名：原神 芙宁娜 → genshin impact furina
+  const mixed = await fetcher.resolveKeywordForWallhaven('原神 芙宁娜');
+  assert.equal(mixed.wallQueries[0], 'genshin impact furina');
+  assert.equal(mixed.wallQueries[1], 'furina'); // 组合过严时回退到纯角色译名
+  assert.ok(mixed.extraVariants.includes('genshin impact furina'));
+});
+
+test('在线译名：萌娘百科信息框本名/罗马字（丰川祥子），维基缺失也能解析并缓存', async () => {
+  const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mbf-tutu-alias-moegirl-'));
+  const calls = [];
+  const fetchImpl = async (url) => {
+    const u = String(url);
+    calls.push(u);
+    if (u.startsWith('https://moegirl.test/api.php')) {
+      return makeRes({
+        jsonBody: {
+          query: {
+            pages: [
+              {
+                pageid: 100,
+                title: '丰川祥子',
+                extract: '丰川祥子（日语：豊川祥子）是由 Bushiroad 企划的《BanG Dream!》登场角色。',
+              },
+            ],
+          },
+        },
+      });
+    }
+    if (u.startsWith('https://moegirl.test/')) {
+      return makeRes({
+        textBody:
+          '<table><tr><td style="background:#B7D4FF">本名</td><td><ruby><rb><span lang="ja">豊川</span></rb><rt>とがわ</rt></ruby> <ruby><rb><span lang="ja">祥子</span></rb><rt>さきこ</rt></ruby><br />(Togawa Sakiko) </td></tr></table>',
+      });
+    }
+    if (u.startsWith('https://wiki.test/w/api.php')) {
+      return makeRes({
+        textBody: JSON.stringify({ query: { pages: [{ title: '丰川祥子', missing: true }] } }),
+      });
+    }
+    throw new Error(`unexpected ${u}`);
+  };
+  const fetcher = new WallpaperFetcher({
+    fetchImpl,
+    outDir,
+    random: () => 0,
+    moegirlApiUrl: 'https://moegirl.test/api.php',
+    moegirlBaseUrl: 'https://moegirl.test',
+    wikipediaApiUrl: 'https://wiki.test/w/api.php',
+  });
+  const resolved = await fetcher.resolveKeywordForWallhaven('丰川祥子');
+  assert.equal(resolved.wallQueries[0], 'togawa sakiko');
+  assert.equal(resolved.extraVariants[0], 'togawa sakiko');
+  assert.ok(calls.some((u) => u.startsWith('https://moegirl.test/api.php')));
+  assert.ok(calls.some((u) => u.startsWith('https://moegirl.test/') && !u.includes('api.php')));
+
+  // 24 小时别名缓存：再次解析不再请求百科
+  const before = calls.length;
+  const again = await fetcher.resolveKeywordForWallhaven('丰川祥子');
+  assert.deepEqual(again.wallQueries, resolved.wallQueries);
+  assert.equal(calls.length, before);
+});
+
+test('在线译名：长音 ō→ou 罗马字转写与组合标签过严时回退纯译名（后藤一里 猫耳）', async () => {
+  const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mbf-tutu-alias-romaji-'));
+  const calls = [];
+  const wallQueries = [];
+  const fetchImpl = async (url) => {
+    const u = String(url);
+    calls.push(u);
+    if (u.startsWith('https://moegirl.test/api.php')) {
+      return makeRes({
+        jsonBody: {
+          query: {
+            pages: [{ pageid: 200, title: '后藤一里', extract: '后藤一里是《孤独摇滚！》的登场角色。' }],
+          },
+        },
+      });
+    }
+    if (u.startsWith('https://moegirl.test/')) {
+      return makeRes({
+        textBody:
+          '<div><span>本名</span></div><div> <ruby><rb><span lang="ja">後藤</span></rb><rt>ごとう</rt></ruby> <span lang="ja">ひとり</span><br />(Gotō Hitori)</div>',
+      });
+    }
+    if (u.startsWith('https://wiki.test/w/api.php')) {
+      return makeRes({ textBody: JSON.stringify({ query: { pages: [{ title: '后藤一里', missing: true }] } }) });
+    }
+    if (u.startsWith('https://wallhaven.test/api')) {
+      const q = new URL(u).searchParams.get('q');
+      wallQueries.push(q);
+      if (q === 'gotou hitori') {
+        return makeRes({
+          jsonBody: makeWallJson([
+            {
+              id: 'hitori1',
+              url: 'https://wallhaven.cc/w/hitori1',
+              purity: 'sfw',
+              dimension_x: 1920,
+              dimension_y: 1080,
+              file_size: 300000,
+              path: 'https://img.test/hitori.png',
+            },
+          ]),
+        });
+      }
+      return makeRes({ jsonBody: { data: [] } });
+    }
+    if (u === 'https://img.test/hitori.png') return makeRes({ buffer: pngBuffer(1920, 1080, 31) });
+    throw new Error(`unexpected ${u}`);
+  };
+  const fetcher = new WallpaperFetcher({
+    fetchImpl,
+    outDir,
+    random: () => 0,
+    moegirlApiUrl: 'https://moegirl.test/api.php',
+    moegirlBaseUrl: 'https://moegirl.test',
+    wikipediaApiUrl: 'https://wiki.test/w/api.php',
+    wallhavenApiUrl: 'https://wallhaven.test/api',
+    baiduImagesUrl: 'https://baidu.test/acjson',
+    bingImagesUrl: 'https://bing.test/images',
+  });
+  const resolved = await fetcher.resolveKeywordForWallhaven('后藤一里 猫耳');
+  assert.deepEqual(resolved.wallQueries.slice(0, 2), ['gotou hitori catgirl', 'gotou hitori']);
+  const result = await fetcher.findImage('后藤一里 猫耳');
+  assert.equal(result.found, true);
+  assert.equal(result.source, 'wallhaven');
+  assert.equal(result.width, 1920);
+  assert.equal(result.height, 1080);
+  // 第一个组合查询 gotou hitori catgirl 在 Wallhaven 无结果，回退到 gotou hitori 命中
+  assert.ok(wallQueries.includes('gotou hitori catgirl'));
+  assert.ok(wallQueries.includes('gotou hitori'));
+  assert.ok(wallQueries.indexOf('gotou hitori catgirl') < wallQueries.indexOf('gotou hitori'));
+  assert.equal(calls.some((u) => /[\u4e00-\u9fa5]/.test(u)), false);
+});
+
+test('在线译名补充百度搜索变体：英文译名结果可按自身关键词通过标题过滤（芙宁娜 coser）', async () => {
+  const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mbf-tutu-alias-baidu-'));
+  const calls = [];
+  const baiduWords = [];
+  const wallhavenQueries = [];
+  const fetchImpl = async (url) => {
+    const u = String(url);
+    calls.push(u);
+    if (u.startsWith('https://moegirl.test/api.php')) {
+      return makeRes({
+        jsonBody: {
+          query: {
+            pages: [
+              {
+                pageid: 300,
+                title: '芙宁娜',
+                extract: '芙宁娜（英语：Furina）是《原神》中的角色。',
+              },
+            ],
+          },
+        },
+      });
+    }
+    if (u.startsWith('https://wiki.test/w/api.php')) {
+      return makeRes({ textBody: JSON.stringify({ query: { pages: [{ title: '芙宁娜', missing: true }] } }) });
+    }
+    if (u.startsWith('https://wallhaven.test/api')) {
+      wallhavenQueries.push(new URL(u).searchParams.get('q'));
+      return makeRes({ jsonBody: { data: [] } });
+    }
+    if (u.startsWith('https://baidu.test/acjson')) {
+      const parsed = new URL(u);
+      const word = parsed.searchParams.get('word');
+      baiduWords.push(word);
+      if (word === 'furina') {
+        return makeRes({
+          textBody: JSON.stringify({
+            data: [
+              {
+                width: 1080,
+                height: 1920,
+                fromPageTitleEnc: 'Furina cosplay photo',
+                replaceUrl: [{ ObjURL: 'https://img.test/furina-cos.png', FromURL: 'https://page.test/furina' }],
+              },
+            ],
+          }),
+        });
+      }
+      return makeRes({ textBody: '{"data":[]}' });
+    }
+    if (u.startsWith('https://bing.test/images')) return makeRes({ textBody: '<html></html>' });
+    if (u === 'https://img.test/furina-cos.png') return makeRes({ buffer: pngBuffer(1080, 1920, 41) });
+    throw new Error(`unexpected ${u}`);
+  };
+  const fetcher = new WallpaperFetcher({
+    fetchImpl,
+    outDir,
+    random: () => 0,
+    moegirlApiUrl: 'https://moegirl.test/api.php',
+    moegirlBaseUrl: 'https://moegirl.test',
+    wikipediaApiUrl: 'https://wiki.test/w/api.php',
+    wallhavenApiUrl: 'https://wallhaven.test/api',
+    baiduImagesUrl: 'https://baidu.test/acjson',
+    bingImagesUrl: 'https://bing.test/images',
+  });
+  const result = await fetcher.findImage('芙宁娜 coser');
+  assert.equal(result.found, true);
+  assert.equal(result.source, 'baidu');
+  assert.equal(result.imageUrl, 'https://img.test/furina-cos.png');
+  assert.equal(result.width, 1080);
+  assert.equal(result.height, 1920);
+  // Wallhaven 只查带 coser 的组合，不把 coser 丢掉变成纯角色插画
+  assert.ok(wallhavenQueries.length > 0);
+  assert.ok(wallhavenQueries.every((q) => q === 'furina coser'));
+  // 百度保留原中文查询，并补充英文译名变体 furina coser / furina
+  assert.ok(baiduWords.includes('芙宁娜 coser'));
+  assert.ok(baiduWords.includes('furina coser'));
+  assert.ok(baiduWords.includes('furina'));
+  assert.ok(calls.some((u) => u.startsWith('https://moegirl.test/api.php')));
+});

@@ -171,6 +171,24 @@ const KEYWORD_TAG_MAP = new Map([
 ]);
 const KEYWORD_TAG_KEYS = [...KEYWORD_TAG_MAP.keys()].sort((a, b) => b.length - a.length);
 
+const CHINESE_RE = /[\u3400-\u9fff]/;
+const HAN_RUN_CHAR_RE = /[\u3400-\u9fff\uf900-\ufaff·・]/;
+const NON_LATIN_SCRIPT_RE = /[\u3040-\u30ff\u3400-\u9fff\uf900-\ufaff\uac00-\ud7af]/;
+
+const MOEGIRL_API_URL = 'https://zh.moegirl.org.cn/api.php';
+const MOEGIRL_BASE_URL = 'https://zh.moegirl.org.cn';
+const WIKIPEDIA_API_URL = 'https://zh.wikipedia.org/w/api.php';
+const LOOKUP_MAX_ALIASES = 6;
+const LOOKUP_MAX_WALL_QUERIES = 4;
+const LOOKUP_MAX_EXTRA_VARIANTS = 2;
+const MACRON_MAP = {
+  ā: 'aa',
+  ē: 'ee',
+  ī: 'ii',
+  ō: 'ou',
+  ū: 'uu',
+};
+
 function stripGenericModifiers(keyword) {
   return String(keyword ?? '')
     .replace(GENERIC_MODIFIER_RE, ' ')
@@ -191,6 +209,148 @@ export function translateKeywordForWallhaven(keyword) {
   translated = translated.replace(/\s+/g, ' ').trim();
   if (!translated || /[\u4e00-\u9fa5]/.test(translated)) return null;
   return translated.toLowerCase();
+}
+
+function stripHtmlTags(input) {
+  return decodeHtmlEntities(
+    String(input ?? '')
+      .replace(/<rt\b[^>]*>[\s\S]*?<\/rt>/gi, ' ')
+      .replace(/<[^>]+>/g, ' '),
+  )
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/** 清洗百科文本/HTML 中提取出的拉丁字母别名 */
+function cleanLatinAlias(raw) {
+  let s = decodeHtmlEntities(String(raw ?? '')).replace(/\s+/g, ' ').trim();
+  s = s.replace(
+    /^(?:平文式罗马字|罗马字|羅馬字|罗马化|羅馬化|英文名?|英语|英語|外文名|日文名?)\s*[:：]\s*/i,
+    '',
+  );
+  s = s.replace(/[!！?？。.,，;；]+$/g, '').trim();
+  if (/^[（(][\s\S]*[）)]$/.test(s)) s = s.slice(1, -1).trim();
+  if (!/[A-Za-z]/.test(s)) return '';
+  if (NON_LATIN_SCRIPT_RE.test(s)) return ''; // 只接受纯拉丁字母别名，跳过日文/中文/韩文
+  if (s.length < 2 || s.length > 80) return '';
+  return s;
+}
+
+/** 把别名转成适合 Wallhaven 搜索的 ASCII 小写 tag 查询（长音 ō→ou，同时兼容去音标写法） */
+function expandAliasVariants(raw) {
+  const cleaned = cleanLatinAlias(raw);
+  if (!cleaned) return [];
+  const base = cleaned
+    .normalize('NFC')
+    .replace(/\s*\([^()]*\)\s*$/, '')
+    .replace(/[:：]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
+  if (!base) return [];
+  const wapuro = base.replace(/[āēīōū]/g, (ch) => MACRON_MAP[ch] || ch);
+  const ascii = base.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const out = [];
+  for (const candidate of [wapuro, ascii]) {
+    const value = candidate.replace(/\s+/g, ' ').trim();
+    if (value && /^[\x20-\x7e]+$/.test(value) && /[a-z]/.test(value) && !out.includes(value)) {
+      out.push(value);
+    }
+  }
+  return out;
+}
+
+function normalizeAliasResults(rawAliases, max = LOOKUP_MAX_ALIASES) {
+  const out = [];
+  for (const raw of rawAliases || []) {
+    for (const alias of expandAliasVariants(raw)) {
+      if (out.includes(alias)) continue;
+      out.push(alias);
+      if (out.length >= max) return out;
+    }
+  }
+  return out;
+}
+
+/** 从萌娘百科/维基百科纯文本摘要中提取「英语：…」「罗马字：…」等拉丁字母译名 */
+function extractAliasesFromWikiText(text) {
+  const source = String(text ?? '');
+  const out = [];
+  const patterns = [
+    /(?:英语|英語|英文名?|外文名)\s*[:：]\s*([^）)\n；;，,（(]+)/g,
+    /(?:平文式罗马字|罗马字|羅馬字|罗马化|羅馬化)\s*[:：]\s*([^）)\n；;，,（(]+)/g,
+  ];
+  for (const re of patterns) {
+    for (const match of source.matchAll(re)) {
+      const alias = cleanLatinAlias(match[1]);
+      if (alias) out.push(alias);
+    }
+  }
+  return out;
+}
+
+/** 从萌娘百科页面 HTML 的信息框（外文名/本名等）提取英文名或日文罗马字 */
+function extractAliasesFromMoegirlHtml(html) {
+  const source = String(html ?? '');
+  const labels = '外文名|英文名|英文译名|英文譯名|本名|罗马字|罗马音|罗马化|原名';
+  const cellPatterns = [
+    new RegExp(
+      `<span[^>]*>\\s*(?:${labels})\\s*<\\/span>\\s*<\\/div>\\s*<div[^>]*>([\\s\\S]{0,1600}?)<\\/div>`,
+      'g',
+    ),
+    new RegExp(
+      `<t[dh][^>]*>\\s*(?:${labels})\\s*<\\/t[dh]>\\s*<t[dh][^>]*>([\\s\\S]{0,1600}?)<\\/t[dh]>`,
+      'g',
+    ),
+  ];
+  const cells = [];
+  for (const re of cellPatterns) {
+    for (const match of source.matchAll(re)) cells.push(match[1]);
+  }
+  const out = [];
+  const add = (raw) => {
+    const alias = cleanLatinAlias(stripHtmlTags(raw));
+    if (alias) out.push(alias);
+  };
+  for (const cell of cells) {
+    for (const match of cell.matchAll(/<span[^>]*\blang=["']en["'][^>]*>([\s\S]*?)<\/span>/gi)) {
+      add(match[1]);
+    }
+    for (const match of cell.matchAll(/\(([^()<>]*[A-Za-z][^()<>]*)\)/g)) {
+      add(match[1]);
+    }
+    const text = stripHtmlTags(cell);
+    const inline = text.match(/(?:英|英文|英语|英語)\s*[:：]\s*([A-Za-z][A-Za-z0-9 .,'’\-!?:&]*)/);
+    if (inline) add(inline[1]);
+  }
+  return out;
+}
+
+function extractMoegirlPage(data) {
+  const pages = Array.isArray(data?.query?.pages) ? data.query.pages : [];
+  return pages.find((page) => page && !page.missing) || null;
+}
+
+function extractMoegirlAliases(page) {
+  if (!page) return [];
+  const aliases = [];
+  if (typeof page.extract === 'string') aliases.push(...extractAliasesFromWikiText(page.extract));
+  return aliases;
+}
+
+function extractWikipediaAliases(data) {
+  const pages = Array.isArray(data?.query?.pages) ? data.query.pages : [];
+  const out = [];
+  for (const page of pages) {
+    if (!page || page.missing) continue;
+    if (Array.isArray(page.langlinks)) {
+      for (const link of page.langlinks) {
+        if (link?.lang === 'en' && typeof link?.title === 'string') out.push(link.title);
+      }
+    }
+    if (typeof page.extract === 'string') out.push(...extractAliasesFromWikiText(page.extract));
+  }
+  return out;
 }
 
 function keywordCoreTokens(keyword) {
@@ -375,6 +535,12 @@ export class WallpaperFetcher {
     wallhavenApiUrl = WALLHAVEN_API_URL,
     bingImagesUrl = BING_IMAGES_URL,
     baiduImagesUrl = BAIDU_IMAGES_URL,
+    moegirlApiUrl = MOEGIRL_API_URL,
+    moegirlBaseUrl = MOEGIRL_BASE_URL,
+    wikipediaApiUrl = WIKIPEDIA_API_URL,
+    lookupTimeoutMs = 6_000,
+    aliasCacheTtlMs = 24 * 3600_000,
+    aliasCacheMaxEntries = 300,
   } = {}) {
     this.fetchImpl = fetchImpl;
     this.logger = logger;
@@ -396,7 +562,14 @@ export class WallpaperFetcher {
     this.wallhavenApiUrl = wallhavenApiUrl;
     this.bingImagesUrl = bingImagesUrl;
     this.baiduImagesUrl = baiduImagesUrl;
+    this.moegirlApiUrl = moegirlApiUrl;
+    this.moegirlBaseUrl = String(moegirlBaseUrl).replace(/\/+$/, '');
+    this.wikipediaApiUrl = wikipediaApiUrl;
+    this.lookupTimeoutMs = lookupTimeoutMs;
+    this.aliasCacheTtlMs = aliasCacheTtlMs;
+    this.aliasCacheMaxEntries = aliasCacheMaxEntries;
     this.cache = new Map();
+    this.aliasCache = new Map();
     this.history = null;
     this.historyLoaded = false;
   }
@@ -444,6 +617,309 @@ export class WallpaperFetcher {
       this.cache.delete(oldest);
     }
     this.cache.set(key, { at: this.now(), value });
+  }
+
+  aliasCacheGet(key) {
+    const entry = this.aliasCache.get(key);
+    if (!entry) return null;
+    if (this.now() - entry.at >= this.aliasCacheTtlMs) {
+      this.aliasCache.delete(key);
+      return null;
+    }
+    return entry.value;
+  }
+
+  aliasCacheSet(key, value) {
+    if (this.aliasCache.size >= this.aliasCacheMaxEntries) {
+      const oldest = this.aliasCache.keys().next().value;
+      this.aliasCache.delete(oldest);
+    }
+    this.aliasCache.set(key, { at: this.now(), value });
+  }
+
+  // ---------- 中文译名解析：萌娘百科优先（二次元为主）→ 维基百科 ----------
+
+  async lookupMoegirlAliases(term) {
+    const cleanTerm = String(term ?? '').trim();
+    if (!cleanTerm) return [];
+    const cacheKey = `moegirl:${cleanTerm}`;
+    const cached = this.aliasCacheGet(cacheKey);
+    if (cached) return cached;
+
+    let aliases = [];
+    let page = null;
+    let apiAnswered = false;
+    try {
+      const params = new URLSearchParams({
+        action: 'query',
+        titles: cleanTerm,
+        redirects: '1',
+        prop: 'pageprops|extracts',
+        exintro: '1',
+        explaintext: '1',
+        format: 'json',
+        formatversion: '2',
+      });
+      const res = await this.request(`${this.moegirlApiUrl}?${params.toString()}`, {
+        headers: { Accept: 'application/json' },
+        timeoutMs: this.lookupTimeoutMs,
+        label: '萌娘百科查询',
+      });
+      const data = await res.json().catch(() => null);
+      if (data && typeof data === 'object') {
+        apiAnswered = true;
+        page = extractMoegirlPage(data);
+        aliases = extractMoegirlAliases(page);
+      }
+    } catch (err) {
+      this.logger?.debug?.(`[图图] 萌娘百科查询「${cleanTerm}」失败：${err?.message || err}`);
+    }
+
+    // 摘要里没有英文/罗马字时，再读条目 HTML 信息框（外文名/本名）
+    if (page && aliases.length === 0) {
+      const title = page.title || cleanTerm;
+      try {
+        const res = await this.request(`${this.moegirlBaseUrl}/${encodeURIComponent(title)}`, {
+          headers: { Accept: 'text/html,application/xhtml+xml' },
+          timeoutMs: this.lookupTimeoutMs,
+          label: '萌娘百科条目',
+        });
+        const html = await res.text();
+        aliases = extractAliasesFromMoegirlHtml(html);
+        apiAnswered = true;
+      } catch (err) {
+        this.logger?.debug?.(`[图图] 读取萌娘百科条目「${title}」失败：${err?.message || err}`);
+      }
+    }
+
+    const result = normalizeAliasResults(aliases, LOOKUP_MAX_ALIASES);
+    if (apiAnswered || result.length > 0) this.aliasCacheSet(cacheKey, result);
+    return result;
+  }
+
+  async lookupWikipediaAliases(term) {
+    const cleanTerm = String(term ?? '').trim();
+    if (!cleanTerm) return [];
+    const cacheKey = `wikipedia:${cleanTerm}`;
+    const cached = this.aliasCacheGet(cacheKey);
+    if (cached) return cached;
+
+    let aliases = [];
+    let answered = false;
+    try {
+      const params = new URLSearchParams({
+        action: 'query',
+        titles: cleanTerm,
+        redirects: '1',
+        prop: 'langlinks|extracts',
+        lllang: 'en',
+        exintro: '1',
+        explaintext: '1',
+        format: 'json',
+        formatversion: '2',
+      });
+      const res = await this.request(`${this.wikipediaApiUrl}?${params.toString()}`, {
+        headers: {
+          Accept: 'application/json',
+          'User-Agent': 'MyBigFeiyu/1.0 (QQ bot; wallpaper keyword lookup)',
+        },
+        timeoutMs: this.lookupTimeoutMs,
+        label: '维基百科查询',
+      });
+      const text = await res.text();
+      let data = null;
+      try {
+        data = JSON.parse(text);
+      } catch {
+        data = null;
+      }
+      if (data && typeof data === 'object') {
+        answered = true;
+        aliases = extractWikipediaAliases(data);
+      }
+    } catch (err) {
+      this.logger?.debug?.(`[图图] 维基百科查询「${cleanTerm}」失败：${err?.message || err}`);
+    }
+
+    const result = normalizeAliasResults(aliases, LOOKUP_MAX_ALIASES);
+    if (answered || result.length > 0) this.aliasCacheSet(cacheKey, result);
+    return result;
+  }
+
+  async lookupKeywordAliases(term) {
+    const cleanTerm = normalizeKeyword(term);
+    if (!cleanTerm) return [];
+    const cacheKey = `alias:${cleanTerm.toLowerCase()}`;
+    const cached = this.aliasCacheGet(cacheKey);
+    if (cached) return cached;
+
+    const [moegirl, wikipedia] = await Promise.all([
+      this.lookupMoegirlAliases(cleanTerm),
+      this.lookupWikipediaAliases(cleanTerm),
+    ]);
+    const tagged = [
+      ...moegirl.map((alias, index) => ({ alias, source: 0, index })),
+      ...wikipedia.map((alias, index) => ({ alias, source: 1, index })),
+    ];
+    const seen = new Set();
+    const unique = [];
+    for (const item of tagged) {
+      if (seen.has(item.alias)) continue;
+      seen.add(item.alias);
+      unique.push(item);
+    }
+    // 短名通常更接近 Wallhaven 单标签（如 Furina 比 Furina de Fontaine 更可用）；同长度萌娘百科优先
+    unique.sort((a, b) => {
+      const aWords = a.alias.split(' ').filter(Boolean).length;
+      const bWords = b.alias.split(' ').filter(Boolean).length;
+      if (aWords !== bWords) return aWords - bWords;
+      if (a.source !== b.source) return a.source - b.source;
+      return a.index - b.index;
+    });
+    const result = unique.slice(0, LOOKUP_MAX_ALIASES).map((item) => item.alias);
+    if (result.length > 0) this.aliasCacheSet(cacheKey, result);
+    return result;
+  }
+
+  /**
+   * 解析中文关键词：先查本地准确标签映射，剩余中文词再查萌娘百科（优先）与维基百科译名。
+   * 返回按可能性排序的 Wallhaven 查询与供百度/必应补充的英文查询变体。
+   */
+  async resolveKeywordForWallhaven(rawKeyword) {
+    const keyword = normalizeKeyword(rawKeyword);
+    const stripped = stripGenericModifiers(keyword);
+    if (!stripped) return { wallQueries: [], extraVariants: [] };
+    const cacheKey = `resolved:${stripped.toLowerCase()}`;
+    const cached = this.aliasCacheGet(cacheKey);
+    if (cached) return cached;
+
+    const localOnly = translateKeywordForWallhaven(keyword);
+    if (localOnly) {
+      const result = { wallQueries: [localOnly], extraVariants: [] };
+      this.aliasCacheSet(cacheKey, result);
+      return result;
+    }
+    if (!CHINESE_RE.test(stripped)) {
+      const normalized = stripped.toLowerCase();
+      const result = { wallQueries: [normalized], extraVariants: [] };
+      this.aliasCacheSet(cacheKey, result);
+      return result;
+    }
+
+    const pieces = [];
+    const trimRawToken = (text) =>
+      String(text ?? '')
+        .replace(/^[\s,，、。.！!?？:：;"'“”‘’()（）[\]【】]+/, '')
+        .replace(/[\s,，、。.！!?？:：;"'“”‘’()（）[\]【】]+$/, '')
+        .trim();
+    for (const rawToken of stripped.split(/\s+/)) {
+      if (!rawToken) continue;
+      const runs = [];
+      let current = '';
+      let currentHan = null;
+      const flush = () => {
+        if (!current) return;
+        runs.push({ han: currentHan === true, text: current });
+        current = '';
+      };
+      for (const ch of rawToken) {
+        const han = HAN_RUN_CHAR_RE.test(ch);
+        if (currentHan !== null && han !== currentHan) flush();
+        currentHan = han;
+        current += ch;
+      }
+      flush();
+      for (const run of runs) {
+        if (!run.han) {
+          const raw = trimRawToken(run.text);
+          if (raw) pieces.push({ type: 'raw', text: raw.toLowerCase() });
+          continue;
+        }
+        let text = run.text;
+        for (const key of KEYWORD_TAG_KEYS) {
+          if (!text.includes(key)) continue;
+          text = text.split(key).join(`\u0001${KEYWORD_TAG_MAP.get(key)}\u0001`);
+        }
+        for (const part of text.split('\u0001')) {
+          const trimmed = part.trim();
+          if (!trimmed) continue;
+          if (CHINESE_RE.test(trimmed)) pieces.push({ type: 'han', text: trimmed });
+          else pieces.push({ type: 'trusted', text: trimmed.toLowerCase() });
+        }
+      }
+    }
+
+    const hanTerms = [...new Set(pieces.filter((piece) => piece.type === 'han').map((piece) => piece.text))];
+    if (hanTerms.length === 0) {
+      return { wallQueries: [], extraVariants: [] };
+    }
+    const aliasMap = new Map();
+    await Promise.all(
+      hanTerms.map(async (term) => {
+        aliasMap.set(term, await this.lookupKeywordAliases(term));
+      }),
+    );
+    if (hanTerms.some((term) => !(aliasMap.get(term)?.length > 0))) {
+      // 有中文词未查到译名时不硬搜 Wallhaven，避免标签错配；仍由百度/必应按原词搜索
+      return { wallQueries: [], extraVariants: [] };
+    }
+
+    const render = (aliasChoices, { includeRaw = true, includeTrusted = true } = {}) => {
+      const parts = [];
+      for (const piece of pieces) {
+        if (piece.type === 'trusted') {
+          if (includeTrusted) parts.push(piece.text);
+        } else if (piece.type === 'han') {
+          parts.push(aliasChoices.get(piece.text) || '');
+        } else if (piece.type === 'raw' && includeRaw) {
+          parts.push(piece.text);
+        }
+      }
+      return parts.join(' ').replace(/\s+/g, ' ').trim().toLowerCase();
+    };
+
+    const primaryAliases = new Map(hanTerms.map((term) => [term, aliasMap.get(term)[0]]));
+    const normalizeQuery = (value) =>
+      String(value ?? '')
+        .replace(/[!！?？。.,，;；:：]+/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .toLowerCase();
+    const addTo = (list, value) => {
+      const normalized = normalizeQuery(value);
+      if (normalized && !list.includes(normalized)) list.push(normalized);
+    };
+    const rawQueries = [];
+    const plainQueries = [];
+    const hasRawPieces = pieces.some((piece) => piece.type === 'raw');
+
+    if (hasRawPieces) {
+      addTo(rawQueries, render(primaryAliases, { includeRaw: true, includeTrusted: true }));
+    }
+    addTo(plainQueries, render(primaryAliases, { includeRaw: false, includeTrusted: true }));
+    // 组合标签在 Wallhaven 可能因过严为 0（如 后藤一里 猫耳 → gotou hitori catgirl 为 0），保留纯译名兜底
+    addTo(plainQueries, render(primaryAliases, { includeRaw: false, includeTrusted: false }));
+    for (const term of hanTerms) {
+      const aliases = aliasMap.get(term) || [];
+      for (let i = 1; i < aliases.length; i += 1) {
+        const choices = new Map(primaryAliases);
+        choices.set(term, aliases[i]);
+        if (hasRawPieces) {
+          addTo(rawQueries, render(choices, { includeRaw: true, includeTrusted: true }));
+        }
+        addTo(plainQueries, render(choices, { includeRaw: false, includeTrusted: true }));
+        addTo(plainQueries, render(choices, { includeRaw: false, includeTrusted: false }));
+      }
+    }
+
+    // 自己输入的英文/数字词（如 coser）代表明确意图：Wallhaven 只查带原词的组合，避免把「coser」丢掉变成纯插画；
+    // 但百度/必应仍额外尝试纯译名，扩大可搜到的资源。
+    const wallQueries = (hasRawPieces ? rawQueries : plainQueries).slice(0, LOOKUP_MAX_WALL_QUERIES);
+    const extraPool = hasRawPieces ? [...rawQueries.slice(0, 1), ...plainQueries] : plainQueries;
+    const extraVariants = extraPool.slice(0, LOOKUP_MAX_EXTRA_VARIANTS);
+    const result = { wallQueries, extraVariants };
+    if (wallQueries.length > 0 || extraVariants.length > 0) this.aliasCacheSet(cacheKey, result);
+    return result;
   }
 
   // ---------- 检索记录持久化：每检索一次保存一次，后续避开重复图 ----------
@@ -555,8 +1031,11 @@ export class WallpaperFetcher {
     return candidates;
   }
 
-  async searchBaiduImages(keyword) {
-    const cacheKey = `baidu:${keyword.toLowerCase()}`;
+  async searchBaiduImages(keyword, extraVariants = []) {
+    const extras = (Array.isArray(extraVariants) ? extraVariants : [])
+      .map((v) => String(v ?? '').trim())
+      .filter(Boolean);
+    const cacheKey = `baidu:${keyword.toLowerCase()}|${extras.join('|')}`;
     const cached = this.cacheGet(cacheKey);
     if (cached) return cached;
     const variants = [];
@@ -565,15 +1044,16 @@ export class WallpaperFetcher {
       if (s && !variants.includes(s)) variants.push(s);
     };
     addVariant(keyword);
+    for (const extra of extras) addVariant(extra);
     if (!/壁纸|wallpaper/i.test(keyword)) addVariant(`${keyword} 壁纸`);
     if (!/高清|超清|4k|8k/i.test(keyword)) addVariant(`${keyword} 高清`);
-    const tokens = keywordCoreTokens(keyword);
-    const hasChinese = tokens.some((t) => /[\u4e00-\u9fa5]/.test(t));
     const candidates = [];
     const seen = new Set();
     let lastError = null;
     let succeeded = false;
     outer: for (const variant of variants) {
+      const tokens = keywordCoreTokens(variant);
+      const hasChinese = tokens.some((t) => /[\u4e00-\u9fa5]/.test(t));
       for (const pn of [0, 30]) {
         try {
           const params = new URLSearchParams({
@@ -643,8 +1123,11 @@ export class WallpaperFetcher {
     return ordered;
   }
 
-  async searchBingImages(keyword) {
-    const cacheKey = `bing:${keyword.toLowerCase()}`;
+  async searchBingImages(keyword, extraVariants = []) {
+    const extras = (Array.isArray(extraVariants) ? extraVariants : [])
+      .map((v) => String(v ?? '').trim())
+      .filter(Boolean);
+    const cacheKey = `bing:${keyword.toLowerCase()}|${extras.join('|')}`;
     const cached = this.cacheGet(cacheKey);
     if (cached) return cached;
     const variants = [];
@@ -653,6 +1136,7 @@ export class WallpaperFetcher {
       if (s && !variants.includes(s)) variants.push(s);
     };
     addVariant(keyword);
+    for (const extra of extras) addVariant(extra);
     if (!/高清|超清|4k|8k/i.test(keyword)) addVariant(`${keyword} 高清`);
     if (!/壁纸|wallpaper/i.test(keyword)) addVariant(`${keyword} 壁纸`);
     const candidates = [];
@@ -829,13 +1313,19 @@ export class WallpaperFetcher {
       return null;
     };
 
+    const resolution = await this.resolveKeywordForWallhaven(keyword);
     const sources = [];
-    const wallQuery = translateKeywordForWallhaven(keyword);
-    if (wallQuery) {
+    for (const wallQuery of resolution.wallQueries) {
       sources.push({ name: 'wallhaven', search: () => this.searchWallhaven(wallQuery, keyword) });
     }
-    sources.push({ name: 'baidu', search: () => this.searchBaiduImages(keyword) });
-    sources.push({ name: 'bing', search: () => this.searchBingImages(keyword) });
+    sources.push({
+      name: 'baidu',
+      search: () => this.searchBaiduImages(keyword, resolution.extraVariants),
+    });
+    sources.push({
+      name: 'bing',
+      search: () => this.searchBingImages(keyword, resolution.extraVariants),
+    });
 
     const fallbackPool = [];
     for (const source of sources) {
