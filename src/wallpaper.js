@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, createHash } from 'node:crypto';
 
 const WALLHAVEN_API_URL = 'https://wallhaven.cc/api/v1/search';
 const BING_IMAGES_URL = 'https://www.bing.com/images/search';
@@ -27,15 +27,6 @@ function normalizeKeyword(raw) {
     .slice(0, 80);
 }
 
-/** Wallhaven 标签多为英文/简短词，把「4K」「高清」「壁纸」等修饰词去掉后再试一次 */
-function normalizeWallhavenQuery(keyword) {
-  return keyword
-    .replace(/\b(4k|8k|2k|1080p|1440p|2160p|uhd|hd)\b/gi, ' ')
-    .replace(/(超高清|超清|高清|桌面壁纸|壁纸|wallpaper)/gi, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
-
 function isSafeHttpUrl(raw) {
   try {
     const url = new URL(String(raw));
@@ -50,10 +41,156 @@ function isSafeHttpUrl(raw) {
   }
 }
 
+const GENERIC_MODIFIER_RE =
+  /\b(4k|8k|2k|1080p|1440p|2160p|uhd|hd|wallpaper|wallpapers|desktop|phone|background)\b|超高清|超清|高清|壁纸级|电脑壁纸|手机壁纸|桌面壁纸|壁纸|桌面|背景图|图片|竖屏|横屏|全屏/gi;
+
+// Wallhaven 标签以英文为主；中文关键词直接搜索会标签错配（例如「星空」可能命中动漫人物图）。
+// 这里把常见中文壁纸标签映射成准确英文标签，未收录的中文词则跳过 Wallhaven，改用百度/必应图片搜索。
+const KEYWORD_TAG_MAP = new Map([
+  ['星空', 'starry sky'],
+  ['银河', 'galaxy'],
+  ['宇宙', 'space'],
+  ['太空', 'space'],
+  ['星球', 'planet'],
+  ['月球', 'moon'],
+  ['太阳', 'sun'],
+  ['天空', 'sky'],
+  ['云', 'clouds'],
+  ['极光', 'aurora'],
+  ['赛博朋克', 'cyberpunk'],
+  ['蒸汽波', 'vaporwave'],
+  ['像素', 'pixel art'],
+  ['极简', 'minimalism'],
+  ['抽象', 'abstract'],
+  ['复古', 'retro'],
+  ['猫娘', 'catgirl'],
+  ['猫耳', 'catgirl'],
+  ['猫猫', 'cat'],
+  ['猫咪', 'cat'],
+  ['猫', 'cat'],
+  ['狗', 'dog'],
+  ['狐狸', 'fox'],
+  ['狼', 'wolf'],
+  ['龙', 'dragon'],
+  ['兔子', 'rabbit'],
+  ['二次元', 'anime'],
+  ['动漫', 'anime'],
+  ['动画', 'anime'],
+  ['漫画', 'manga'],
+  ['美少女', 'anime girl'],
+  ['少女', 'anime girl'],
+  ['女孩', 'anime girl'],
+  ['帅哥', 'boy'],
+  ['男生', 'boy'],
+  ['风景', 'landscape'],
+  ['自然', 'nature'],
+  ['山水', 'landscape'],
+  ['森林', 'forest'],
+  ['树木', 'tree'],
+  ['樱花', 'cherry blossoms'],
+  ['花朵', 'flowers'],
+  ['花', 'flowers'],
+  ['枫叶', 'autumn'],
+  ['秋天', 'autumn'],
+  ['春天', 'spring'],
+  ['夏天', 'summer'],
+  ['冬天', 'winter'],
+  ['雪景', 'snow'],
+  ['雪', 'snow'],
+  ['雨天', 'rain'],
+  ['雨', 'rain'],
+  ['大海', 'ocean'],
+  ['海洋', 'ocean'],
+  ['海', 'ocean'],
+  ['海滩', 'beach'],
+  ['沙滩', 'beach'],
+  ['山脉', 'mountain'],
+  ['山', 'mountain'],
+  ['日落', 'sunset'],
+  ['夕阳', 'sunset'],
+  ['日出', 'sunrise'],
+  ['城市', 'city'],
+  ['夜景', 'night city'],
+  ['夜晚', 'night'],
+  ['街道', 'street'],
+  ['建筑', 'architecture'],
+  ['初音未来', 'hatsune miku'],
+  ['初音', 'hatsune miku'],
+  ['原神', 'genshin impact'],
+  ['星穹铁道', 'honkai star rail'],
+  ['崩坏3', 'honkai impact'],
+  ['崩坏', 'honkai'],
+  ['明日方舟', 'arknights'],
+  ['蔚蓝档案', 'blue archive'],
+  ['孤独摇滚', 'bocchi the rock'],
+  ['芙莉莲', 'frieren'],
+  ['火影', 'naruto'],
+  ['海贼王', 'one piece'],
+  ['进击的巨人', 'attack on titan'],
+  ['鬼灭之刃', 'demon slayer'],
+  ['咒术回战', 'jujutsu kaisen'],
+  ['间谍过家家', 'spy x family'],
+  ['电锯人', 'chainsaw man'],
+  ['排球少年', 'haikyuu'],
+  ['灌篮高手', 'slam dunk'],
+  ['名侦探柯南', 'detective conan'],
+  ['龙珠', 'dragon ball'],
+  ['宝可梦', 'pokemon'],
+  ['皮卡丘', 'pikachu'],
+  ['马里奥', 'mario'],
+  ['塞尔达', 'zelda'],
+  ['我的世界', 'minecraft'],
+  ['英雄联盟', 'league of legends'],
+  ['艾尔登法环', 'elden ring'],
+  ['黑神话', 'black myth wukong'],
+  ['高达', 'gundam'],
+  ['机甲', 'mecha'],
+  ['机器人', 'robot'],
+  ['汽车', 'car'],
+  ['跑车', 'sports car'],
+  ['摩托', 'motorcycle'],
+  ['火车', 'train'],
+  ['飞机', 'airplane'],
+  ['美食', 'food'],
+  ['咖啡', 'coffee'],
+  ['拉面', 'ramen'],
+  ['宇航员', 'astronaut'],
+  ['科幻', 'sci-fi'],
+]);
+const KEYWORD_TAG_KEYS = [...KEYWORD_TAG_MAP.keys()].sort((a, b) => b.length - a.length);
+
+function stripGenericModifiers(keyword) {
+  return String(keyword ?? '')
+    .replace(GENERIC_MODIFIER_RE, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/** 中文关键词转成 Wallhaven 准确英文标签；含未收录中文词时返回 null（避免标签错配） */
+export function translateKeywordForWallhaven(keyword) {
+  const stripped = stripGenericModifiers(keyword);
+  if (!stripped) return null;
+  if (!/[\u4e00-\u9fa5]/.test(stripped)) return stripped;
+  let translated = stripped;
+  for (const key of KEYWORD_TAG_KEYS) {
+    if (!translated.includes(key)) continue;
+    translated = translated.split(key).join(` ${KEYWORD_TAG_MAP.get(key)} `);
+  }
+  translated = translated.replace(/\s+/g, ' ').trim();
+  if (!translated || /[\u4e00-\u9fa5]/.test(translated)) return null;
+  return translated.toLowerCase();
+}
+
+function keywordCoreTokens(keyword) {
+  return stripGenericModifiers(keyword)
+    .toLowerCase()
+    .split(/\s+/)
+    .filter((t) => t.length >= 2 || /[\u4e00-\u9fa5]/.test(t));
+}
+
 /** 从图片二进制头部解析格式与分辨率（PNG / JPEG / GIF / WebP / BMP），不依赖第三方库 */
 export function detectImageInfo(buffer) {
   if (!Buffer.isBuffer(buffer) || buffer.length < 16) return null;
-  // PNG
   if (
     buffer.length >= 24 &&
     buffer[0] === 0x89 &&
@@ -67,14 +204,12 @@ export function detectImageInfo(buffer) {
   ) {
     return { format: 'png', width: buffer.readUInt32BE(16), height: buffer.readUInt32BE(20) };
   }
-  // GIF
   if (buffer.length >= 10) {
     const head = buffer.subarray(0, 6).toString('ascii');
     if (head === 'GIF87a' || head === 'GIF89a') {
       return { format: 'gif', width: buffer.readUInt16LE(6), height: buffer.readUInt16LE(8) };
     }
   }
-  // WebP
   if (
     buffer.length >= 30 &&
     buffer.subarray(0, 4).toString('ascii') === 'RIFF' &&
@@ -104,7 +239,6 @@ export function detectImageInfo(buffer) {
       };
     }
   }
-  // JPEG
   if (buffer[0] === 0xff && buffer[1] === 0xd8) {
     let i = 2;
     while (i + 9 < buffer.length) {
@@ -139,7 +273,6 @@ export function detectImageInfo(buffer) {
     }
     return null;
   }
-  // BMP
   if (buffer.length >= 26 && buffer[0] === 0x42 && buffer[1] === 0x4d) {
     return {
       format: 'bmp',
@@ -150,7 +283,39 @@ export function detectImageInfo(buffer) {
   return null;
 }
 
-async function pruneOldImages(outDir, maxAgeMs = 24 * 3600_000, maxFiles = 60) {
+/** 百度图片 acjson 偶尔含非法反斜杠转义，宽松解析一次 */
+function parseLooseJson(text) {
+  const cleaned = String(text ?? '')
+    .replace(/^\uFEFF/, '')
+    .replace(/[\u0000-\u001f]+/g, ' ');
+  try {
+    return JSON.parse(cleaned);
+  } catch {
+    const fixed = cleaned
+      .replace(/\\'/g, "'")
+      .replace(/\\(?!["\\/bfnrt]|u[0-9a-fA-F]{4})/g, '\\\\');
+    return JSON.parse(fixed);
+  }
+}
+
+function prepareHighResFirst(candidates, meetsPreferred) {
+  const seen = new Set();
+  const unique = [];
+  for (const c of candidates) {
+    if (!c?.imageUrl || seen.has(c.imageUrl)) continue;
+    seen.add(c.imageUrl);
+    unique.push(c);
+  }
+  const preferred = [];
+  const fallback = [];
+  for (const c of unique) {
+    if (c.width && c.height && meetsPreferred(c.width, c.height)) preferred.push(c);
+    else fallback.push(c);
+  }
+  return [...preferred, ...fallback];
+}
+
+async function pruneOldImages(outDir, maxAgeMs = 7 * 24 * 3600_000, maxFiles = 100) {
   try {
     const names = await fs.promises.readdir(outDir);
     const files = [];
@@ -173,8 +338,9 @@ async function pruneOldImages(outDir, maxAgeMs = 24 * 3600_000, maxFiles = 60) {
 }
 
 /**
- * /图图：联网搜索高清壁纸级图片（默认优先 Wallhaven 壁纸库，失败/无结果回退必应图片搜索），
- * 下载后校验真实分辨率（至少 1920×1080 / 1080×1920 级别）再返回本地文件供 QQ 富媒体发送。
+ * /图图：联网搜索清晰壁纸（优先 1080P+，找不到时接受 720P 清晰图），
+ * 多源检索：Wallhaven（中文标签映射为准确英文 tag）→ 百度图片 → 必应图片；
+ * 每次成功检索都会把图片保存到 data/image-search/ 并写入 history.json，后续优先避开已发过的图。
  */
 export class WallpaperFetcher {
   constructor({
@@ -186,11 +352,14 @@ export class WallpaperFetcher {
     timeoutMs = 20_000,
     searchTimeoutMs = 12_000,
     cacheTtlMs = 5 * 60_000,
-    cacheMaxEntries = 50,
-    minWidth = 1920,
-    minHeight = 1080,
+    cacheMaxEntries = 80,
+    preferredWidth = 1920,
+    preferredHeight = 1080,
+    minWidth = 1280,
+    minHeight = 720,
     maxBytes = 15 * 1024 * 1024,
-    maxAttempts = 5,
+    maxAttempts = 6,
+    historyMaxEntries = 500,
     wallhavenApiUrl = WALLHAVEN_API_URL,
     bingImagesUrl = BING_IMAGES_URL,
     baiduImagesUrl = BAIDU_IMAGES_URL,
@@ -198,29 +367,37 @@ export class WallpaperFetcher {
     this.fetchImpl = fetchImpl;
     this.logger = logger;
     this.outDir = outDir ? path.resolve(outDir) : path.resolve('data', 'image-search');
+    this.historyFile = path.join(this.outDir, 'history.json');
     this.random = random;
     this.now = now;
     this.timeoutMs = timeoutMs;
     this.searchTimeoutMs = searchTimeoutMs;
     this.cacheTtlMs = cacheTtlMs;
     this.cacheMaxEntries = cacheMaxEntries;
+    this.preferredWidth = preferredWidth;
+    this.preferredHeight = preferredHeight;
     this.minWidth = minWidth;
     this.minHeight = minHeight;
     this.maxBytes = maxBytes;
     this.maxAttempts = maxAttempts;
+    this.historyMaxEntries = historyMaxEntries;
     this.wallhavenApiUrl = wallhavenApiUrl;
     this.bingImagesUrl = bingImagesUrl;
     this.baiduImagesUrl = baiduImagesUrl;
     this.cache = new Map();
+    this.history = null;
+    this.historyLoaded = false;
   }
 
-  meetsResolution(width, height) {
+  meetsResolution(width, height, minW = this.minWidth, minH = this.minHeight) {
     const w = Number(width);
     const h = Number(height);
     if (!Number.isFinite(w) || !Number.isFinite(h)) return false;
-    const minSide = Math.min(w, h);
-    const maxSide = Math.max(w, h);
-    return maxSide >= Math.max(this.minWidth, this.minHeight) && minSide >= Math.min(this.minWidth, this.minHeight);
+    return Math.max(w, h) >= Math.max(minW, minH) && Math.min(w, h) >= Math.min(minW, minH);
+  }
+
+  meetsPreferred(width, height) {
+    return this.meetsResolution(width, height, this.preferredWidth, this.preferredHeight);
   }
 
   async request(url, { headers = {}, timeoutMs = this.timeoutMs, label = '图图' } = {}) {
@@ -257,22 +434,71 @@ export class WallpaperFetcher {
     this.cache.set(key, { at: this.now(), value });
   }
 
-  async searchWallhaven(keyword) {
-    const cacheKey = `wallhaven:${keyword.toLowerCase()}`;
+  // ---------- 检索记录持久化：每检索一次保存一次，后续避开重复图 ----------
+
+  async loadHistory() {
+    if (this.historyLoaded) return this.history;
+    this.historyLoaded = true;
+    this.history = { version: 1, used: [] };
+    try {
+      const data = JSON.parse(await fs.promises.readFile(this.historyFile, 'utf8'));
+      if (Array.isArray(data?.used)) {
+        this.history = {
+          version: 1,
+          used: data.used.filter((e) => e && typeof e === 'object' && (e.imageUrl || e.hash)),
+        };
+      }
+    } catch (err) {
+      if (err?.code !== 'ENOENT') {
+        this.logger?.warn?.(`[图图] 读取检索记录失败，将重新记录：${err?.message || err}`);
+      }
+    }
+    return this.history;
+  }
+
+  async saveHistory() {
+    try {
+      await fs.promises.mkdir(this.outDir, { recursive: true });
+      const tmp = `${this.historyFile}.${process.pid}.${randomBytes(3).toString('hex')}.tmp`;
+      await fs.promises.writeFile(tmp, JSON.stringify(this.history, null, 2), 'utf8');
+      await fs.promises.rename(tmp, this.historyFile);
+    } catch (err) {
+      this.logger?.warn?.(`[图图] 保存检索记录失败：${err?.message || err}`);
+    }
+  }
+
+  async recordUsed(entry) {
+    await this.loadHistory();
+    this.history.used.push({ ...entry, at: new Date(this.now()).toISOString() });
+    if (this.history.used.length > this.historyMaxEntries) {
+      this.history.used = this.history.used.slice(-this.historyMaxEntries);
+    }
+    await this.saveHistory();
+  }
+
+  // ---------- 多源检索 ----------
+
+  async searchWallhaven(tagQuery, keyword) {
+    const cacheKey = `wallhaven:${tagQuery.toLowerCase()}`;
     const cached = this.cacheGet(cacheKey);
     if (cached) return cached;
-    const queries = [...new Set([keyword, normalizeWallhavenQuery(keyword)].filter(Boolean))];
-    let candidates = [];
+    const thresholds = [
+      { atleast: `${this.preferredWidth}x${this.preferredHeight}`, preferred: true },
+      { atleast: `${this.minWidth}x${this.minHeight}`, preferred: false },
+    ];
+    const candidates = [];
+    const seen = new Set();
     let lastError = null;
-    for (const q of queries) {
+    let succeeded = false;
+    for (const threshold of thresholds) {
       try {
         const params = new URLSearchParams({
-          q,
+          q: tagQuery,
           categories: '111',
           purity: '100',
           sorting: 'relevance',
           order: 'desc',
-          atleast: `${this.minWidth}x${this.minHeight}`,
+          atleast: threshold.atleast,
           page: '1',
         });
         const res = await this.request(`${this.wallhavenApiUrl}?${params.toString()}`, {
@@ -281,14 +507,17 @@ export class WallpaperFetcher {
           label: 'Wallhaven 搜索',
         });
         const data = await res.json();
+        succeeded = true;
         const list = Array.isArray(data?.data) ? data.data : [];
         for (const item of list) {
-          if (!item || typeof item.path !== 'string' || !isSafeHttpUrl(item.path)) continue;
+          if (!item || typeof item.path !== 'string' || !isSafeHttpUrl(item.path) || seen.has(item.path)) continue;
           if (item.purity && item.purity !== 'sfw') continue;
           const w = Number(item.dimension_x);
           const h = Number(item.dimension_y);
           if (!this.meetsResolution(w, h)) continue;
+          if (threshold.preferred && !this.meetsPreferred(w, h)) continue;
           if (Number(item.file_size) > this.maxBytes) continue;
+          seen.add(item.path);
           candidates.push({
             source: 'wallhaven',
             sourceLabel: 'Wallhaven',
@@ -305,10 +534,11 @@ export class WallpaperFetcher {
         if (candidates.length > 0) break;
       } catch (err) {
         lastError = err;
-        this.logger?.warn?.(`[图图] Wallhaven 查询「${q}」失败：${err?.message || err}`);
+        this.logger?.warn?.(`[图图] Wallhaven 查询「${tagQuery}」(${threshold.atleast}) 失败：${err?.message || err}`);
+        if (!succeeded) break;
       }
     }
-    if (candidates.length === 0 && lastError) throw lastError;
+    if (candidates.length === 0 && !succeeded && lastError) throw lastError;
     this.cacheSet(cacheKey, candidates);
     return candidates;
   }
@@ -317,112 +547,171 @@ export class WallpaperFetcher {
     const cacheKey = `baidu:${keyword.toLowerCase()}`;
     const cached = this.cacheGet(cacheKey);
     if (cached) return cached;
-    const q = /壁纸|高清|4k|8k/i.test(keyword) ? keyword : `${keyword} 高清 壁纸`;
-    const params = new URLSearchParams({
-      tn: 'resultjson_com',
-      ipn: 'rj',
-      word: q,
-      pn: '0',
-      rn: '30',
-      ie: 'utf-8',
-      oe: 'utf-8',
-    });
-    const res = await this.request(`${this.baiduImagesUrl}?${params.toString()}`, {
-      headers: { Accept: 'application/json,text/plain,*/*', Referer: 'https://image.baidu.com/' },
-      timeoutMs: this.searchTimeoutMs,
-      label: '百度图片搜索',
-    });
-    const data = await res.json();
-    const list = Array.isArray(data?.data) ? data.data : [];
+    const variants = [];
+    const addVariant = (v) => {
+      const s = v.trim();
+      if (s && !variants.includes(s)) variants.push(s);
+    };
+    addVariant(keyword);
+    if (!/壁纸|wallpaper/i.test(keyword)) addVariant(`${keyword} 壁纸`);
+    if (!/高清|超清|4k|8k/i.test(keyword)) addVariant(`${keyword} 高清`);
+    const tokens = keywordCoreTokens(keyword);
+    const hasChinese = tokens.some((t) => /[\u4e00-\u9fa5]/.test(t));
     const candidates = [];
-    for (const item of list) {
-      if (!item || !Array.isArray(item.replaceUrl) || item.replaceUrl.length === 0) continue;
-      const raw = item.replaceUrl[0] || {};
-      const imageUrl = raw.ObjURL || raw.ObjUrl || '';
-      if (!imageUrl || !isSafeHttpUrl(imageUrl)) continue;
-      const w = Number(item.width);
-      const h = Number(item.height);
-      if (Number.isFinite(w) && Number.isFinite(h) && !this.meetsResolution(w, h)) continue;
-      const pageUrl = raw.FromURL || raw.FromUrl || '';
-      candidates.push({
-        source: 'baidu',
-        sourceLabel: '百度图片',
-        id: '',
-        title: decodeHtmlEntities(item.fromPageTitleEnc || keyword),
-        imageUrl,
-        pageUrl: pageUrl && isSafeHttpUrl(pageUrl) ? pageUrl : '',
-        width: w,
-        height: h,
-        fileSize: null,
-        referer: 'https://image.baidu.com/',
-      });
-      if (candidates.length >= 20) break;
+    const seen = new Set();
+    let lastError = null;
+    let succeeded = false;
+    outer: for (const variant of variants) {
+      for (const pn of [0, 30]) {
+        try {
+          const params = new URLSearchParams({
+            tn: 'resultjson_com',
+            ipn: 'rj',
+            word: variant,
+            pn: String(pn),
+            rn: '30',
+            ie: 'utf-8',
+            oe: 'utf-8',
+          });
+          const res = await this.request(`${this.baiduImagesUrl}?${params.toString()}`, {
+            headers: { Accept: 'application/json,text/plain,*/*', Referer: 'https://image.baidu.com/' },
+            timeoutMs: this.searchTimeoutMs,
+            label: '百度图片搜索',
+          });
+          const text = await res.text();
+          let data;
+          try {
+            data = parseLooseJson(text);
+          } catch (err) {
+            throw new Error(`百度图片返回数据无法解析：${err?.message || err}`);
+          }
+          succeeded = true;
+          const list = Array.isArray(data?.data) ? data.data : [];
+          for (const item of list) {
+            if (!item || !Array.isArray(item.replaceUrl) || item.replaceUrl.length === 0) continue;
+            const raw = item.replaceUrl[0] || {};
+            const imageUrl = raw.ObjURL || raw.ObjUrl || '';
+            if (!imageUrl || seen.has(imageUrl) || !isSafeHttpUrl(imageUrl)) continue;
+            const w = Number(item.width);
+            const h = Number(item.height);
+            if (Number.isFinite(w) && Number.isFinite(h) && !this.meetsResolution(w, h)) continue;
+            const title = decodeHtmlEntities(item.fromPageTitleEnc || '');
+            if (hasChinese && title && tokens.length > 0) {
+              const lower = title.toLowerCase();
+              if (!tokens.some((t) => lower.includes(t))) continue; // 标签/配字不相关的图不要
+            }
+            const pageUrl = raw.FromURL || raw.FromUrl || '';
+            seen.add(imageUrl);
+            candidates.push({
+              source: 'baidu',
+              sourceLabel: '百度图片',
+              id: '',
+              title: title || keyword,
+              imageUrl,
+              pageUrl: pageUrl && isSafeHttpUrl(pageUrl) ? pageUrl : '',
+              width: w,
+              height: h,
+              fileSize: null,
+              referer: 'https://image.baidu.com/',
+            });
+          }
+          if (candidates.length >= 15) break outer;
+          if (candidates.length > 0) break; // 当前关键词已有结果就不再翻页
+        } catch (err) {
+          lastError = err;
+          this.logger?.warn?.(`[图图] 百度图片搜索「${variant}」失败：${err?.message || err}`);
+        }
+      }
     }
-    this.cacheSet(cacheKey, candidates);
-    return candidates;
+    if (candidates.length === 0 && !succeeded && lastError) throw lastError;
+    const ordered = prepareHighResFirst(candidates, (w, h) => this.meetsPreferred(w, h));
+    this.cacheSet(cacheKey, ordered);
+    return ordered;
   }
 
   async searchBingImages(keyword) {
     const cacheKey = `bing:${keyword.toLowerCase()}`;
     const cached = this.cacheGet(cacheKey);
     if (cached) return cached;
-    const q = /壁纸|wallpaper/i.test(keyword) ? keyword : `${keyword} 高清 壁纸`;
-    const urls = [
-      `${this.bingImagesUrl}?q=${encodeURIComponent(q)}&adlt=strict&qft=${encodeURIComponent('+filterui:imagesize-wallpaper')}&form=IRFLTR&first=1`,
-      `${this.bingImagesUrl}?q=${encodeURIComponent(q)}&adlt=strict&form=HDRSC2&first=1`,
-    ];
-    let lastError = null;
-    let html = '';
-    for (const url of urls) {
-      try {
-        const res = await this.request(url, {
-          headers: { Accept: 'text/html,application/xhtml+xml', 'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8' },
-          timeoutMs: this.searchTimeoutMs,
-          label: '必应图片搜索',
-        });
-        html = await res.text();
-        if (html.includes('murl')) break;
-      } catch (err) {
-        lastError = err;
-      }
-    }
-    if (!html) {
-      if (lastError) throw lastError;
-      return [];
-    }
+    const variants = [];
+    const addVariant = (v) => {
+      const s = v.trim();
+      if (s && !variants.includes(s)) variants.push(s);
+    };
+    addVariant(keyword);
+    if (!/高清|超清|4k|8k/i.test(keyword)) addVariant(`${keyword} 高清`);
+    if (!/壁纸|wallpaper/i.test(keyword)) addVariant(`${keyword} 壁纸`);
     const candidates = [];
     const seen = new Set();
-    const addCandidate = (imageUrl, pageUrl, title) => {
-      if (!imageUrl || seen.has(imageUrl) || !isSafeHttpUrl(imageUrl)) return;
-      seen.add(imageUrl);
-      candidates.push({
-        source: 'bing',
-        sourceLabel: '必应图片搜索',
-        id: '',
-        title: title || keyword,
-        imageUrl,
-        pageUrl: pageUrl && isSafeHttpUrl(pageUrl) ? pageUrl : '',
-        width: 0,
-        height: 0,
-        fileSize: null,
-        referer: '',
-      });
-    };
-    for (const match of html.matchAll(/class="iusc"[^>]*?\bm="([^"]+)"/g)) {
-      try {
-        const meta = JSON.parse(decodeHtmlEntities(match[1]));
-        if (meta?.murl) addCandidate(meta.murl, meta.purl || '', meta.t || keyword);
-      } catch {
-        // 跳过无法解析的条目
+    let lastError = null;
+    let succeeded = false;
+    outer: for (const q of variants) {
+      const urls = [
+        `${this.bingImagesUrl}?q=${encodeURIComponent(q)}&adlt=strict&qft=${encodeURIComponent('+filterui:imagesize-wallpaper')}&form=IRFLTR&first=1`,
+        `${this.bingImagesUrl}?q=${encodeURIComponent(q)}&form=HDRSC2&first=1`,
+      ];
+      for (const url of urls) {
+        try {
+          const res = await this.request(url, {
+            headers: { Accept: 'text/html,application/xhtml+xml', 'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8' },
+            timeoutMs: this.searchTimeoutMs,
+            label: '必应图片搜索',
+          });
+          const html = await res.text();
+          succeeded = true;
+          if (!html.includes('murl') && !html.includes('iusc')) continue;
+          for (const match of html.matchAll(/class="iusc"[^>]*?\bm="([^"]+)"/g)) {
+            try {
+              const meta = JSON.parse(decodeHtmlEntities(match[1]));
+              const imageUrl = meta?.murl || '';
+              if (!imageUrl || seen.has(imageUrl) || !isSafeHttpUrl(imageUrl)) continue;
+              const pageUrl = meta.purl || '';
+              seen.add(imageUrl);
+              candidates.push({
+                source: 'bing',
+                sourceLabel: '必应图片搜索',
+                id: '',
+                title: meta.t || keyword,
+                imageUrl,
+                pageUrl: pageUrl && isSafeHttpUrl(pageUrl) ? pageUrl : '',
+                width: 0,
+                height: 0,
+                fileSize: null,
+                referer: '',
+              });
+            } catch {
+              // 跳过无法解析的条目
+            }
+            if (candidates.length >= 25) break;
+          }
+          if (candidates.length === 0) {
+            for (const match of html.matchAll(/murl(?:&quot;|")\s*:\s*(?:&quot;|")(.*?)(?:&quot;|")/g)) {
+              const imageUrl = decodeHtmlEntities(match[1]);
+              if (!imageUrl || seen.has(imageUrl) || !isSafeHttpUrl(imageUrl)) continue;
+              seen.add(imageUrl);
+              candidates.push({
+                source: 'bing',
+                sourceLabel: '必应图片搜索',
+                id: '',
+                title: keyword,
+                imageUrl,
+                pageUrl: '',
+                width: 0,
+                height: 0,
+                fileSize: null,
+                referer: '',
+              });
+              if (candidates.length >= 25) break;
+            }
+          }
+          if (candidates.length > 0) break outer;
+        } catch (err) {
+          lastError = err;
+          this.logger?.warn?.(`[图图] 必应图片搜索「${q}」失败：${err?.message || err}`);
+        }
       }
-      if (candidates.length >= 20) break;
     }
-    if (candidates.length === 0) {
-      for (const match of html.matchAll(/murl(?:&quot;|")\s*:\s*(?:&quot;|")(.*?)(?:&quot;|")/g)) {
-        addCandidate(decodeHtmlEntities(match[1]), '', keyword);
-        if (candidates.length >= 20) break;
-      }
-    }
+    if (candidates.length === 0 && !succeeded && lastError) throw lastError;
     this.cacheSet(cacheKey, candidates);
     return candidates;
   }
@@ -464,17 +753,42 @@ export class WallpaperFetcher {
   async findImage(rawKeyword) {
     const keyword = normalizeKeyword(rawKeyword);
     if (!keyword) return { found: false, keyword: '', reason: 'empty' };
+    const history = await this.loadHistory();
+    const usedUrls = new Set(history.used.map((e) => e.imageUrl).filter(Boolean));
+    const usedHashes = new Set(history.used.map((e) => e.hash).filter(Boolean));
     const failures = [];
-    const tryCandidatePool = async (candidates) => {
+    const searchErrors = [];
+    let searchSuccess = false;
+
+    const tryCandidatePool = async (candidates, { allowUsed = false } = {}) => {
       if (!candidates.length) return null;
-      const pool = candidates.slice(0, 10);
+      const pool = candidates.slice(0, 14);
       const start = Math.floor(this.random() * Math.min(5, pool.length));
       const attempts = Math.min(this.maxAttempts, pool.length);
       for (let i = 0; i < attempts; i += 1) {
         const candidate = pool[(start + i) % pool.length];
+        if (!allowUsed && usedUrls.has(candidate.imageUrl)) continue;
         try {
           const image = await this.downloadCandidate(candidate);
+          const hash = createHash('sha256').update(image.buffer).digest('hex');
+          if (!allowUsed && usedHashes.has(hash)) {
+            failures.push(`${candidate.source}:重复图片已跳过`);
+            continue;
+          }
           const savedPath = await this.saveImage(image.buffer, image.format);
+          await this.recordUsed({
+            keyword,
+            imageUrl: image.imageUrl,
+            pageUrl: image.pageUrl,
+            hash,
+            source: image.source,
+            width: image.width,
+            height: image.height,
+            bytes: image.bytes,
+            path: path.basename(savedPath),
+          });
+          usedUrls.add(image.imageUrl);
+          usedHashes.add(hash);
           return {
             found: true,
             keyword,
@@ -497,63 +811,54 @@ export class WallpaperFetcher {
       return null;
     };
 
-    let wallCandidates = [];
-    let wallError = null;
-    try {
-      wallCandidates = await this.searchWallhaven(keyword);
-    } catch (err) {
-      wallError = err;
-      this.logger?.warn?.(`[图图] Wallhaven 搜索失败：${err?.message || err}`);
+    const sources = [];
+    const wallQuery = translateKeywordForWallhaven(keyword);
+    if (wallQuery) {
+      sources.push({ name: 'wallhaven', search: () => this.searchWallhaven(wallQuery, keyword) });
     }
-    const wallResult = await tryCandidatePool(wallCandidates);
-    if (wallResult) {
-      this.logger?.info?.(
-        `[图图] 命中 source=wallhaven keyword=${keyword} size=${wallResult.width}x${wallResult.height} bytes=${wallResult.bytes}`,
-      );
-      return wallResult;
+    sources.push({ name: 'baidu', search: () => this.searchBaiduImages(keyword) });
+    sources.push({ name: 'bing', search: () => this.searchBingImages(keyword) });
+
+    const fallbackPool = [];
+    for (const source of sources) {
+      let candidates = [];
+      try {
+        candidates = await source.search();
+        searchSuccess = true;
+      } catch (err) {
+        searchErrors.push(err);
+        this.logger?.warn?.(`[图图] ${source.name} 搜索失败：${err?.message || err}`);
+        continue;
+      }
+      if (!candidates.length) continue;
+      const unseen = candidates.filter((c) => !usedUrls.has(c.imageUrl));
+      const result = await tryCandidatePool(unseen);
+      if (result) {
+        this.logger?.info?.(
+          `[图图] 命中 source=${result.source} keyword=${keyword} size=${result.width}x${result.height} bytes=${result.bytes}`,
+        );
+        return result;
+      }
+      fallbackPool.push(...candidates);
     }
 
-    let bingCandidates = [];
-    let bingError = null;
-    const searchErrors = wallError ? [wallError] : [];
-    let baiduError = null;
-    let baiduCandidates = [];
-    try {
-      baiduCandidates = await this.searchBaiduImages(keyword);
-    } catch (err) {
-      baiduError = err;
-      searchErrors.push(err);
-      this.logger?.warn?.(`[图图] 百度图片搜索失败：${err?.message || err}`);
-    }
-    const baiduResult = await tryCandidatePool(baiduCandidates);
-    if (baiduResult) {
-      this.logger?.info?.(
-        `[图图] 命中 source=baidu keyword=${keyword} size=${baiduResult.width}x${baiduResult.height} bytes=${baiduResult.bytes}`,
-      );
-      return baiduResult;
+    // 所有来源都没有新图时，允许复用旧图（优先最早用过的），保证至少优先有图
+    if (fallbackPool.length > 0) {
+      const sorted = [...fallbackPool].sort((a, b) => {
+        const aEntry = history.used.find((e) => e.imageUrl === a.imageUrl);
+        const bEntry = history.used.find((e) => e.imageUrl === b.imageUrl);
+        return String(aEntry?.at || '').localeCompare(String(bEntry?.at || ''));
+      });
+      const reused = await tryCandidatePool(sorted, { allowUsed: true });
+      if (reused) {
+        this.logger?.info?.(
+          `[图图] 复用旧图 source=${reused.source} keyword=${keyword} size=${reused.width}x${reused.height}`,
+        );
+        return reused;
+      }
     }
 
-    try {
-      bingCandidates = await this.searchBingImages(keyword);
-    } catch (err) {
-      bingError = err;
-      searchErrors.push(err);
-      this.logger?.warn?.(`[图图] 必应图片搜索失败：${err?.message || err}`);
-    }
-    const bingResult = await tryCandidatePool(bingCandidates);
-    if (bingResult) {
-      this.logger?.info?.(
-        `[图图] 命中 source=bing keyword=${keyword} size=${bingResult.width}x${bingResult.height} bytes=${bingResult.bytes}`,
-      );
-      return bingResult;
-    }
-
-    if (searchErrors.length >= 3 && failures.length === 0) throw searchErrors[searchErrors.length - 1];
-    return {
-      found: false,
-      keyword,
-      reason: 'not_found',
-      failures,
-    };
+    if (!searchSuccess && searchErrors.length > 0) throw searchErrors[searchErrors.length - 1];
+    return { found: false, keyword, reason: 'not_found', failures };
   }
 }
