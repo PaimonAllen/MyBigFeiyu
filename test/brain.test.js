@@ -1486,6 +1486,66 @@ test('指令：/今日核爆 [关键词] 关键词检索 AI 新闻', async () =>
   assert.match(menu.reply, /\/今日核爆 \[关键词\]/);
 });
 
+test('指令：/图图 关键词 联网搜索高清壁纸并推送图片，支持用法/未找到/失败容错', async () => {
+  const calls = [];
+  const wallpaper = {
+    async findImage(keyword) {
+      calls.push(keyword);
+      if (keyword === '不存在') return { found: false, keyword, reason: 'not_found' };
+      if (keyword === '故障') throw new Error('timeout');
+      return {
+        found: true,
+        keyword,
+        path: `C:/tmp/tutu-${keyword}.png`,
+        format: 'png',
+        width: 3840,
+        height: 2160,
+        bytes: 123456,
+        source: 'wallhaven',
+        sourceLabel: 'Wallhaven',
+        title: 'Wallhaven abc',
+        pageUrl: 'https://wallhaven.cc/w/abc',
+        imageUrl: 'https://w.wallhaven.cc/full/ab/wallhaven-abc.png',
+      };
+    },
+  };
+  const { brain, llm } = makeBrain({ llm: new FakeLLM('不应调用模型'), wallpaper });
+
+  const r = await brain.handle(c2cEvent('/图图 星空 4K'));
+  assert.equal(calls[0], '星空 4K');
+  assert.equal(r.meta.command, 'tutu');
+  assert.equal(r.meta.source, 'wallhaven');
+  assert.equal(r.meta.width, 3840);
+  assert.equal(r.meta.height, 2160);
+  assert.match(r.reply, /图图来啦～「星空 4K」高清壁纸（3840×2160）/);
+  assert.match(r.reply, /来源：Wallhaven https:\/\/wallhaven\.cc\/w\/abc/);
+  assert.equal(r.image.path, 'C:/tmp/tutu-星空 4K.png');
+  assert.equal(r.image.width, 3840);
+  assert.equal(r.image.height, 2160);
+  assert.equal(r.image.source, 'wallhaven');
+
+  // 别名 /tutu、/找图、/壁纸
+  const alias = await brain.handle(c2cEvent('/tutu 猫娘'));
+  assert.equal(alias.meta.command, 'tutu');
+  assert.match(alias.reply, /「猫娘」高清壁纸/);
+  assert.equal((await brain.handle(c2cEvent('/找图 风景'))).meta.keyword, '风景');
+  assert.equal((await brain.handle(c2cEvent('/壁纸 原神'))).meta.keyword, '原神');
+  assert.deepEqual(calls.slice(0, 4), ['星空 4K', '猫娘', '风景', '原神']);
+
+  const usage = await brain.handle(c2cEvent('/图图'));
+  assert.match(usage.reply, /用法：\/图图 关键词/);
+  const missing = await brain.handle(c2cEvent('/图图 不存在'));
+  assert.match(missing.reply, /没有找到「不存在」合适的高清壁纸/);
+  assert.equal(missing.meta.found, false);
+  const failed = await brain.handle(c2cEvent('/图图 故障'));
+  assert.match(failed.reply, /图图搜索失败了/);
+  assert.equal(failed.meta.error, true);
+
+  const menu = await brain.handle(c2cEvent('/菜单'));
+  assert.match(menu.reply, /\/图图 <关键词>/);
+  assert.equal(llm.chatCalls().length, 0);
+});
+
 test('指令：/今日新闻 与 /今日核爆 抓取新闻并改写，附来源，失败时降级', async () => {
   const hotItem = {
     title: '“蛟龙”号迭代升级后7000米级海试成功',

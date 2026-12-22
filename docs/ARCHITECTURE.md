@@ -13,6 +13,7 @@
 | `src/activity.js` | 群聊活跃度六档 | `ACTIVITY_LEVELS`（安静/极低/低/中/高/拉满）；`/频率` 参数解析（1~6/中文/别名/默认）；`migrateActivityLevel` 将旧版五档会话的 2~5 档迁移为新版 3~6 档；按 `session.activityLevel` 合并 `.env` 全局 `QQ_GROUP_CHIME_*` 配置 |
 | `src/news.js` | 新闻抓取与改写提示词 | 内置 RSS 解析 + 5 分钟缓存；`/今日新闻` 抓 Google 头条（过滤沉重内容）回退 IT之家/中新网；`/今日核爆 [关键词]` 抓量子位/Google 科技与 AI/IT之家并过滤广告政策，带关键词时追加 Google 新闻 RSS 关键词检索（`关键词 + AI OR 人工智能 OR 大模型`）并按 `keywordMatchScore` 相关度（标题全命中>摘要全命中>部分命中）+时间排序，无匹配返回 null；提供鱼鱼口吻与「新智元/核弹瘫坐」提示词 |
 | `src/weather.js` | 天气查询（全球/区县/模糊/联网搜索） | Open-Meteo 当前天气 + 今天/明天/后天三天预报；地名解析多级兜底：Open-Meteo 地理编码（含 +市/区/县/州/盟/旗 等模糊后缀与人口/行政级别置信度评分）↔ OpenStreetMap Nominatim（区县级结构化查询「区, 城市」，如 杭州西湖区→西湖区, 杭州；全球城市/Manhattan/涩谷区等）→ 维基百科联网搜索取坐标 → 必应联网搜索返回摘要；「姜堰→姜堰市」等仅补全「市」不提示，其余模糊匹配附小提示；WMO 中文/emoji、风向、日期星期格式化；10 分钟缓存（含未找到结果短缓存） |
+| `src/wallpaper.js` | `/图图` 高清壁纸搜索与下载 | 优先 Wallhaven API（categories=111、purity=100 SFW、atleast=1920x1080，带 4K/高清/壁纸等修饰词无结果时清洗重试）→ 百度图片 acjson（按元数据宽度/高度预筛原始图 URL）→ 必应图片 HTML（解析 `iusc`/`murl`、`adlt=strict`）；下载后按 PNG/JPEG/GIF/WebP/BMP 文件头解析真实分辨率，要求长边≥1920 且短边≥1080、≤15MB，保存到 `data/image-search/tutu-*.ext` 并自动清理旧文件；搜索候选缓存 5 分钟 |
 | `src/stickers/sticker-store.js` | 本地表情包目录（多套组）与检索 | 扫描 `STICKER_DIR` 下各子目录 `catalog.json`（也兼容单目录）；按当前人设 `defaultPack`（大肥鱼 286 / 哈基米 188）+ 套组/情绪/同义词/标签/场景/语境评分；避开最近用过的；普通关键词只挑默认套组，关键词或语境命中其他套组（大肥鱼、GPT娘双人、电棍 Otto、超时空辉夜姬、哈基米、奶龙/奶蛙、维维/张维为 VV）才启用对应套组（286 / 36 / 33 / 617 / 188 / 1494 / 433 张）；`pickMany(query, count, { strictQuery })` 批量挑不重复表情（1~30），带具体关键词时严格只取命中项 |
 | `src/persona.js` | 多预设人设读取与切换 | 默认 `PERSONA_FILE`（大肥鱼），扫描 `bot/persona/*.md` 生成可选人设（跳过 NOTICE/README，支持 `aliases`/`default_stickers`/`avatar`）；按 mtime 热加载；`/修改人设` 选择写入 `data/persona-state.json`（含默认表情包/头像元数据）并同步 `data/active-avatar.png`，跨重启生效 |
 | `src/brain.js` | 平台无关的业务核心 | 会话串行锁 → 访问控制/指令 → 触发判定 → 上下文压缩 → system prompt → 模型 → 解析 `[NO_REPLY]` → 保存历史 |
@@ -45,6 +46,7 @@
    │      （/learn /lessons 与群 /reset 仅主人；/贴吧笑话 用独立系统提示词生成贴吧抽象段子；
    │       /今日新闻、/今日核爆 先由 NewsFetcher 抓取真实 RSS 新闻，再让模型改写并附来源；
    │       /天气 城市名 由 WeatherFetcher 多级解析地名（区县级/Nominatim、模糊匹配、维基/必应联网搜索）并查当前+三天天气后直接格式化回复（不调用模型）；
+   │       /图图 关键词 由 WallpaperFetcher 联网搜索高清壁纸（Wallhaven→百度→必应）、校验真实分辨率并下载到 data/image-search/，返回 caption + image，由运行时用富媒体图片消息发送；
    │       /表情N张 批量挑 1~30 张（最多 30）→ 返回 stickers 原图数组 → 运行时逐张以原文件 msg_type=7 发送（官方协议不支持一条消息多张原图）；
    │       /修改人设 仅主人可切换全局人设（写入 data/persona-state.json，联动默认表情包与本地头像，不清记忆）；
    │       /频率 修改需主人/群主/管理员，按群写入 session.activityLevel）
@@ -172,10 +174,11 @@
 | `test/persona.test.js` | frontmatter/aliases/`default_stickers`/`avatar` 解析、多预设发现（跳过 NOTICE）、按别名切换与持久化、头像同步 `active-avatar.png`、热更新、内置哈基米紫猫猫娘 prompt 内容 |
 | `test/news.test.js` | RSS 解析/清洗、热点与 AI 进展过滤、多源回退与缓存、关键词 AI 新闻检索（关键词 feed/相关度评分/多词优先/无匹配返回 null）、新闻提示词 |
 | `test/weather.test.js` | Open-Meteo 预报解析/三天日期/缓存过期；区县级+全球城市拆分与 Nominatim 结构化查询；模糊匹配（姜堰→姜堰市不提示、→姜堰区提示、昆山→昆山市不提示、低置信度拒绝）；维基百科坐标联网兜底；必应摘要/空结果兜底；HTTP/超时错误；WMO/风向/日期格式化 |
+| `test/wallpaper.test.js` | PNG/JPEG/GIF/WebP 文件头尺寸解析；Wallhaven 优先与 4K/高清修饰词重试、NSFW/低清过滤与候选缓存；百度图片元数据预筛与回退；必应图片回退与低分辨率跳过；无结果/HTTP 错误 |
 | `test/memory-analyzer.test.js` | 增量游标、按会话更新摘要与经验、纯文本兜底、失败保留旧摘要、关闭自我改进 |
 | `test/opencode-client.test.js` | URL 解析、请求体、401/404/429/500/网络/超时/取消、listModels |
 | `test/qq-event.test.js` | SDK 事件字段映射、@ 判定、附件、机器人标记、不支持类型 |
 | `test/qq-send.test.js` | 文本分片发送、被动降级、限制、截断标记；表情包被动/降级/限额发送；`sendReplyStickers` 逐张原图批量发送、间隔、失败继续与无主动权限提前停止 |
-| `test/brain.test.js` | 私聊/群聊/别名/@、chime random/llm、冷却/上限/最短长度、`/频率` 六档（含新增极低档）与自动接话联动、`/菜单`、`/贴吧笑话`、`/今日新闻`、`/今日核爆 [关键词]`、`/天气`（城市查询/别名/用法/找不到/接口失败/群聊可用）、`/修改人设`（哈基米/默认/权限/持久化/默认表情包与本地头像联动）、`/表情N张` 批量原图数组/数量上限/关键词严格匹配、`[NO_REPLY]`、摘要、指令、归档、`/learn`、`/表情`（含哈基米/大肥鱼/电棍/超时空辉夜姬/奶龙/维维套组）与 `[表情:关键词]` 挑图、错误提示限频、CLI、并发串行 |
+| `test/brain.test.js` | 私聊/群聊/别名/@、chime random/llm、冷却/上限/最短长度、`/频率` 六档（含新增极低档）与自动接话联动、`/菜单`、`/贴吧笑话`、`/今日新闻`、`/今日核爆 [关键词]`、`/天气`（城市查询/别名/用法/找不到/接口失败/群聊可用）、`/图图`（关键词/别名/用法/未找到/失败容错）、`/修改人设`（哈基米/默认/权限/持久化/默认表情包与本地头像联动）、`/表情N张` 批量原图数组/数量上限/关键词严格匹配、`[NO_REPLY]`、摘要、指令、归档、`/learn`、`/表情`（含哈基米/大肥鱼/电棍/超时空辉夜姬/奶龙/维维套组）与 `[表情:关键词]` 挑图、错误提示限频、CLI、并发串行 |
 
 后续如果平台字段或 SDK 行为变化，优先补对应离线用例，再用 `npm run doctor -- --online` 与真实机器人冒烟。

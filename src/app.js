@@ -8,6 +8,7 @@ import { MemoryAnalyzer } from './memory/memory-analyzer.js';
 import { StickerStore } from './stickers/sticker-store.js';
 import { NewsFetcher } from './news.js';
 import { WeatherFetcher } from './weather.js';
+import { WallpaperFetcher } from './wallpaper.js';
 import { PersonaStore } from './persona.js';
 import { BigFeiyuBrain } from './brain.js';
 
@@ -52,6 +53,10 @@ export function createCoreServices({ config, logger }) {
   const stickers = new StickerStore({ dir: config.stickerDir, logger });
   const news = new NewsFetcher({ logger });
   const weather = new WeatherFetcher({ logger });
+  const wallpaper = new WallpaperFetcher({
+    logger,
+    outDir: path.join(config.dataDir, 'image-search'),
+  });
   const brain = new BigFeiyuBrain({
     config,
     llm,
@@ -62,6 +67,7 @@ export function createCoreServices({ config, logger }) {
     stickers,
     news,
     weather,
+    wallpaper,
   });
   const memoryAnalyzer = new MemoryAnalyzer({
     config,
@@ -70,5 +76,5 @@ export function createCoreServices({ config, logger }) {
     sessions,
     logger,
   });
-  return { llm, sessions, chatArchive, memoryAnalyzer, personaStore, stickers, news, weather, brain };
+  return { llm, sessions, chatArchive, memoryAnalyzer, personaStore, stickers, news, weather, wallpaper, brain };
 }

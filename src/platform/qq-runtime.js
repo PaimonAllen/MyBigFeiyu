@@ -205,13 +205,13 @@ export function createQqRuntime({ config, brain, logger }) {
 
       const result = await brain.handle(event, { signal: ctx.signal });
       const batchStickers = Array.isArray(result?.stickers) ? result.stickers.filter((s) => s?.path) : [];
-      if (!result || (!result.reply && !result.sticker && batchStickers.length === 0)) return;
+      if (!result || (!result.reply && !result.sticker && batchStickers.length === 0 && !result.image?.path)) return;
 
       if (result.meta?.error) {
         logger.warn?.(`[brain] 回复为错误提示 code=${result.meta.code || ''} status=${result.meta.status || 0}`);
       } else {
         logger.info(
-          `[qq] 回复 ${event.scope === 'group' ? '群聊' : '私聊'} sender=${event.senderId} trigger=${result.meta?.trigger || result.meta?.command || '?'} chars=${(result.reply || '').length} model=${result.meta?.model || config.llm.model}${result.sticker ? ` sticker=${result.sticker.name}` : ''}${batchStickers.length ? ` stickers=${batchStickers.length}` : ''}${result.meta?.batchCount ? ` batch=${result.meta.batchCount}` : ''}`,
+          `[qq] 回复 ${event.scope === 'group' ? '群聊' : '私聊'} sender=${event.senderId} trigger=${result.meta?.trigger || result.meta?.command || '?'} chars=${(result.reply || '').length} model=${result.meta?.model || config.llm.model}${result.sticker ? ` sticker=${result.sticker.name}` : ''}${batchStickers.length ? ` stickers=${batchStickers.length}` : ''}${result.image?.path ? ` image=${result.image.name || '图图'}` : ''}${result.meta?.batchCount ? ` batch=${result.meta.batchCount}` : ''}`,
         );
       }
 
@@ -241,6 +241,15 @@ export function createQqRuntime({ config, brain, logger }) {
           );
         } catch (err) {
           logger.error(`[qq] 表情发送失败（${result.sticker.name}）：${describeSendError(err)}`);
+        }
+      } else if (result.image?.path) {
+        try {
+          await sendReplySticker(bot, msg.replyTarget, result.image.path, { logger, replyLimiter });
+          logger.info(
+            `[qq] 已发送图图 ${event.scope === 'group' ? '群聊' : '私聊'} sender=${event.senderId} image=${result.image.name || '图图'} size=${result.image.width || '?'}x${result.image.height || '?'} source=${result.meta?.source || '?'}`,
+          );
+        } catch (err) {
+          logger.error(`[qq] 图片发送失败（${result.image.name || '图图'}）：${describeSendError(err)}`);
         }
       }
     } catch (err) {

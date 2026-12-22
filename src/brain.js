@@ -48,6 +48,10 @@ const COMMAND_ALIASES = new Map([
   ['weather', 'weather'],
   ['查天气', 'weather'],
   ['气温', 'weather'],
+  ['图图', 'tutu'],
+  ['tutu', 'tutu'],
+  ['找图', 'tutu'],
+  ['壁纸', 'tutu'],
   ['修改人设', 'persona'],
   ['切换人设', 'persona'],
   ['人设', 'persona'],
@@ -133,6 +137,7 @@ export class BigFeiyuBrain {
     stickers = null,
     news = null,
     weather = null,
+    wallpaper = null,
     now = () => new Date(),
     clock = () => Date.now(),
     random = Math.random,
@@ -149,6 +154,7 @@ export class BigFeiyuBrain {
     this.stickers = stickers;
     this.news = news;
     this.weather = weather;
+    this.wallpaper = wallpaper;
     this.now = now;
     this.clock = clock;
     this.random = random;
@@ -453,8 +459,8 @@ export class BigFeiyuBrain {
     const defaultPack = this.defaultStickerPackFor(persona);
     lines.push(
       this.stickersAvailable()
-        ? '- 你的实际能力：可以收发文字消息，也能通过程序发送本地表情包（蓝色大肥鱼、哈基米/Gemini猫猫娘、奶龙/奶蛙、维维/张维为VV、GPT娘、电棍、超时空辉夜姬等 GIF/梗图），靠对话与下方记忆思考。没有语音、QQ 空间、联网搜索、查看图片/视频或操作设备等工具；不要声称做了这些事，也不要假装自己画了表情包或发了别的图片。'
-        : '- 你的实际能力：只能收发纯文本消息（可使用普通 emoji 或颜文字），靠对话与下方记忆思考。没有语音、图片、QQ 空间、联网搜索、查看图片/视频或操作设备等工具；不要声称做了这些事。',
+        ? '- 你的实际能力：可以收发文字消息，也能通过程序发送本地表情包（蓝色大肥鱼、哈基米/Gemini猫猫娘、奶龙/奶蛙、维维/张维为VV、GPT娘、电棍、超时空辉夜姬等 GIF/梗图），靠对话与下方记忆思考。没有语音、QQ 空间、可自由调用的联网搜索、查看图片/视频或操作设备等工具（/天气、/今日新闻、/今日核爆、/图图 等指令由程序联网查询后返回）；不要声称做了这些事，也不要假装自己画了表情包或发了别的图片。'
+        : '- 你的实际能力：只能收发纯文本消息（可使用普通 emoji 或颜文字），靠对话与下方记忆思考。没有语音、图片、QQ 空间、可自由调用的联网搜索、查看图片/视频或操作设备等工具；不要声称做了这些事。',
       `- 长期记忆摘要（程序保存，来自更早的对话；自然使用，不要逐条复述，也不要当作本轮新消息）：\n${session.summary || '（暂无）'}`,
     );
     if (this.stickersAvailable()) {
@@ -510,6 +516,7 @@ export class BigFeiyuBrain {
       '/今日新闻 — 自动扒一条今天稍微有点热度的新闻，用鱼鱼口吻简短分享（过滤沉重/敏感内容）',
       '/今日核爆 [关键词] — 自动扒一条 AI 进展新闻（可带关键词检索，如 /今日核爆 OpenAI、/今日核爆 机器人），用「新智元 / 核弹瘫坐」的夸张整活风格改写（附真实来源）',
       '/天气 城市名 — 查询全球城市/区县当前天气与今天/明天/后天预报（支持模糊匹配与联网搜索兜底，如 /天气 北京、/天气 杭州西湖区、/天气 姜堰；也支持 /weather 城市名）',
+      '/图图 <关键词> — 联网搜索并推送一张高清壁纸级图片（优先 Wallhaven，回退必应图片搜索，自动校验至少 1920×1080；如 /图图 星空 4K、/图图 猫娘 壁纸）',
       '/修改人设 [人设名] — 主人专用：查看/切换机器人人设（默认大肥鱼；/修改人设 哈基米 切换为哈基米并同步默认表情包与本地形象；/修改人设 默认 还原大肥鱼；不清空记忆）',
       '/reset — 清空当前会话上下文与记忆摘要（保留经验笔记和群活跃度；群聊仅主人可用）',
       '',
@@ -955,6 +962,61 @@ export class BigFeiyuBrain {
           return {
             reply: '天气查询失败了，稍后再试试吧…',
             meta: { command: 'weather', error: true },
+          };
+        }
+      }
+      if (cmd.name === 'tutu') {
+        const keyword = truncateText((cmd.rest || '').trim().replace(/\s+/g, ' '), 60).trim();
+        if (!keyword) {
+          return {
+            reply: '用法：/图图 关键词，例如 /图图 星空 4K、/图图 猫娘 壁纸。',
+            meta: { command: 'tutu', usage: true },
+          };
+        }
+        if (!this.wallpaper) {
+          return { reply: '图图还没接好，等会儿再试试吧…', meta: { command: 'tutu', error: true, keyword } };
+        }
+        try {
+          const result = await this.wallpaper.findImage(keyword);
+          if (!result?.found || !result.path) {
+            return {
+              reply: `没有找到「${keyword}」合适的高清壁纸呢…换个关键词试试（例如 /图图 星空 4K）。`,
+              meta: { command: 'tutu', found: false, keyword, reason: result?.reason || 'not_found' },
+            };
+          }
+          const sourceLabel =
+            result.sourceLabel ||
+            (result.source === 'bing' ? '必应图片搜索' : result.source === 'wallhaven' ? 'Wallhaven' : '网络搜索');
+          const url = result.pageUrl || result.imageUrl || '';
+          const reply = `图图来啦～「${keyword}」高清壁纸（${result.width}×${result.height}）\n来源：${sourceLabel}${url ? ` ${url}` : ''}`;
+          const image = {
+            id: `tutu/${result.format || 'image'}-${result.width}x${result.height}`,
+            name: `图图-${truncateText(keyword, 20)}`,
+            path: result.path,
+            width: result.width,
+            height: result.height,
+            format: result.format,
+            source: result.source,
+            sourceUrl: url,
+            keyword,
+          };
+          return {
+            reply,
+            image,
+            meta: {
+              command: 'tutu',
+              keyword,
+              source: result.source,
+              width: result.width,
+              height: result.height,
+              url,
+            },
+          };
+        } catch (err) {
+          this.logger?.warn?.(`[图图] 搜索失败 keyword=${keyword}：${err?.message || err}`);
+          return {
+            reply: '图图搜索失败了，稍后再试试吧…',
+            meta: { command: 'tutu', error: true, keyword },
           };
         }
       }

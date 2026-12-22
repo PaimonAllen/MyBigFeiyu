@@ -146,6 +146,7 @@ MyBigFeiyu 站在开源社区和官方 SDK 的肩膀上。这里列出实际使�
 | `bot/assets/big-blue-fish/licenses/Character-MIT.txt`、`Character-pet-MIT.txt` | MIT / 上游原样保留 | 上游额外致谢，随素材保留 |
 | `@tencent-connect/qqbot-nodejs`（npm 依赖） | MIT，© 2026 Tencent Connect | 通过 npm 安装，不随仓库源码分发 |
 | 天气数据（`/天气` 命令实时查询） | Open-Meteo 免费 API（CC BY 4.0）；地名兜底：OpenStreetMap Nominatim（© OpenStreetMap contributors，ODbL）、维基百科（CC BY-SA）；必应搜索结果摘要 | 通过 HTTPS 实时查询，不存储离线数据；回复保留「数据来源：Open-Meteo」署名，联网搜索定位时在回复中注明维基百科/必应；Nominatim 请求带项目 User-Agent 并限制在查询失败兜底时调用 |
+| `/图图` 图片搜索结果（Wallhaven / 百度图片 / 必应图片） | 搜索接口与检索到的图片版权归各平台及原作者所有；本项目仅个人非商业临时下载转发 | 通过公开接口/网页按关键词联网检索壁纸级图片并校验分辨率；下载图片仅临时保存在 gitignored 的 `data/image-search/` 并自动清理，回复附带来源页面链接 |
 | 外部服务（QQ 开放平台、OpenCode API 等） | 各自服务条款 | 不在本仓库中，需自行申请与配置 |
 
 > 说明：MITNC-1.0 是**源码可见的社区许可**，不是 OSI 认证的开源许可；其第 2 节仅排除 Anthropic/Claude 相关主体，不影响其他个人/项目按许可使用。若你不接受该条款，请删除 `bot/assets/big-blue-fish/` 与 `bot/assets/avatar.png`，并把人设文件替换为你自己的原创文本；核心机器人代码仍为 MIT。

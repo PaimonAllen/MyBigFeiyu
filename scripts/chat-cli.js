@@ -69,6 +69,10 @@ async function main() {
       lines.push(`[表情包：${stickers.length}张原图（${stickers.map((s) => s.name).join('、')}）]`);
     } else if (result.sticker) {
       lines.push(`[表情包：${result.sticker.name}（${result.sticker.emotion || '其他'}）]`);
+    } else if (result.image?.path) {
+      lines.push(
+        `[图片：${result.image.name || '图图'}（${result.image.width || '?'}×${result.image.height || '?'}）已保存：${result.image.path}]`,
+      );
     }
     return lines.join('\n');
   }

@@ -81,6 +81,7 @@ export function makeBrain({
   stickers = null,
   news = null,
   weather = null,
+  wallpaper = null,
 } = {}) {
   const made = makeTestConfig(env, rootDir);
   const { config, tmp } = made;
@@ -100,6 +101,7 @@ export function makeBrain({
     stickers,
     news,
     weather,
+    wallpaper,
     ...(clock ? { clock } : {}),
     ...(random ? { random } : {}),
     ...(now ? { now } : {}),
