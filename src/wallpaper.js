@@ -41,6 +41,18 @@ function isSafeHttpUrl(raw) {
   }
 }
 
+// 已知反盗链/外链 403 的常见图源，提前过滤避免浪费每次检索的下载尝试
+const BLOCKED_IMAGE_HOST_SUFFIXES = ['douyinpic.com', 'ciyuandao.com'];
+
+function isLikelyBlockedImageHost(raw) {
+  try {
+    const host = new URL(String(raw)).hostname.toLowerCase();
+    return BLOCKED_IMAGE_HOST_SUFFIXES.some((suffix) => host === suffix || host.endsWith(`.${suffix}`));
+  } catch {
+    return true;
+  }
+}
+
 const GENERIC_MODIFIER_RE =
   /\b(4k|8k|2k|1080p|1440p|2160p|uhd|hd|wallpaper|wallpapers|desktop|phone|background)\b|超高清|超清|高清|壁纸级|电脑壁纸|手机壁纸|桌面壁纸|壁纸|桌面|背景图|图片|竖屏|横屏|全屏/gi;
 
@@ -358,7 +370,7 @@ export class WallpaperFetcher {
     minWidth = 1280,
     minHeight = 720,
     maxBytes = 15 * 1024 * 1024,
-    maxAttempts = 6,
+    maxAttempts = 12,
     historyMaxEntries = 500,
     wallhavenApiUrl = WALLHAVEN_API_URL,
     bingImagesUrl = BING_IMAGES_URL,
@@ -591,7 +603,9 @@ export class WallpaperFetcher {
             if (!item || !Array.isArray(item.replaceUrl) || item.replaceUrl.length === 0) continue;
             const raw = item.replaceUrl[0] || {};
             const imageUrl = raw.ObjURL || raw.ObjUrl || '';
-            if (!imageUrl || seen.has(imageUrl) || !isSafeHttpUrl(imageUrl)) continue;
+            if (!imageUrl || seen.has(imageUrl) || !isSafeHttpUrl(imageUrl) || isLikelyBlockedImageHost(imageUrl)) {
+              continue;
+            }
             const w = Number(item.width);
             const h = Number(item.height);
             if (Number.isFinite(w) && Number.isFinite(h) && !this.meetsResolution(w, h)) continue;
@@ -616,7 +630,7 @@ export class WallpaperFetcher {
             });
           }
           if (candidates.length >= 15) break outer;
-          if (candidates.length > 0) break; // 当前关键词已有结果就不再翻页
+          if (candidates.length >= 8) break; // 结果足够时不再翻页；不足则继续翻下一页补充可用候选
         } catch (err) {
           lastError = err;
           this.logger?.warn?.(`[图图] 百度图片搜索「${variant}」失败：${err?.message || err}`);
@@ -664,7 +678,9 @@ export class WallpaperFetcher {
             try {
               const meta = JSON.parse(decodeHtmlEntities(match[1]));
               const imageUrl = meta?.murl || '';
-              if (!imageUrl || seen.has(imageUrl) || !isSafeHttpUrl(imageUrl)) continue;
+              if (!imageUrl || seen.has(imageUrl) || !isSafeHttpUrl(imageUrl) || isLikelyBlockedImageHost(imageUrl)) {
+                continue;
+              }
               const pageUrl = meta.purl || '';
               seen.add(imageUrl);
               candidates.push({
@@ -687,7 +703,9 @@ export class WallpaperFetcher {
           if (candidates.length === 0) {
             for (const match of html.matchAll(/murl(?:&quot;|")\s*:\s*(?:&quot;|")(.*?)(?:&quot;|")/g)) {
               const imageUrl = decodeHtmlEntities(match[1]);
-              if (!imageUrl || seen.has(imageUrl) || !isSafeHttpUrl(imageUrl)) continue;
+              if (!imageUrl || seen.has(imageUrl) || !isSafeHttpUrl(imageUrl) || isLikelyBlockedImageHost(imageUrl)) {
+                continue;
+              }
               seen.add(imageUrl);
               candidates.push({
                 source: 'bing',
@@ -762,12 +780,12 @@ export class WallpaperFetcher {
 
     const tryCandidatePool = async (candidates, { allowUsed = false } = {}) => {
       if (!candidates.length) return null;
-      const pool = candidates.slice(0, 14);
-      const start = Math.floor(this.random() * Math.min(5, pool.length));
-      const attempts = Math.min(this.maxAttempts, pool.length);
-      for (let i = 0; i < attempts; i += 1) {
-        const candidate = pool[(start + i) % pool.length];
+      let attempts = 0;
+      for (const candidate of candidates) {
+        if (attempts >= this.maxAttempts) break;
+        if (isLikelyBlockedImageHost(candidate.imageUrl)) continue;
         if (!allowUsed && usedUrls.has(candidate.imageUrl)) continue;
+        attempts += 1;
         try {
           const image = await this.downloadCandidate(candidate);
           const hash = createHash('sha256').update(image.buffer).digest('hex');
@@ -842,13 +860,23 @@ export class WallpaperFetcher {
       fallbackPool.push(...candidates);
     }
 
-    // 所有来源都没有新图时，允许复用旧图（优先最早用过的），保证至少优先有图
+    // 所有来源都没有新图时，允许复用旧图：
+    // 优先已成功使用过的图（已知可下载，避免又去撞 403 外链），同类中按最久未用优先，保证尽量有图且不连续重复
     if (fallbackPool.length > 0) {
-      const sorted = [...fallbackPool].sort((a, b) => {
-        const aEntry = history.used.find((e) => e.imageUrl === a.imageUrl);
-        const bEntry = history.used.find((e) => e.imageUrl === b.imageUrl);
-        return String(aEntry?.at || '').localeCompare(String(bEntry?.at || ''));
-      });
+      const usedAtByUrl = new Map(history.used.map((e) => [e.imageUrl, e.at || '']));
+      const uniqueFallback = new Map();
+      for (const candidate of fallbackPool) {
+        if (!uniqueFallback.has(candidate.imageUrl)) uniqueFallback.set(candidate.imageUrl, candidate);
+      }
+      const sorted = [...uniqueFallback.values()]
+        .map((candidate, index) => ({ candidate, index, usedAt: usedAtByUrl.get(candidate.imageUrl) || '' }))
+        .sort((a, b) => {
+          if (a.usedAt && b.usedAt) return a.usedAt.localeCompare(b.usedAt) || a.index - b.index;
+          if (a.usedAt) return -1;
+          if (b.usedAt) return 1;
+          return a.index - b.index;
+        })
+        .map((item) => item.candidate);
       const reused = await tryCandidatePool(sorted, { allowUsed: true });
       if (reused) {
         this.logger?.info?.(
