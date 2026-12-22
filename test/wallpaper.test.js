@@ -880,3 +880,166 @@ test('在线译名补充百度搜索变体：英文译名结果可按自身关�
   assert.ok(baiduWords.includes('furina'));
   assert.ok(calls.some((u) => u.startsWith('https://moegirl.test/api.php')));
 });
+
+test('在线译名：萌娘百科↔维基百科交叉校验消歧义，原神 哥伦比亚 定位到 哥伦比娅/Columbina', async () => {
+  const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mbf-tutu-disambig-'));
+  const fetchImpl = async (url) => {
+    const u = String(url);
+    const parsed = new URL(u);
+    if (u.startsWith('https://moegirl.test/api.php')) {
+      const titles = parsed.searchParams.get('titles');
+      if (titles === '哥伦比亚') {
+        return makeRes({
+          jsonBody: {
+            query: {
+              pages: [
+                {
+                  pageid: 1,
+                  title: '哥伦比亚',
+                  pageprops: { disambiguation: '' },
+                  extract: '哥伦比亚（Columbia/Colombia），可以指：南美洲国家哥伦比亚共和国、日本哥伦比亚等。',
+                },
+              ],
+            },
+          },
+        });
+      }
+      if (titles === '哥伦比娅' || titles === '哥倫比婭') {
+        return makeRes({
+          jsonBody: {
+            query: {
+              pages: [
+                {
+                  pageid: 2,
+                  title: '哥伦比娅',
+                  extract: '哥伦比娅·希珀塞莱尼娅是游戏《原神》及其衍生作品的登场角色。',
+                },
+              ],
+            },
+          },
+        });
+      }
+      return makeRes({ jsonBody: { query: { pages: [{ title: titles || '', missing: true }] } } });
+    }
+    if (u.startsWith('https://moegirl.test/')) {
+      const title = decodeURIComponent(parsed.pathname.slice(1));
+      if (title === '哥伦比亚') {
+        return makeRes({
+          textBody:
+            '<html><body><ul>' +
+            '<li><b><a href="/x" title="哥伦比娅">哥伦比娅</a></b>————《<a href="/y" title="原神">原神</a>》的登场角色。</li>' +
+            '<li><a href="/z" title="哥伦比亚共和国">哥伦比亚共和国</a>————南美洲国家。</li>' +
+            '</ul></body></html>',
+        });
+      }
+      if (title === '哥伦比娅') {
+        return makeRes({
+          textBody:
+            '<div><span>外文名</span></div><div> 英：<span lang="en">Columbina Hyposelenia</span><br />日：<span lang="ja">コロンビーナ</span></div>',
+        });
+      }
+      throw new Error(`unexpected moegirl page ${title}`);
+    }
+    if (u.startsWith('https://wiki.test/w/api.php')) {
+      if (parsed.searchParams.get('list') === 'search') {
+        assert.equal(parsed.searchParams.get('srsearch'), '原神 哥伦比亚');
+        return makeRes({
+          textBody: JSON.stringify({
+            query: {
+              search: [
+                { title: '哥伦比亚', snippet: '哥伦比亚共和国，南美洲国家' },
+                { title: '哥伦比亚 (消歧义)', snippet: '哥倫比婭，《原神》登场角色' },
+                { title: '哥伦比亚大学', snippet: '纽约的私立大学' },
+              ],
+            },
+          }),
+        });
+      }
+      if (parsed.searchParams.get('prop') === 'revisions') {
+        assert.equal(parsed.searchParams.get('titles'), '哥伦比亚 (消歧义)');
+        return makeRes({
+          textBody: JSON.stringify({
+            query: {
+              pages: [
+                {
+                  title: '哥伦比亚 (消歧义)',
+                  revisions: [
+                    {
+                      slots: {
+                        main: {
+                          content: '*[[哥伦比亚]]，南美洲国家\n*[[哥倫比婭]]，《原神》登场角色',
+                        },
+                      },
+                    },
+                  ],
+                },
+              ],
+            },
+          }),
+        });
+      }
+      const titles = parsed.searchParams.get('titles');
+      if (titles === '哥伦比亚') {
+        return makeRes({
+          textBody: JSON.stringify({
+            query: {
+              pages: [
+                {
+                  pageid: 10,
+                  title: '哥伦比亚',
+                  langlinks: [{ lang: 'en', title: 'Colombia' }],
+                  extract: '哥伦比亚共和国是南美洲的一个国家。',
+                  pageprops: { wikibase_item: 'Q739' },
+                },
+              ],
+            },
+          }),
+        });
+      }
+      if (titles === '哥伦比娅' || titles === '哥倫比婭') {
+        return makeRes({
+          textBody: JSON.stringify({
+            query: {
+              converted: [{ from: '哥伦比娅', to: '哥倫比婭' }],
+              pages: [
+                {
+                  pageid: 11,
+                  title: '哥倫比婭',
+                  langlinks: [{ lang: 'en', title: 'Columbina (Genshin Impact)' }],
+                  extract: '哥倫比婭·希珀塞萊尼婭是米哈遊開發的電子遊戲《原神》中的虛構角色。',
+                  pageprops: { wikibase_item: 'Q136338582' },
+                },
+              ],
+            },
+          }),
+        });
+      }
+      return makeRes({ textBody: JSON.stringify({ query: { pages: [{ title: titles || '', missing: true }] } }) });
+    }
+    throw new Error(`unexpected ${u}`);
+  };
+  const fetcher = new WallpaperFetcher({
+    fetchImpl,
+    outDir,
+    random: () => 0,
+    moegirlApiUrl: 'https://moegirl.test/api.php',
+    moegirlBaseUrl: 'https://moegirl.test',
+    wikipediaApiUrl: 'https://wiki.test/w/api.php',
+    wallhavenApiUrl: 'https://wallhaven.test/api',
+    baiduImagesUrl: 'https://baidu.test/acjson',
+    bingImagesUrl: 'https://bing.test/images',
+  });
+
+  const resolved = await fetcher.resolveKeywordForWallhaven('原神 哥伦比亚');
+  assert.equal(resolved.wallQueries[0], 'genshin impact columbina');
+  assert.ok(resolved.wallQueries.includes('columbina'));
+  assert.ok(resolved.extraVariants.includes('genshin impact columbina'));
+  assert.equal(resolved.wallQueries.join(' ').includes('colombia'), false);
+  const aliases = await fetcher.lookupKeywordAliases('哥伦比亚', ['原神']);
+  assert.deepEqual(aliases, ['columbina', 'columbina hyposelenia']);
+  assert.equal(aliases.join(' ').includes('colombia'), false);
+
+  // 没有上下文时保持原有明确国家词条 Colombia（不因未消歧而误译角色）
+  const noContext = await fetcher.lookupKeywordAliases('哥伦比亚', []);
+  assert.deepEqual(noContext, ['colombia']);
+});

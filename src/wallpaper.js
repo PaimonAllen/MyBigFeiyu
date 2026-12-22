@@ -331,26 +331,155 @@ function extractMoegirlPage(data) {
   return pages.find((page) => page && !page.missing) || null;
 }
 
-function extractMoegirlAliases(page) {
-  if (!page) return [];
-  const aliases = [];
-  if (typeof page.extract === 'string') aliases.push(...extractAliasesFromWikiText(page.extract));
-  return aliases;
+function extractWikipediaAliasesFromPage(page) {
+  if (!page || page.missing) return [];
+  const out = [];
+  if (Array.isArray(page.langlinks)) {
+    for (const link of page.langlinks) {
+      if (link?.lang === 'en' && typeof link?.title === 'string') out.push(link.title);
+    }
+  }
+  if (typeof page.extract === 'string') out.push(...extractAliasesFromWikiText(page.extract));
+  return out;
 }
 
-function extractWikipediaAliases(data) {
-  const pages = Array.isArray(data?.query?.pages) ? data.query.pages : [];
-  const out = [];
-  for (const page of pages) {
-    if (!page || page.missing) continue;
-    if (Array.isArray(page.langlinks)) {
-      for (const link of page.langlinks) {
-        if (link?.lang === 'en' && typeof link?.title === 'string') out.push(link.title);
-      }
+function isDisambiguationPage(page, html = '') {
+  if (page) {
+    if (page.pageprops && Object.prototype.hasOwnProperty.call(page.pageprops, 'disambiguation')) {
+      return true;
     }
-    if (typeof page.extract === 'string') out.push(...extractAliasesFromWikiText(page.extract));
+    if (typeof page.title === 'string' && /消歧[义義]/.test(page.title)) return true;
+    if (
+      Array.isArray(page.categories) &&
+      page.categories.some((category) => /消歧[义義]/.test(String(category?.title || '')))
+    ) {
+      return true;
+    }
+    if (/可以指|这是一个消歧[义義]页|消歧[义義]页/.test(String(page.extract || ''))) return true;
+  }
+  return Boolean(html) && /disambigbox|消歧[义義]页|消歧[义義]頁/i.test(String(html));
+}
+
+function textMentionsAnyTerm(text, terms) {
+  const haystack = String(text ?? '').toLowerCase();
+  if (!haystack) return false;
+  for (const term of terms || []) {
+    const needle = String(term ?? '').trim().toLowerCase();
+    if (needle.length >= 2 && haystack.includes(needle)) return true;
+  }
+  return false;
+}
+
+function evidenceMatchesContext(evidence, contextTerms) {
+  if (!evidence || evidence.status !== 'ok' || !contextTerms?.length) return false;
+  const text = [evidence.title, evidence.extract, ...(evidence.aliasesRaw || [])].filter(Boolean).join('\n');
+  return textMentionsAnyTerm(text, contextTerms);
+}
+
+function extractHtmlLinkEntries(html) {
+  const source = String(html ?? '');
+  const entries = [];
+  for (const match of source.matchAll(/<li\b[^>]*>([\s\S]{0,1600}?)<\/li>/gi)) {
+    const block = match[1];
+    if (!/<a\b/i.test(block)) continue;
+    const titles = [];
+    for (const link of block.matchAll(/<a\b[^>]*\btitle="([^"]+)"/gi)) {
+      const title = decodeHtmlEntities(link[1]).replace(/\s+/g, ' ').trim();
+      if (!title || /^(?:File|Image|Category|Template|Help|Wikipedia|Special|Portal|Talk):/i.test(title)) {
+        continue;
+      }
+      if (!titles.includes(title)) titles.push(title);
+    }
+    if (titles.length === 0) continue;
+    entries.push({ text: stripHtmlTags(block).slice(0, 500), titles: titles.slice(0, 12) });
+    if (entries.length >= 200) break;
+  }
+  return entries;
+}
+
+function extractContextLinkCandidates(entries, contextTerms, excludeTerms = []) {
+  const out = [];
+  const exclude = new Set((excludeTerms || []).map((term) => String(term).toLowerCase()));
+  for (const entry of entries || []) {
+    if (!textMentionsAnyTerm(entry.text, contextTerms)) continue;
+    for (const title of entry.titles || []) {
+      const key = String(title).toLowerCase();
+      if (!title || exclude.has(key) || out.includes(title)) continue;
+      out.push(title);
+    }
   }
   return out;
+}
+
+function extractWikiLinkTitles(rawLine) {
+  const out = [];
+  for (const match of String(rawLine ?? '').matchAll(/\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|[^\]]*)?\]\]/g)) {
+    const title = match[1].replace(/_/g, ' ').trim();
+    if (title && !/^(?:File|Image|Category|Template|Help|Wikipedia|Special|Portal|Talk):/i.test(title)) {
+      out.push(title);
+    }
+  }
+  return out;
+}
+
+function extractContextCandidatesFromWikitext(wikitext, contextTerms, excludeTerms = []) {
+  const out = [];
+  const exclude = new Set((excludeTerms || []).map((term) => String(term).toLowerCase()));
+  for (const line of String(wikitext ?? '').split(/\r?\n/)) {
+    if (!textMentionsAnyTerm(line, contextTerms)) continue;
+    for (const title of extractWikiLinkTitles(line)) {
+      const key = title.toLowerCase();
+      if (exclude.has(key) || out.includes(title)) continue;
+      out.push(title);
+    }
+  }
+  return out;
+}
+
+function aliasTokenSet(aliases) {
+  const stopWords = new Set([
+    'the', 'and', 'for', 'with', 'from', 'de', 'del', 'la', 'le', 'les', 'des',
+    'van', 'von', 'no', 'of', 'in', 'on', 'at', 'to', 'feat', 'version',
+  ]);
+  const set = new Set();
+  for (const alias of aliases || []) {
+    for (const token of String(alias).toLowerCase().split(/[^a-z0-9]+/)) {
+      if (token.length >= 3 && !stopWords.has(token)) set.add(token);
+    }
+  }
+  return set;
+}
+
+function aliasesOverlap(a, b) {
+  const ta = aliasTokenSet(a);
+  const tb = aliasTokenSet(b);
+  for (const token of ta) {
+    if (tb.has(token)) return true;
+  }
+  return false;
+}
+
+function mergeAliasSources(moegirlAliases, wikipediaAliases) {
+  const tagged = [
+    ...(moegirlAliases || []).map((alias, index) => ({ alias, source: 0, index })),
+    ...(wikipediaAliases || []).map((alias, index) => ({ alias, source: 1, index })),
+  ];
+  const seen = new Set();
+  const unique = [];
+  for (const item of tagged) {
+    if (seen.has(item.alias)) continue;
+    seen.add(item.alias);
+    unique.push(item);
+  }
+  // 短名通常更接近 Wallhaven 单标签（如 Furina 比 Furina de Fontaine 更可用）；同长度萌娘百科优先
+  unique.sort((a, b) => {
+    const aWords = a.alias.split(' ').filter(Boolean).length;
+    const bWords = b.alias.split(' ').filter(Boolean).length;
+    if (aWords !== bWords) return aWords - bWords;
+    if (a.source !== b.source) return a.source - b.source;
+    return a.index - b.index;
+  });
+  return unique.slice(0, LOOKUP_MAX_ALIASES).map((item) => item.alias);
 }
 
 function keywordCoreTokens(keyword) {
@@ -637,23 +766,32 @@ export class WallpaperFetcher {
     this.aliasCache.set(key, { at: this.now(), value });
   }
 
-  // ---------- 中文译名解析：萌娘百科优先（二次元为主）→ 维基百科 ----------
+  // ---------- 中文译名解析：萌娘百科优先（二次元为主）↔ 维基百科交叉校验 ----------
 
-  async lookupMoegirlAliases(term) {
+  async getMoegirlEvidence(term) {
     const cleanTerm = String(term ?? '').trim();
-    if (!cleanTerm) return [];
-    const cacheKey = `moegirl:${cleanTerm}`;
+    const empty = {
+      status: 'missing',
+      title: cleanTerm,
+      extract: '',
+      aliasesRaw: [],
+      isDisambig: false,
+      linkEntries: [],
+    };
+    if (!cleanTerm) return empty;
+    const cacheKey = `moegirl-evidence:${cleanTerm}`;
     const cached = this.aliasCacheGet(cacheKey);
     if (cached) return cached;
 
-    let aliases = [];
+    const evidence = { ...empty, status: 'error', linkEntries: [] };
     let page = null;
-    let apiAnswered = false;
+    let cacheable = false;
     try {
       const params = new URLSearchParams({
         action: 'query',
         titles: cleanTerm,
         redirects: '1',
+        converttitles: '1',
         prop: 'pageprops|extracts',
         exintro: '1',
         explaintext: '1',
@@ -667,51 +805,70 @@ export class WallpaperFetcher {
       });
       const data = await res.json().catch(() => null);
       if (data && typeof data === 'object') {
-        apiAnswered = true;
+        cacheable = true;
         page = extractMoegirlPage(data);
-        aliases = extractMoegirlAliases(page);
+        if (page) {
+          evidence.status = 'ok';
+          evidence.title = page.title || cleanTerm;
+          evidence.extract = typeof page.extract === 'string' ? page.extract : '';
+          evidence.aliasesRaw.push(...extractAliasesFromWikiText(evidence.extract));
+          evidence.isDisambig = isDisambiguationPage(page);
+        } else {
+          evidence.status = 'missing';
+        }
       }
     } catch (err) {
       this.logger?.debug?.(`[图图] 萌娘百科查询「${cleanTerm}」失败：${err?.message || err}`);
     }
 
-    // 摘要里没有英文/罗马字时，再读条目 HTML 信息框（外文名/本名）
-    if (page && aliases.length === 0) {
-      const title = page.title || cleanTerm;
+    // 摘要里没有英文/罗马字、或命中消歧义页时，读取条目 HTML（信息框「外文名/本名」或消歧义列表）
+    if (page && (evidence.aliasesRaw.length === 0 || evidence.isDisambig)) {
       try {
-        const res = await this.request(`${this.moegirlBaseUrl}/${encodeURIComponent(title)}`, {
-          headers: { Accept: 'text/html,application/xhtml+xml' },
-          timeoutMs: this.lookupTimeoutMs,
-          label: '萌娘百科条目',
-        });
+        const res = await this.request(
+          `${this.moegirlBaseUrl}/${encodeURIComponent(evidence.title || cleanTerm)}`,
+          {
+            headers: { Accept: 'text/html,application/xhtml+xml' },
+            timeoutMs: this.lookupTimeoutMs,
+            label: '萌娘百科条目',
+          },
+        );
         const html = await res.text();
-        aliases = extractAliasesFromMoegirlHtml(html);
-        apiAnswered = true;
+        cacheable = true;
+        evidence.aliasesRaw.push(...extractAliasesFromMoegirlHtml(html));
+        if (isDisambiguationPage(null, html)) evidence.isDisambig = true;
+        if (evidence.isDisambig) evidence.linkEntries = extractHtmlLinkEntries(html);
       } catch (err) {
-        this.logger?.debug?.(`[图图] 读取萌娘百科条目「${title}」失败：${err?.message || err}`);
+        this.logger?.debug?.(`[图图] 读取萌娘百科条目「${evidence.title}」失败：${err?.message || err}`);
       }
     }
 
-    const result = normalizeAliasResults(aliases, LOOKUP_MAX_ALIASES);
-    if (apiAnswered || result.length > 0) this.aliasCacheSet(cacheKey, result);
-    return result;
+    if (cacheable || evidence.aliasesRaw.length > 0) this.aliasCacheSet(cacheKey, evidence);
+    return evidence;
   }
 
-  async lookupWikipediaAliases(term) {
+  async getWikipediaEvidence(term) {
     const cleanTerm = String(term ?? '').trim();
-    if (!cleanTerm) return [];
-    const cacheKey = `wikipedia:${cleanTerm}`;
+    const empty = {
+      status: 'missing',
+      title: cleanTerm,
+      extract: '',
+      aliasesRaw: [],
+      isDisambig: false,
+    };
+    if (!cleanTerm) return empty;
+    const cacheKey = `wikipedia-evidence:${cleanTerm.toLowerCase()}`;
     const cached = this.aliasCacheGet(cacheKey);
     if (cached) return cached;
 
-    let aliases = [];
-    let answered = false;
+    const evidence = { ...empty, status: 'error' };
+    let cacheable = false;
     try {
       const params = new URLSearchParams({
         action: 'query',
         titles: cleanTerm,
         redirects: '1',
-        prop: 'langlinks|extracts',
+        converttitles: '1',
+        prop: 'langlinks|extracts|pageprops',
         lllang: 'en',
         exintro: '1',
         explaintext: '1',
@@ -734,51 +891,255 @@ export class WallpaperFetcher {
         data = null;
       }
       if (data && typeof data === 'object') {
-        answered = true;
-        aliases = extractWikipediaAliases(data);
+        cacheable = true;
+        const pages = Array.isArray(data?.query?.pages) ? data.query.pages : [];
+        const page = pages.find((item) => item && !item.missing) || null;
+        if (page) {
+          evidence.status = 'ok';
+          evidence.title = page.title || cleanTerm;
+          evidence.extract = typeof page.extract === 'string' ? page.extract : '';
+          evidence.aliasesRaw.push(...extractWikipediaAliasesFromPage(page));
+          evidence.isDisambig = isDisambiguationPage(page);
+        } else {
+          evidence.status = 'missing';
+        }
       }
     } catch (err) {
       this.logger?.debug?.(`[图图] 维基百科查询「${cleanTerm}」失败：${err?.message || err}`);
     }
 
-    const result = normalizeAliasResults(aliases, LOOKUP_MAX_ALIASES);
-    if (answered || result.length > 0) this.aliasCacheSet(cacheKey, result);
-    return result;
+    if (cacheable || evidence.aliasesRaw.length > 0) this.aliasCacheSet(cacheKey, evidence);
+    return evidence;
   }
 
-  async lookupKeywordAliases(term) {
-    const cleanTerm = normalizeKeyword(term);
-    if (!cleanTerm) return [];
-    const cacheKey = `alias:${cleanTerm.toLowerCase()}`;
+  async lookupMoegirlAliases(term) {
+    const evidence = await this.getMoegirlEvidence(term);
+    return normalizeAliasResults(evidence.aliasesRaw, LOOKUP_MAX_ALIASES);
+  }
+
+  async lookupWikipediaAliases(term) {
+    const evidence = await this.getWikipediaEvidence(term);
+    return normalizeAliasResults(evidence.aliasesRaw, LOOKUP_MAX_ALIASES);
+  }
+
+  async fetchWikipediaWikitext(title) {
+    try {
+      const params = new URLSearchParams({
+        action: 'query',
+        titles: title,
+        redirects: '1',
+        converttitles: '1',
+        prop: 'revisions',
+        rvslots: 'main',
+        rvprop: 'content',
+        format: 'json',
+        formatversion: '2',
+      });
+      const res = await this.request(`${this.wikipediaApiUrl}?${params.toString()}`, {
+        headers: {
+          Accept: 'application/json',
+          'User-Agent': 'MyBigFeiyu/1.0 (QQ bot; wallpaper keyword lookup)',
+        },
+        timeoutMs: this.lookupTimeoutMs,
+        label: '维基百科词条',
+      });
+      const text = await res.text();
+      let data = null;
+      try {
+        data = JSON.parse(text);
+      } catch {
+        data = null;
+      }
+      const pages = Array.isArray(data?.query?.pages) ? data.query.pages : [];
+      const page = pages.find((item) => item && !item.missing);
+      return page?.revisions?.[0]?.slots?.main?.content || '';
+    } catch (err) {
+      this.logger?.debug?.(`[图图] 读取维基百科词条「${title}」失败：${err?.message || err}`);
+      return '';
+    }
+  }
+
+  /** 用上下文（如「原神」）在维基百科搜索，解析消歧义页里对应条目的链接 */
+  async searchWikipediaByContext(term, contextTerms) {
+    const query = [...contextTerms, term].filter(Boolean).join(' ');
+    const cacheKey = `wiki-context-search:${query.toLowerCase()}`;
     const cached = this.aliasCacheGet(cacheKey);
     if (cached) return cached;
 
-    const [moegirl, wikipedia] = await Promise.all([
-      this.lookupMoegirlAliases(cleanTerm),
-      this.lookupWikipediaAliases(cleanTerm),
-    ]);
-    const tagged = [
-      ...moegirl.map((alias, index) => ({ alias, source: 0, index })),
-      ...wikipedia.map((alias, index) => ({ alias, source: 1, index })),
-    ];
-    const seen = new Set();
-    const unique = [];
-    for (const item of tagged) {
-      if (seen.has(item.alias)) continue;
-      seen.add(item.alias);
-      unique.push(item);
+    const candidates = [];
+    const add = (title) => {
+      const value = String(title ?? '').trim();
+      if (!value) return;
+      if (contextTerms.some((context) => context.toLowerCase() === value.toLowerCase())) return;
+      if (!candidates.includes(value)) candidates.push(value);
+    };
+    try {
+      const params = new URLSearchParams({
+        action: 'query',
+        list: 'search',
+        srsearch: query,
+        srlimit: '5',
+        format: 'json',
+        formatversion: '2',
+      });
+      const res = await this.request(`${this.wikipediaApiUrl}?${params.toString()}`, {
+        headers: {
+          Accept: 'application/json',
+          'User-Agent': 'MyBigFeiyu/1.0 (QQ bot; wallpaper keyword lookup)',
+        },
+        timeoutMs: this.lookupTimeoutMs,
+        label: '维基百科搜索',
+      });
+      const text = await res.text();
+      let data = null;
+      try {
+        data = JSON.parse(text);
+      } catch {
+        data = null;
+      }
+      const results = Array.isArray(data?.query?.search) ? data.query.search : [];
+      const disambigTitles = [];
+      for (const item of results) {
+        const title = String(item?.title || '').trim();
+        if (!title) continue;
+        if (/消歧[义義]/.test(title)) {
+          disambigTitles.push(title);
+          continue;
+        }
+        const snippet = stripHtmlTags(item.snippet || '');
+        if (textMentionsAnyTerm(`${title}\n${snippet}`, contextTerms)) add(title);
+      }
+      for (const title of disambigTitles.slice(0, 2)) {
+        const wikitext = await this.fetchWikipediaWikitext(title);
+        for (const candidate of extractContextCandidatesFromWikitext(wikitext, contextTerms, [term, ...contextTerms])) {
+          add(candidate);
+        }
+      }
+    } catch (err) {
+      this.logger?.debug?.(`[图图] 维基百科搜索「${query}」失败：${err?.message || err}`);
     }
-    // 短名通常更接近 Wallhaven 单标签（如 Furina 比 Furina de Fontaine 更可用）；同长度萌娘百科优先
-    unique.sort((a, b) => {
-      const aWords = a.alias.split(' ').filter(Boolean).length;
-      const bWords = b.alias.split(' ').filter(Boolean).length;
-      if (aWords !== bWords) return aWords - bWords;
-      if (a.source !== b.source) return a.source - b.source;
-      return a.index - b.index;
-    });
-    const result = unique.slice(0, LOOKUP_MAX_ALIASES).map((item) => item.alias);
-    if (result.length > 0) this.aliasCacheSet(cacheKey, result);
-    return result;
+
+    if (candidates.length > 0) this.aliasCacheSet(cacheKey, candidates);
+    return candidates;
+  }
+
+  async validateResolutionCandidate(title, contextTerms) {
+    const [moe, wiki] = await Promise.all([
+      this.getMoegirlEvidence(title),
+      this.getWikipediaEvidence(title),
+    ]);
+    if ((moe.status === 'ok' && moe.isDisambig) || (wiki.status === 'ok' && wiki.isDisambig)) return null;
+    const moeAliases = normalizeAliasResults(moe.aliasesRaw, LOOKUP_MAX_ALIASES);
+    const wikiAliases = normalizeAliasResults(wiki.aliasesRaw, LOOKUP_MAX_ALIASES);
+    if (moeAliases.length === 0 && wikiAliases.length === 0) return null;
+    const moeContext = evidenceMatchesContext(moe, contextTerms);
+    const wikiContext = evidenceMatchesContext(wiki, contextTerms);
+    if (!moeContext && !wikiContext) return null;
+    const overlap =
+      moeAliases.length > 0 && wikiAliases.length > 0 && aliasesOverlap(moeAliases, wikiAliases);
+    const bothExist = moe.status === 'ok' && wiki.status === 'ok';
+    const score =
+      (moeContext ? 5 : 0) +
+      (wikiContext ? 5 : 0) +
+      (moeAliases.length > 0 ? 2 : 0) +
+      (wikiAliases.length > 0 ? 2 : 0) +
+      (overlap ? 8 : 0) +
+      (bothExist && (overlap || (moeContext && wikiContext)) ? 6 : 0);
+    return { score, moeAliases, wikiAliases, moeContext, wikiContext, overlap };
+  }
+
+  async lookupKeywordAliases(term, contextTerms = []) {
+    const cleanTerm = normalizeKeyword(term);
+    if (!cleanTerm) return [];
+    const contexts = [
+      ...new Set(
+        (Array.isArray(contextTerms) ? contextTerms : [])
+          .map((item) => normalizeKeyword(item))
+          .filter((item) => item && item.toLowerCase() !== cleanTerm.toLowerCase()),
+      ),
+    ];
+    const cacheKey = `alias:${cleanTerm.toLowerCase()}|${contexts.join('|').toLowerCase()}`;
+    const cached = this.aliasCacheGet(cacheKey);
+    if (cached) return cached;
+
+    const [moeEv, wikiEv] = await Promise.all([
+      this.getMoegirlEvidence(cleanTerm),
+      this.getWikipediaEvidence(cleanTerm),
+    ]);
+    const moeAliases = normalizeAliasResults(moeEv.aliasesRaw, LOOKUP_MAX_ALIASES);
+    const wikiAliases = normalizeAliasResults(wikiEv.aliasesRaw, LOOKUP_MAX_ALIASES);
+
+    if (!moeEv.isDisambig && !wikiEv.isDisambig) {
+      let moePart = moeAliases;
+      let wikiPart = wikiAliases;
+      // 两站指向不同译名且带了上下文时，只保留上下文真正命中的那一站，避免错配
+      if (contexts.length > 0 && moePart.length > 0 && wikiPart.length > 0 && !aliasesOverlap(moePart, wikiPart)) {
+        const moeCtx = evidenceMatchesContext(moeEv, contexts);
+        const wikiCtx = evidenceMatchesContext(wikiEv, contexts);
+        if (moeCtx && !wikiCtx) wikiPart = [];
+        else if (wikiCtx && !moeCtx) moePart = [];
+      }
+      const merged = mergeAliasSources(moePart, wikiPart);
+      if (merged.length > 0) this.aliasCacheSet(cacheKey, merged);
+      return merged;
+    }
+
+    // 没有上下文时无法消歧，只采用非消歧义页的明确译名
+    if (contexts.length === 0) {
+      const merged = mergeAliasSources(
+        moeEv.isDisambig ? [] : moeAliases,
+        wikiEv.isDisambig ? [] : wikiAliases,
+      );
+      if (merged.length > 0) this.aliasCacheSet(cacheKey, merged);
+      return merged;
+    }
+
+    // 先定位实体：从萌娘百科消歧义列表 + 维基百科上下文搜索收集候选，再逐一到两站交叉验证
+    const candidateTitles = [];
+    const addCandidate = (title) => {
+      const value = String(title ?? '').trim();
+      if (!value) return;
+      if (contexts.some((context) => context.toLowerCase() === value.toLowerCase())) return;
+      if (!candidateTitles.some((item) => item.toLowerCase() === value.toLowerCase())) candidateTitles.push(value);
+    };
+    for (const title of extractContextLinkCandidates(moeEv.linkEntries, contexts, [cleanTerm, ...contexts])) {
+      addCandidate(title);
+    }
+    for (const title of await this.searchWikipediaByContext(cleanTerm, contexts)) {
+      addCandidate(title);
+    }
+    if (!moeEv.isDisambig && evidenceMatchesContext(moeEv, contexts)) addCandidate(moeEv.title);
+    if (!wikiEv.isDisambig && evidenceMatchesContext(wikiEv, contexts)) addCandidate(wikiEv.title);
+
+    let best = null;
+    for (const title of candidateTitles.slice(0, 6)) {
+      const candidate = await this.validateResolutionCandidate(title, contexts);
+      if (!candidate) continue;
+      if (!best || candidate.score > best.score) best = candidate;
+      // 两站都命中上下文、译名重合且互相印证时已是强匹配，无需再验证重复候选
+      if (candidate.score >= 26) break;
+    }
+
+    if (best) {
+      const moePart = best.moeContext ? best.moeAliases : [];
+      const wikiPart =
+        best.wikiContext || (best.moeContext && best.overlap) ? best.wikiAliases : [];
+      const merged = mergeAliasSources(
+        moePart.length > 0 ? moePart : best.overlap ? best.moeAliases : [],
+        wikiPart.length > 0 ? wikiPart : [],
+      );
+      if (merged.length > 0) {
+        this.aliasCacheSet(cacheKey, merged);
+        return merged;
+      }
+    }
+
+    // 候选都没通过时，只接受非消歧义且正文确实提到上下文的精确词条
+    const fallbackMoe = !moeEv.isDisambig && evidenceMatchesContext(moeEv, contexts) ? moeAliases : [];
+    const fallbackWiki = !wikiEv.isDisambig && evidenceMatchesContext(wikiEv, contexts) ? wikiAliases : [];
+    const fallback = mergeAliasSources(fallbackMoe, fallbackWiki);
+    if (fallback.length > 0) this.aliasCacheSet(cacheKey, fallback);
+    return fallback;
   }
 
   /**
@@ -853,10 +1214,21 @@ export class WallpaperFetcher {
     if (hanTerms.length === 0) {
       return { wallQueries: [], extraVariants: [] };
     }
+    const contextTermsFor = (term) => {
+      const rest = stripped.split(term).join(' ');
+      return [
+        ...new Set(
+          rest
+            .split(/[\s,，、。.！!?？:：;；/\\|()（）[\]【】"'“”‘’]+/)
+            .map((item) => item.trim())
+            .filter((item) => item && item !== term && CHINESE_RE.test(item)),
+        ),
+      ];
+    };
     const aliasMap = new Map();
     await Promise.all(
       hanTerms.map(async (term) => {
-        aliasMap.set(term, await this.lookupKeywordAliases(term));
+        aliasMap.set(term, await this.lookupKeywordAliases(term, contextTermsFor(term)));
       }),
     );
     if (hanTerms.some((term) => !(aliasMap.get(term)?.length > 0))) {

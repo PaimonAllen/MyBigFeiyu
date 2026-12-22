@@ -149,7 +149,7 @@ MyBigFeiyu 站在开源社区和官方 SDK 的肩膀上。这里列出实际使�
 | `bot/assets/geo/ne_110m_land.geojson`（世界陆地轮廓） | Public Domain（Natural Earth） | 来自 Natural Earth 1:110m land，详见 `bot/assets/geo/NOTICE.md`；用于 `/地震速报` 地图绘制 |
 | `/地震速报` 地震数据（USGS `summary/all_day.geojson`） | 美国政府公开数据 / Public Domain（USGS Earthquake Hazards Program） | 实时通过 HTTPS 拉取近 24 小时全球地震，仅 2 分钟内存缓存，不存储离线地震数据；速报图保存在 gitignored 的 `data/earthquake/` 并自动清理 |
 | 天气数据（`/天气` 命令实时查询） | Open-Meteo 免费 API（CC BY 4.0）；地名兜底：OpenStreetMap Nominatim（© OpenStreetMap contributors，ODbL）、维基百科（CC BY-SA）；必应搜索结果摘要 | 通过 HTTPS 实时查询，不存储离线数据；回复保留「数据来源：Open-Meteo」署名，联网搜索定位时在回复中注明维基百科/必应；Nominatim 请求带项目 User-Agent 并限制在查询失败兜底时调用 |
-| `/图图` 图片搜索结果（Wallhaven / 百度图片 / 必应图片）与中文译名查询 | 搜索接口与检索到的图片版权归各平台及原作者所有；译名查询参考萌娘百科（优先，二次元为主）与维基百科公开条目（维基百科 CC BY-SA）；本项目仅个人非商业下载转发 | 通过公开接口/网页按准确标签与关键词联网检索清晰壁纸图片并校验分辨率；萌娘百科/维基百科仅提取英文名/罗马字译名用于检索且缓存 24 小时，不存储百科正文；每次检索保存图片与 `history.json` 用于避免重复，图片仅保存在 gitignored 的 `data/image-search/`（7 天/100 张自动清理），回复附带来源页面链接 |
+| `/图图` 图片搜索结果（Wallhaven / 百度图片 / 必应图片）与中文译名查询 | 搜索接口与检索到的图片版权归各平台及原作者所有；译名查询参考萌娘百科（优先，二次元为主）与维基百科公开条目（维基百科 CC BY-SA）；本项目仅个人非商业下载转发 | 通过公开接口/网页按准确标签与关键词联网检索清晰壁纸图片并校验分辨率；萌娘百科/维基百科仅提取英文名/罗马字译名用于检索且缓存 24 小时，消歧义词会交叉核对两站词条与关键词上下文、不存储百科正文；每次检索保存图片与 `history.json` 用于避免重复，图片仅保存在 gitignored 的 `data/image-search/`（7 天/100 张自动清理），回复附带来源页面链接 |
 | 外部服务（QQ 开放平台、OpenCode API 等） | 各自服务条款 | 不在本仓库中，需自行申请与配置 |
 
 > 说明：MITNC-1.0 是**源码可见的社区许可**，不是 OSI 认证的开源许可；其第 2 节仅排除 Anthropic/Claude 相关主体，不影响其他个人/项目按许可使用。若你不接受该条款，请删除 `bot/assets/big-blue-fish/` 与 `bot/assets/avatar.png`，并把人设文件替换为你自己的原创文本；核心机器人代码仍为 MIT。
