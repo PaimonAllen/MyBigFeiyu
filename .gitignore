@@ -26,6 +26,9 @@ npm-debug.log*
 # 维维 / 张维为（VV）表情包（社区合集，节目截图/二创版权归原权利人所有）媒体仅本地保存，不随仓库分发
 /bot/assets/stickers/weiwei/media/
 
+# 瑞了么（瑞幸联动表情包合集）87 张，媒体本地保存、不随仓库分发
+/bot/assets/stickers/ruileme/media/
+
 # 本地运行时与日志
 /data/
 /logs/

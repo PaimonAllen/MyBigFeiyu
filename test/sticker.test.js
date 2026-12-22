@@ -396,3 +396,33 @@ test('切换人设后默认套组优先：旧套组名字精确命中/语境提�
   const explicitHachimi = store.pick('哈基米 害怕', { defaultPack: '大肥鱼' });
   assert.equal(explicitHachimi.pack, '哈基米');
 });
+
+test('瑞了么套组：关键词与别名触发，可随机挑一张或批量挑不重复原图', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mbf-ruileme-'));
+  const items = [1, 2, 3].map((n) => ({
+    id: `瑞了么/rlm-00${n}`,
+    pack: '瑞了么',
+    name: `瑞了么-00${n}`,
+    file: `media/rlm-00${n}.jpg`,
+    emotion: '卖萌',
+    tags: ['瑞了么', '瑞了吗', '瑞幸', '原图', '卖萌', '可爱', 'ruileme'],
+    use: '瑞了吗？请你喝！瑞幸联动表情包合集',
+  }));
+  const base = path.join(root, 'ruileme');
+  fs.mkdirSync(path.join(base, 'media'), { recursive: true });
+  for (const item of items) {
+    fs.writeFileSync(path.join(base, item.file), Buffer.from('fake-jpeg'));
+  }
+  fs.writeFileSync(path.join(base, 'catalog.json'), JSON.stringify({ source: 'test', stickers: items }));
+  const store = new StickerStore({ dir: base });
+  await store.load();
+  assert.equal(store.count, 3);
+  for (const query of ['瑞了么', '瑞了吗', '瑞幸', 'ruileme', 'ruilema', '瑞了么 可爱', '瑞幸 卖萌']) {
+    const picked = store.pick(query, { random: () => 0 });
+    assert.equal(picked?.pack, '瑞了么', query);
+  }
+  const batch = store.pickMany('瑞了么', 3, { random: () => 0 });
+  assert.equal(batch.length, 3);
+  assert.equal(new Set(batch.map((s) => s.id)).size, 3);
+  assert.ok(batch.every((s) => s.pack === '瑞了么'));
+});

@@ -791,6 +791,26 @@ function makeTestStickers() {
       use: '维维生气表情',
       desc: '维维迎头痛击表情包',
     },
+    {
+      id: '瑞了么/rlm-001',
+      pack: '瑞了么',
+      name: '瑞了么-001',
+      file: 'gif/15.gif',
+      emotion: '卖萌',
+      tags: ['瑞了么', '瑞了吗', '瑞幸', '原神', '卖萌', '可爱', 'ruileme'],
+      use: '瑞了吗？请你喝！瑞幸联动表情包合集',
+      desc: '瑞了么大眼凝视表情 1',
+    },
+    {
+      id: '瑞了么/rlm-002',
+      pack: '瑞了么',
+      name: '瑞了么-002',
+      file: 'gif/16.gif',
+      emotion: '卖萌',
+      tags: ['瑞了么', '瑞了吗', '瑞幸', '原神', '卖萌', '可爱', 'ruileme'],
+      use: '瑞了吗？请你喝！瑞幸联动表情包合集',
+      desc: '瑞了么大眼凝视表情 2',
+    },
   ];
   const tinyGif = Buffer.from('R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==', 'base64');
   for (const item of items) {
@@ -888,7 +908,7 @@ test('表情包指令：/表情 或 /sticker 直接发图且不调用模型，�
   assert.match(help.reply, /\/表情 \[关键词\]/);
   assert.match(help.reply, /\/频率 \[档位\]/);
   const status = await brain.handle(c2cEvent('/status'));
-  assert.match(status.reply, /表情包：开（已加载 11 张）/);
+  assert.match(status.reply, /表情包：开（已加载 13 张）/);
 });
 
 test('表情包：/表情 电棍 xxx（及 Otto 别名/语境）从电棍套组挑图', async () => {
@@ -1321,6 +1341,41 @@ test('人设联动：切换哈基米时默认表情包与本地头像一起切�
   );
   const restored = await brain.handle(c2cEvent('/表情 可爱'));
   assert.equal(restored.sticker.pack, '大肥鱼');
+});
+
+test('指令：/瑞了么 从瑞了么套组随机发图，支持别名、关键词与批量原图', async () => {
+  {
+    const { brain } = makeBrain({ llm: new FakeLLM('x'), stickers: makeTestStickers() });
+    const r = await brain.handle(c2cEvent('/瑞了么'));
+    assert.equal(r.reply, '');
+    assert.equal(r.meta.command, 'sticker');
+    assert.equal(r.sticker.pack, '瑞了么');
+  }
+  for (const cmd of ['/瑞了吗', '/瑞幸', '/ruileme', '/表情 瑞了么']) {
+    const { brain } = makeBrain({ llm: new FakeLLM('x'), stickers: makeTestStickers() });
+    const r = await brain.handle(c2cEvent(cmd));
+    assert.equal(r.sticker?.pack, '瑞了么', cmd);
+  }
+  {
+    const { brain } = makeBrain({ llm: new FakeLLM('x'), stickers: makeTestStickers() });
+    const r = await brain.handle(c2cEvent('/瑞了么 2张'));
+    assert.equal(r.meta.batch, true);
+    assert.equal(r.meta.batchCount, 2);
+    assert.equal(r.stickers.length, 2);
+    assert.equal(new Set(r.stickers.map((s) => s.id)).size, 2);
+    assert.ok(r.stickers.every((s) => s.pack === '瑞了么'));
+  }
+  {
+    const { brain } = makeBrain({ llm: new FakeLLM('x'), stickers: makeTestStickers() });
+    const r = await brain.handle(c2cEvent('/瑞了么2张 原神'));
+    assert.equal(r.meta.batchCount, 2);
+    assert.ok(r.stickers.every((s) => s.pack === '瑞了么'));
+  }
+  {
+    const { brain } = makeBrain({ llm: new FakeLLM('x'), stickers: makeTestStickers() });
+    const r = await brain.handle(c2cEvent('/瑞了么 未知角色词'));
+    assert.equal(r.sticker?.pack, '瑞了么'); // 普通关键词没命中时也只在瑞了么套组里随机
+  }
 });
 
 test('指令：/天气 城市名 查询当前与今日天气，支持别名/用法/容错', async () => {

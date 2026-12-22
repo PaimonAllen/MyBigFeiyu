@@ -69,6 +69,7 @@ const PACK_ALIASES = [
   { pack: '大肥鱼', re: /大肥鱼|鱼鱼|肥鱼|dafeiyu|bigfish/i },
   { pack: '奶龙', re: /奶龙|乃龙|奶蛙|小奶龙|naiwa|nailong/i },
   { pack: '维维', re: /维维|维为|张维为|张维维|(?:^|[^a-z])vv(?:$|[^a-z])|vv表情/i },
+  { pack: '瑞了么', re: /瑞了么|瑞了吗|瑞幸|ruileme|ruilema/i },
 ];
 
 /** 回复语境里的常见词 → 情绪（只做小幅加分，避免压过显式关键词） */
