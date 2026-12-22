@@ -913,7 +913,7 @@ test('表情包：/表情 电棍 xxx（及 Otto 别名/语境）从电棍套组�
   }
 });
 
-test('活跃度 /频率：查看五档、权限校验、按群持久化并真正影响自动接话', async () => {
+test('活跃度 /频率：查看六档、权限校验、按群持久化并真正影响自动接话', async () => {
   let now = 1_000_000;
   const calls = [];
   const llm = new FakeLLM((messages, options) => {
@@ -927,11 +927,14 @@ test('活跃度 /频率：查看五档、权限校验、按群持久化并真正
     env: { QQ_GROUP_CHIME_MODE: 'off' }, // 全局默认关闭自动接话
   });
 
-  // 查看：显示五档与当前跟随全局配置
+  // 查看：显示六档（含新增 2 档极低）与当前跟随全局配置
   const info = await brain.handle(groupEvent('/频率'));
   assert.match(info.reply, /当前（本群）：跟随全局配置/);
   assert.match(info.reply, /1\. 安静/);
-  assert.match(info.reply, /5\. 拉满/);
+  assert.match(info.reply, /2\. 极低 — .*冷却 90 秒，每小时最多 4 次，判断间隔 40 秒，最短 4 字/);
+  assert.match(info.reply, /3\. 低/);
+  assert.match(info.reply, /6\. 拉满/);
+  assert.match(info.reply, /\/频率 <1-6 或 档位名>/);
   assert.match(info.reply, /\/频率 默认/);
   assert.equal(llm.calls.length, 0);
 
@@ -944,8 +947,17 @@ test('活跃度 /频率：查看五档、权限校验、按群持久化并真正
   const adminSet = await brain.handle(
     groupEvent('/频率 低', { senderId: 'member-2', senderName: '小红', senderRole: 'admin' }),
   );
-  assert.match(adminSet.reply, /2 档「低」/);
-  assert.equal(adminSet.meta.level, 2);
+  assert.match(adminSet.reply, /3 档「低」/);
+  assert.equal(adminSet.meta.level, 3);
+  assert.equal((await sessions.load('group', 'group-1')).activityLevel, 3);
+
+  // 新增 2 档「极低」：冷却/判断间隔翻倍、每小时上限减半
+  const minimalSet = await brain.handle(
+    groupEvent('/频率 极低', { senderId: 'member-2', senderName: '小红', senderRole: 'admin' }),
+  );
+  assert.match(minimalSet.reply, /2 档「极低」/);
+  assert.match(minimalSet.reply, /冷却 90 秒、每小时最多 4 次、判断间隔 40 秒、最短 4 字/);
+  assert.equal(minimalSet.meta.level, 2);
   assert.equal((await sessions.load('group', 'group-1')).activityLevel, 2);
 
   // 主人私聊不能改群档位
@@ -958,19 +970,19 @@ test('活跃度 /频率：查看五档、权限校验、按群持久化并真正
   );
   assert.match(bad.reply, /没有「超级活跃」这个档位/);
 
-  // 主人设置 4 档「高」：即使全局 chimeMode=off，也会开启 llm 自动接话
+  // 主人设置 5 档「高」：即使全局 chimeMode=off，也会开启 llm 自动接话
   const setHigh = await brain.handle(
     groupEvent('/频率 高', { senderId: 'owner-1', senderName: '主人', senderRole: 'member' }),
   );
-  assert.match(setHigh.reply, /4 档「高」/);
+  assert.match(setHigh.reply, /5 档「高」/);
   let session = await sessions.load('group', 'group-1');
-  assert.equal(session.activityLevel, 4);
+  assert.equal(session.activityLevel, 5);
 
   // 持久化到磁盘：新 SessionStore 也能读到
   const reloaded = await new (await import('../src/memory/session-store.js')).SessionStore({
     dataDir: config.dataDir,
   }).load('group', 'group-1');
-  assert.equal(reloaded.activityLevel, 4);
+  assert.equal(reloaded.activityLevel, 5);
 
   // 普通群聊消息现在会触发自动接话
   now += 1000;
@@ -1008,9 +1020,9 @@ test('活跃度 /频率：查看五档、权限校验、按群持久化并真正
 
   // /reset 不会清掉活跃度档位
   await brain.handle(groupEvent('/频率 拉满', { senderId: 'owner-1', senderName: '主人', senderRole: 'member' }));
-  assert.equal((await sessions.load('group', 'group-1')).activityLevel, 5);
+  assert.equal((await sessions.load('group', 'group-1')).activityLevel, 6);
   await brain.handle(groupEvent('/reset', { senderId: 'owner-1', senderName: '主人', senderRole: 'member' }));
-  assert.equal((await sessions.load('group', 'group-1')).activityLevel, 5);
+  assert.equal((await sessions.load('group', 'group-1')).activityLevel, 6);
 });
 
 test('频率只限制自动接话：@/叫名字/斜线指令不受限，聊天归档与每小时记忆分析照常', async () => {
@@ -1103,6 +1115,7 @@ test('指令：/菜单（/menu）列出所有 /xxx 指令简介，未放行会�
     assert.ok(menu.reply.includes(cmd), `菜单缺少 ${cmd}`);
   }
   assert.match(menu.reply, /安静/);
+  assert.match(menu.reply, /极低/);
   assert.match(menu.reply, /拉满/);
   assert.equal(fake.calls.length, 0);
 

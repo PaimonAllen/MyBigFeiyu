@@ -106,3 +106,30 @@ test('SessionStore load 会过滤非法消息并规范化字段', async () => {
   assert.equal(loaded.lastBotAt, 0);
   assert.deepEqual(loaded.stats, {});
 });
+
+test('SessionStore 旧版 5 档 activityLevel 自动迁移到 6 档且不重复迁移', async () => {
+  const dir = tmpDir();
+  const store = new SessionStore({ dataDir: dir });
+  const file = store.filePath('group', 'legacy-g');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, JSON.stringify({ scope: 'group', targetId: 'legacy-g', activityLevel: 2 }), 'utf8');
+  const migrated = await store.load('group', 'legacy-g');
+  assert.equal(migrated.activityLevel, 3); // 旧 2 档「低」→ 新 3 档「低」
+  assert.equal(migrated.activityVersion, 2);
+  await store.save(migrated);
+  const reloaded = await new SessionStore({ dataDir: dir }).load('group', 'legacy-g');
+  assert.equal(reloaded.activityLevel, 3); // 已保存新版本，不再 +1
+  assert.equal(reloaded.activityVersion, 2);
+
+  // 旧 5 档「拉满」→ 新 6 档；新版本 2 档保持「极低」
+  const fileMax = store.filePath('group', 'legacy-max');
+  fs.writeFileSync(fileMax, JSON.stringify({ scope: 'group', targetId: 'legacy-max', activityLevel: 5 }), 'utf8');
+  assert.equal((await new SessionStore({ dataDir: dir }).load('group', 'legacy-max')).activityLevel, 6);
+  const fileNew = store.filePath('group', 'new-min');
+  fs.writeFileSync(
+    fileNew,
+    JSON.stringify({ scope: 'group', targetId: 'new-min', activityLevel: 2, activityVersion: 2 }),
+    'utf8',
+  );
+  assert.equal((await new SessionStore({ dataDir: dir }).load('group', 'new-min')).activityLevel, 2);
+});

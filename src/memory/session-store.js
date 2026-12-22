@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { ACTIVITY_SCHEMA_VERSION, migrateActivityLevel } from '../activity.js';
 
 function nowIso() {
   return new Date().toISOString();
@@ -19,6 +20,7 @@ function freshSession(scope, targetId) {
     lessons: [],
     recentStickers: [],
     activityLevel: null,
+    activityVersion: ACTIVITY_SCHEMA_VERSION,
     messages: [],
     lastBotAt: 0,
     lastJudgeAt: 0,
@@ -49,10 +51,8 @@ function normalizeSession(raw, scope, targetId) {
     recentStickers: Array.isArray(raw.recentStickers)
       ? raw.recentStickers.filter((item) => typeof item === 'string' && item.trim()).map((item) => item.trim()).slice(-50)
       : [],
-    activityLevel:
-      Number.isInteger(raw.activityLevel) && raw.activityLevel >= 1 && raw.activityLevel <= 5
-        ? raw.activityLevel
-        : null,
+    activityLevel: migrateActivityLevel(raw.activityLevel, raw.activityVersion),
+    activityVersion: ACTIVITY_SCHEMA_VERSION,
     messages: Array.isArray(raw.messages)
       ? raw.messages
           .filter(
