@@ -1219,3 +1219,367 @@ test('findImages 批量找多张：循环去重、最多 10 张、首轮未找�
   assert.equal(none.results.length, 0);
   assert.equal(none.reason, 'not_found');
 });
+
+test('画师名搜索：日文假名画师 せんちゃ 优先返回 Pixiv 画师作品（不再落到百度/无关图）', async () => {
+  const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mbf-tutu-sencha-'));
+  const calls = [];
+  const fetchImpl = async (url) => {
+    const u = String(url);
+    calls.push(u);
+    const parsed = new URL(u);
+    if (u.startsWith('https://moegirl.test/api.php')) {
+      if (parsed.searchParams.get('list') === 'search') return makeRes({ jsonBody: { query: { search: [] } } });
+      return makeRes({ jsonBody: { query: { pages: [{ title: 'せんちゃ', missing: true }] } } });
+    }
+    if (u.startsWith('https://wiki.test/w/api.php')) {
+      if (parsed.searchParams.get('list') === 'search') {
+        return makeRes({ textBody: JSON.stringify({ query: { search: [] } }) });
+      }
+      return makeRes({ textBody: JSON.stringify({ query: { pages: [{ title: 'せんちゃ', missing: true }] } }) });
+    }
+    if (u.startsWith('https://pixiv.test/ajax/search/artworks/')) {
+      assert.equal(parsed.searchParams.get('word'), 'せんちゃ');
+      return makeRes({
+        jsonBody: {
+          error: false,
+          body: {
+            illustManga: {
+              data: [
+                { id: '8001', userId: '111', userName: '别的画师', xRestrict: 0, width: 2000, height: 3000 },
+                { id: '8102', userId: '3388329', userName: 'せんちゃ', xRestrict: 0, width: 2400, height: 3400 },
+              ],
+            },
+          },
+        },
+      });
+    }
+    if (u.startsWith('https://pixiv.test/ajax/user/3388329?')) {
+      return makeRes({ jsonBody: { error: false, body: { userId: '3388329', name: 'せんちゃ' } } });
+    }
+    if (u.startsWith('https://pixiv.test/ajax/user/3388329/profile/all')) {
+      return makeRes({ jsonBody: { error: false, body: { illusts: { '8101': null, '8102': null }, manga: {} } } });
+    }
+    if (u.startsWith('https://pixiv.test/ajax/illust/8101')) {
+      return makeRes({
+        jsonBody: {
+          body: {
+            illustId: '8101',
+            illustTitle: 'R-18',
+            xRestrict: 1,
+            restrict: 0,
+            illustType: 0,
+            sl: 6,
+            width: 2400,
+            height: 3400,
+            tags: { tags: [{ tag: 'R-18' }] },
+            description: '',
+            urls: { original: 'https://i.pximg.test/8101.jpg' },
+          },
+        },
+      });
+    }
+    if (u.startsWith('https://pixiv.test/ajax/illust/8102')) {
+      return makeRes({
+        jsonBody: {
+          body: {
+            illustId: '8102',
+            illustTitle: 'せんちゃ作品',
+            xRestrict: 0,
+            restrict: 0,
+            illustType: 0,
+            sl: 2,
+            width: 2400,
+            height: 3400,
+            tags: { tags: [{ tag: 'オリジナル' }] },
+            description: '',
+            urls: { original: 'https://i.pximg.test/8102.jpg' },
+          },
+        },
+      });
+    }
+    if (u === 'https://i.pximg.test/8102.jpg') return makeRes({ buffer: pngBuffer(2400, 3400, 6) });
+    if (
+      u.startsWith('https://wallhaven.test/') ||
+      u.startsWith('https://baidu.test/') ||
+      u.startsWith('https://bing.test/') ||
+      u.startsWith('https://websearch.test/')
+    ) {
+      throw new Error(`命中画师后不应访问非画师源：${u}`);
+    }
+    throw new Error(`unexpected ${u}`);
+  };
+  const fetcher = new WallpaperFetcher({
+    fetchImpl,
+    outDir,
+    random: () => 0,
+    webSearchUrl: 'https://websearch.test/search',
+    pixivAjaxBaseUrl: 'https://pixiv.test/ajax',
+    pixivWorksPageUrl: 'https://pixiv.test/artworks',
+    moegirlApiUrl: 'https://moegirl.test/api.php',
+    moegirlBaseUrl: 'https://moegirl.test',
+    wikipediaApiUrl: 'https://wiki.test/w/api.php',
+    wallhavenApiUrl: 'https://wallhaven.test/api',
+    baiduImagesUrl: 'https://baidu.test/acjson',
+    bingImagesUrl: 'https://bing.test/images',
+  });
+  const result = await fetcher.findImage('せんちゃ');
+  assert.equal(result.found, true);
+  assert.equal(result.source, 'pixiv');
+  assert.equal(result.sourceLabel, 'Pixiv 画师');
+  assert.equal(result.pageUrl, 'https://pixiv.test/artworks/8102');
+  assert.equal(result.imageUrl, 'https://i.pximg.test/8102.jpg');
+  assert.equal(result.width, 2400);
+  assert.equal(result.height, 3400);
+  assert.ok(calls.some((u) => u.startsWith('https://pixiv.test/ajax/search/artworks/')));
+  assert.ok(calls.some((u) => u.startsWith('https://pixiv.test/ajax/user/3388329?')));
+  assert.ok(calls.some((u) => u.startsWith('https://pixiv.test/ajax/user/3388329/profile/all')));
+  assert.equal(calls.includes('https://i.pximg.test/8101.jpg'), false); // R-18 过滤
+  assert.equal(calls.some((u) => u.startsWith('https://baidu.test/')), false);
+  assert.equal(calls.some((u) => u.startsWith('https://wallhaven.test/')), false);
+
+  const withContext = await fetcher.resolvePixivArtistForKeyword('せんちゃ 猫娘');
+  assert.equal(withContext.artist.id, '3388329');
+  assert.equal(withContext.contextGroups[0].term, '猫娘');
+  assert.ok(withContext.contextGroups[0].aliases.includes('catgirl'));
+});
+
+test('画师名搜索：英文多词画师 Mika Pikazo 通过 Pixiv 公开搜索精确匹配', async () => {
+  const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mbf-tutu-pixiv-latin-'));
+  const calls = [];
+  const fetchImpl = async (url) => {
+    const u = String(url);
+    calls.push(u);
+    const parsed = new URL(u);
+    if (u.startsWith('https://pixiv.test/ajax/search/artworks/')) {
+      assert.equal(parsed.searchParams.get('word'), 'Mika Pikazo');
+      return makeRes({
+        jsonBody: {
+          error: false,
+          body: {
+            illustManga: {
+              data: [{ id: '1', userId: '1039353', userName: 'Mika Pikazo', xRestrict: 0, width: 2000, height: 3000 }],
+            },
+          },
+        },
+      });
+    }
+    if (u.startsWith('https://pixiv.test/ajax/user/1039353?')) {
+      return makeRes({ jsonBody: { error: false, body: { userId: '1039353', name: 'Mika Pikazo' } } });
+    }
+    throw new Error(`unexpected ${u}`);
+  };
+  const fetcher = new WallpaperFetcher({
+    fetchImpl,
+    outDir,
+    pixivAjaxBaseUrl: 'https://pixiv.test/ajax',
+    webSearchUrl: 'https://websearch.test/search',
+  });
+  const resolved = await fetcher.resolvePixivArtistForKeyword('Mika Pikazo');
+  assert.equal(resolved?.artist.id, '1039353');
+  assert.equal(resolved?.artist.name, 'Mika Pikazo');
+  assert.equal(calls.filter((u) => u.includes('/ajax/search/artworks/')).length, 1);
+  assert.equal(calls.some((u) => u.startsWith('https://websearch.test/')), false);
+});
+
+test('模糊匹配：萌娘百科精确条目缺失时用搜索候选补全译名', async () => {
+  const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mbf-tutu-moegirl-fuzzy-'));
+  const calls = [];
+  const fetchImpl = async (url) => {
+    const u = String(url);
+    calls.push(u);
+    const parsed = new URL(u);
+    if (u.startsWith('https://moegirl.test/api.php')) {
+      if (parsed.searchParams.get('list') === 'search') {
+        assert.equal(parsed.searchParams.get('srsearch'), '祥子');
+        return makeRes({
+          jsonBody: { query: { search: [{ title: '丰川祥子', snippet: '丰川祥子是由 Bushiroad 企划的《BanG Dream!》登场角色。' }] } },
+        });
+      }
+      const titles = parsed.searchParams.get('titles');
+      if (titles === '祥子') {
+        return makeRes({ jsonBody: { query: { pages: [{ title: '祥子', missing: true }] } } });
+      }
+      if (titles === '丰川祥子') {
+        return makeRes({
+          jsonBody: {
+            query: {
+              pages: [
+                {
+                  pageid: 100,
+                  title: '丰川祥子',
+                  extract: '丰川祥子（英语：Togawa Sakiko）是《BanG Dream!》登场角色。',
+                },
+              ],
+            },
+          },
+        });
+      }
+      throw new Error(`unexpected moegirl titles=${titles}`);
+    }
+    if (u.startsWith('https://wiki.test/w/api.php')) {
+      return makeRes({ textBody: JSON.stringify({ query: { pages: [{ title: '祥子', missing: true }], search: [] } }) });
+    }
+    throw new Error(`unexpected ${u}`);
+  };
+  const fetcher = new WallpaperFetcher({
+    fetchImpl,
+    outDir,
+    moegirlApiUrl: 'https://moegirl.test/api.php',
+    wikipediaApiUrl: 'https://wiki.test/w/api.php',
+    wallhavenApiUrl: 'https://wallhaven.test/api',
+  });
+  const resolved = await fetcher.resolveKeywordForWallhaven('祥子');
+  assert.equal(resolved.kbResolved, true);
+  assert.deepEqual(resolved.wallQueries, ['togawa sakiko']);
+  assert.ok(calls.some((u) => u.includes('list=search') && u.includes('srsearch=%E7%A5%A5%E5%AD%90')));
+  assert.ok(calls.some((u) => u.includes('titles=%E4%B8%B0%E5%B7%9D%E7%A5%A5%E5%AD%90')));
+});
+
+test('模糊匹配：维基百科精确条目缺失时用搜索候选补全英文译名', async () => {
+  const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mbf-tutu-wiki-fuzzy-'));
+  const calls = [];
+  const fetchImpl = async (url) => {
+    const u = String(url);
+    calls.push(u);
+    const parsed = new URL(u);
+    if (u.startsWith('https://moegirl.test/api.php')) {
+      if (parsed.searchParams.get('list') === 'search') return makeRes({ jsonBody: { query: { search: [] } } });
+      return makeRes({ jsonBody: { query: { pages: [{ title: '露比', missing: true }] } } });
+    }
+    if (u.startsWith('https://wiki.test/w/api.php')) {
+      if (parsed.searchParams.get('list') === 'search') {
+        assert.equal(parsed.searchParams.get('srsearch'), '露比');
+        return makeRes({
+          textBody: JSON.stringify({ query: { search: [{ title: '星野露比', snippet: '露比是作品主角。' }] } }),
+        });
+      }
+      const titles = parsed.searchParams.get('titles');
+      if (titles === '露比') {
+        return makeRes({ textBody: JSON.stringify({ query: { pages: [{ title: '露比', missing: true }] } }) });
+      }
+      if (titles === '星野露比') {
+        return makeRes({
+          textBody: JSON.stringify({
+            query: {
+              pages: [
+                {
+                  pageid: 200,
+                  title: '星野露比',
+                  langlinks: [{ lang: 'en', title: 'Ruby Hoshino' }],
+                  extract: '星野露比是漫画《我推的孩子》的角色。',
+                },
+              ],
+            },
+          }),
+        });
+      }
+      throw new Error(`unexpected wiki titles=${titles}`);
+    }
+    throw new Error(`unexpected ${u}`);
+  };
+  const fetcher = new WallpaperFetcher({
+    fetchImpl,
+    outDir,
+    moegirlApiUrl: 'https://moegirl.test/api.php',
+    wikipediaApiUrl: 'https://wiki.test/w/api.php',
+  });
+  const resolved = await fetcher.resolveKeywordForWallhaven('露比');
+  assert.equal(resolved.kbResolved, true);
+  assert.deepEqual(resolved.wallQueries, ['ruby hoshino']);
+  assert.ok(calls.some((u) => u.includes('list=search') && u.includes('srsearch=%E9%9C%B2%E6%AF%94')));
+  assert.ok(calls.some((u) => u.includes('titles=%E6%98%9F%E9%87%8E%E9%9C%B2%E6%AF%94')));
+});
+
+test('二次元角色：Wallhaven 无结果时优先走 Pixiv 标签搜索再回退百度', async () => {
+  const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mbf-tutu-pixiv-tag-'));
+  const calls = [];
+  const fetchImpl = async (url) => {
+    const u = String(url);
+    calls.push(u);
+    const parsed = new URL(u);
+    if (u.startsWith('https://moegirl.test/api.php')) {
+      const titles = parsed.searchParams.get('titles');
+      if (titles === '芙宁娜') {
+        return makeRes({
+          jsonBody: {
+            query: {
+              pages: [
+                {
+                  pageid: 1,
+                  title: '芙宁娜',
+                  extract: '芙宁娜（英语：Furina）是《原神》中的角色。',
+                },
+              ],
+            },
+          },
+        });
+      }
+      return makeRes({ jsonBody: { query: { pages: [{ title: titles || '', missing: true }], search: [] } } });
+    }
+    if (u.startsWith('https://wiki.test/w/api.php')) {
+      return makeRes({ textBody: JSON.stringify({ query: { pages: [{ title: '芙宁娜', missing: true }], search: [] } }) });
+    }
+    if (u.startsWith('https://wallhaven.test/api')) return makeRes({ jsonBody: { data: [] } });
+    if (u.startsWith('https://pixiv.test/ajax/search/artworks/')) {
+      const word = parsed.searchParams.get('word');
+      if (word === '芙宁娜') return makeRes({ jsonBody: { error: false, body: { illustManga: { data: [] } } } });
+      if (word === 'furina') {
+        return makeRes({
+          jsonBody: {
+            error: false,
+            body: {
+              illustManga: {
+                data: [{ id: '7001', userId: '42', userName: '绘师', xRestrict: 0, width: 2400, height: 3200 }],
+              },
+            },
+          },
+        });
+      }
+      return makeRes({ jsonBody: { error: false, body: { illustManga: { data: [] } } } });
+    }
+    if (u.startsWith('https://pixiv.test/ajax/illust/7001')) {
+      return makeRes({
+        jsonBody: {
+          body: {
+            illustId: '7001',
+            illustTitle: 'Furina',
+            xRestrict: 0,
+            restrict: 0,
+            illustType: 0,
+            sl: 2,
+            width: 2400,
+            height: 3200,
+            tags: { tags: [{ tag: 'Furina' }, { tag: '原神' }] },
+            description: '',
+            urls: { original: 'https://i.pximg.test/7001.jpg' },
+          },
+        },
+      });
+    }
+    if (u === 'https://i.pximg.test/7001.jpg') return makeRes({ buffer: pngBuffer(2400, 3200, 1) });
+    if (u.startsWith('https://baidu.test/') || u.startsWith('https://bing.test/')) {
+      throw new Error(`Pixiv 命中后不应再回退通用图片源：${u}`);
+    }
+    throw new Error(`unexpected ${u}`);
+  };
+  const fetcher = new WallpaperFetcher({
+    fetchImpl,
+    outDir,
+    random: () => 0,
+    moegirlApiUrl: 'https://moegirl.test/api.php',
+    wikipediaApiUrl: 'https://wiki.test/w/api.php',
+    wallhavenApiUrl: 'https://wallhaven.test/api',
+    baiduImagesUrl: 'https://baidu.test/acjson',
+    bingImagesUrl: 'https://bing.test/images',
+    pixivAjaxBaseUrl: 'https://pixiv.test/ajax',
+    pixivWorksPageUrl: 'https://pixiv.test/artworks',
+  });
+  const result = await fetcher.findImage('芙宁娜');
+  assert.equal(result.found, true);
+  assert.equal(result.source, 'pixiv');
+  assert.equal(result.sourceLabel, 'Pixiv 搜索');
+  assert.equal(result.pageUrl, 'https://pixiv.test/artworks/7001');
+  assert.equal(result.imageUrl, 'https://i.pximg.test/7001.jpg');
+  assert.ok(calls.some((u) => u.includes('/ajax/search/artworks/') && u.includes('word=furina')));
+  assert.equal(calls.some((u) => u.startsWith('https://baidu.test/')), false);
+});

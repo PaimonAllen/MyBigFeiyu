@@ -173,6 +173,8 @@ const KEYWORD_TAG_KEYS = [...KEYWORD_TAG_MAP.keys()].sort((a, b) => b.length - a
 
 const CHINESE_RE = /[\u3400-\u9fff]/;
 const HAN_RUN_CHAR_RE = /[\u3400-\u9fff\uf900-\ufaff·・]/;
+const KANA_RE = /[\u3040-\u30ff]/;
+const CJK_NAME_CHAR_RE = /[\u3040-\u30ff\u3400-\u9fff\uf900-\ufaff·・]/;
 const NON_LATIN_SCRIPT_RE = /[\u3040-\u30ff\u3400-\u9fff\uf900-\ufaff\uac00-\ud7af]/;
 
 const MOEGIRL_API_URL = 'https://zh.moegirl.org.cn/api.php';
@@ -270,6 +272,37 @@ function normalizeAliasResults(rawAliases, max = LOOKUP_MAX_ALIASES) {
     }
   }
   return out;
+}
+
+/** 归一化用于百科搜索候选比较的标题文本 */
+function normalizeEvidenceKey(value) {
+  return String(value ?? '')
+    .normalize('NFKC')
+    .toLowerCase()
+    .replace(/[\s_\-·・.。，,！!?？:：;；'"“”‘’()（）[\]【】/\\|]+/g, '');
+}
+
+/** 从百科 list=search 结果里挑出与关键词高度相关的候选标题，避免模糊匹配跑偏 */
+function pickWikiSearchTitle(results, term) {
+  const query = normalizeEvidenceKey(term);
+  if (!query) return null;
+  const hits = Array.isArray(results) ? results : [];
+  for (const hit of hits) {
+    const title = String(hit?.title ?? '').trim();
+    if (!title) continue;
+    const normalized = normalizeEvidenceKey(title);
+    if (!normalized) continue;
+    if (normalized === query || (query.length >= 2 && (normalized.includes(query) || query.includes(normalized)))) {
+      return title;
+    }
+  }
+  for (const hit of hits) {
+    const title = String(hit?.title ?? '').trim();
+    if (!title) continue;
+    const snippet = normalizeEvidenceKey(stripHtmlTags(hit?.snippet ?? ''));
+    if (query.length >= 2 && snippet.includes(query)) return title;
+  }
+  return null;
 }
 
 /** 从萌娘百科/维基百科纯文本摘要中提取「英语：…」「罗马字：…」等拉丁字母译名 */
@@ -485,9 +518,21 @@ function mergeAliasSources(moegirlAliases, wikipediaAliases) {
 // ---------- 画师名识别（Pixiv）：关键词里的画师名 + 其它标签一起搜画师作品 ----------
 
 const PIXIV_IGNORE_CONTEXT = new Set([
-  '画师', '插画', '插画师', '画作', '作品', '原画', '立绘', '壁纸', '图片', '照片',
-  '二次元', '动漫', '漫画', '动画', '高清', '超清', '表情包', 'pixiv', 'p站',
+  '画师', '画师名', '插画', '插画师', '插画家', '画作', '作品', '作品集', '画集', '图集', '原画', '立绘', '壁纸', '图片', '照片',
+  '二次元', '动漫', '漫画', '动画', '高清', '超清', '表情包', 'pixiv', 'p站', '绘师', '繪師', '绘师名',
+  'anime', 'manga', 'illustration', 'illustrations', 'illustrator', 'illustrators', 'artist', 'art', 'artwork',
+  'artworks', 'fanart', 'wallpaper', 'wallpapers', 'desktop', 'phone', 'background', 'picture', 'pictures',
+  'image', 'images', 'photo', 'photos', '4k', '8k', '2k', 'hd', 'uhd', '1080p', '1440p', '2160p',
+  'イラスト', '絵師', '絵描き', '作品', '壁紙', '画像', '二次元', 'アニメ', '漫画',
 ]);
+
+// Wallhaven 英文标签（如 catgirl / anime / genshin / city 等）不是画师名，识别画师时跳过
+const GENERIC_TAG_WORD_SET = new Set();
+for (const value of KEYWORD_TAG_MAP.values()) {
+  for (const token of String(value).toLowerCase().split(/[^a-z0-9]+/)) {
+    if (token.length >= 2) GENERIC_TAG_WORD_SET.add(token);
+  }
+}
 
 const PIXIV_CONTEXT_ALIASES = new Map([
   ['猫娘', ['猫耳', '猫娘', 'ねこみみ', '猫', 'ねこ', 'catgirl', 'neko', 'cat', '猫耳少女', 'ケモミミ']],
@@ -515,6 +560,19 @@ const PIXIV_CONTEXT_ALIASES = new Map([
   ['碧蓝航线', ['アズールレーン', 'azurlane', '碧蓝航线']],
   ['明日方舟', ['アークナイツ', 'arknights', '明日方舟']],
   ['初音未来', ['初音ミク', '初音未来', 'hatsunemiku']],
+  ['兔耳', ['うさみみ', '兔耳', '兔耳少女', 'bunny ears', 'rabbit ears']],
+  ['兽耳', ['獣耳', 'けもみみ', '兽耳', 'kemonomimi', 'animal ears']],
+  ['制服', ['制服', '学生服', 'school uniform', 'uniform']],
+  ['和服', ['着物', '和服', 'kimono']],
+  ['浴衣', ['浴衣', 'yukata']],
+  ['花嫁', ['花嫁', 'wedding', '婚纱']],
+  ['天使', ['天使', 'angel']],
+  ['恶魔', ['悪魔', '恶魔', 'demon', 'devil']],
+  ['偶像', ['アイドル', '偶像', 'idol']],
+  ['双马尾', ['ツインテール', '双马尾', 'twintails']],
+  ['银发', ['銀髪', '银发', 'silver hair']],
+  ['短发', ['ショート', '短发', 'short hair']],
+  ['长发', ['ロング', '长发', 'long hair']],
 ]);
 
 const PIXIV_ILLUST_BATCH_SIZE = 8;
@@ -523,31 +581,94 @@ const PIXIV_MAX_BATCHES_PER_CALL = 6;
 
 function normalizeArtistName(value) {
   return String(value ?? '')
+    .normalize('NFKC')
     .toLowerCase()
     .replace(/[\s@_\-·・.。，,！!?？:：;；'"“”‘’()（）[\]【】]+/g, '');
 }
 
+function isIgnoredPixivContext(value) {
+  const raw = String(value ?? '').trim();
+  if (!raw) return true;
+  const lower = raw.toLowerCase();
+  return (
+    PIXIV_IGNORE_CONTEXT.has(raw) ||
+    PIXIV_IGNORE_CONTEXT.has(lower) ||
+    KEYWORD_TAG_MAP.has(raw) ||
+    GENERIC_TAG_WORD_SET.has(lower)
+  );
+}
+
+function trimArtistToken(value) {
+  return String(value ?? '')
+    .normalize('NFKC')
+    .replace(/^[\s,，、。.！!?？:：;；/\\|()（）[\]【】"'“”‘’]+|[\s,，、。.！!?？:：;；/\\|()（）[\]【】"'“”‘’]+$/g, '')
+    .trim();
+}
+
 function extractPixivArtistTerms(stripped) {
   const terms = [];
-  const add = (value) => {
-    const term = String(value ?? '').replace(/^[\s,，、。.！!?？:：;；/\\|()（）[\]【】"'“”‘’]+|[\s,，、。.！!?？:：;；/\\|()（）[\]【】"'“”‘’]+$/g, '').trim();
-    if (!/^[\u3400-\u9fff]{2,8}$/.test(term)) return;
-    if (PIXIV_IGNORE_CONTEXT.has(term) || KEYWORD_TAG_MAP.has(term)) return;
-    if (!terms.includes(term)) terms.push(term);
+  const addTerm = (value) => {
+    const term = trimArtistToken(value).replace(/\s+/g, ' ');
+    if (!term || term.length < 2 || term.length > 32) return;
+    if (!/[A-Za-z0-9\u3040-\u30ff\u3400-\u9fff]/.test(term)) return;
+    if (isIgnoredPixivContext(term)) return;
+    const lower = term.toLowerCase();
+    if (terms.some((item) => item.toLowerCase() === lower)) return;
+    terms.push(term);
   };
-  for (const rawToken of stripped.split(/\s+/)) {
-    if (!rawToken) continue;
-    let rest = rawToken;
-    for (const key of KEYWORD_TAG_KEYS) {
-      if (rest.includes(key)) rest = rest.split(key).join(' ');
+  const rawTokens = String(stripped ?? '')
+    .split(/[\s,，、。;；/\\|]+/)
+    .map((token) => token.trim())
+    .filter(Boolean);
+  const parts = [];
+  for (const rawToken of rawTokens) {
+    let token = rawToken
+      .replace(/^(?:画师|畫師|绘师|繪師|插画师|插畫師|插画家|插畫家|illustrator|artist|pixiv|p站)\s*[:：\-_]*\s*/i, '')
+      .replace(/\s*[:：\-_]?\s*(?:画师|畫師|绘师|繪師|插画师|插畫師|插画家|插畫家|illustrator|artist|pixiv|p站)$/i, '')
+      .trim();
+    if (!token) continue;
+    if (isIgnoredPixivContext(token)) continue;
+    // 纯中文词里粘连的 Wallhaven 标签（如 鬼针草猫娘）先拆掉标签；含假名的日文名保持完整
+    if (!KANA_RE.test(token) && !/[A-Za-z]/.test(token)) {
+      let rest = token;
+      for (const key of KEYWORD_TAG_KEYS) {
+        if (!rest.includes(key)) continue;
+        rest = rest.split(key).join(' ');
+      }
+      for (const chunk of rest.split(/\s+/)) {
+        const part = trimArtistToken(chunk);
+        if (!part || isIgnoredPixivContext(part)) continue;
+        parts.push(part);
+        addTerm(part);
+      }
+    } else {
+      const part = trimArtistToken(token);
+      if (!part || isIgnoredPixivContext(part)) continue;
+      parts.push(part);
+      addTerm(part);
     }
-    for (const chunk of rest.split(/\s+/)) add(chunk);
   }
-  return terms;
+  // 多词画师名（如 Mika Pikazo）优先作为完整短语去匹配
+  if (parts.length > 1) {
+    const phrase = parts.join(' ').trim();
+    addTerm(phrase);
+    const compact = parts.join('').trim();
+    addTerm(compact);
+  }
+  // 完整短语优先，其次各单词
+  const phraseTerm = parts.length > 1 ? parts.join(' ').toLowerCase() : '';
+  if (phraseTerm) {
+    const idx = terms.findIndex((item) => item.toLowerCase() === phraseTerm);
+    if (idx > 0) {
+      const [item] = terms.splice(idx, 1);
+      terms.unshift(item);
+    }
+  }
+  return terms.slice(0, 5);
 }
 
 function buildPixivContextGroups(stripped, artistTerm) {
-  const withoutArtist = stripped.split(artistTerm).join(' ');
+  const withoutArtist = String(stripped ?? '').split(artistTerm).join(' ');
   const contextTerms = [];
   let leftover = withoutArtist;
   for (const key of KEYWORD_TAG_KEYS) {
@@ -556,9 +677,15 @@ function buildPixivContextGroups(stripped, artistTerm) {
     leftover = leftover.split(key).join(' ');
   }
   for (const chunk of leftover.split(/[\s,，、。.！!?？:：;；/\\|()（）[\]【】"'“”‘’]+/)) {
-    const value = chunk.trim();
-    if (!value || PIXIV_IGNORE_CONTEXT.has(value)) continue;
-    if (/^[\u3400-\u9fff]{1,8}$/.test(value) && !contextTerms.includes(value)) contextTerms.push(value);
+    const value = trimArtistToken(chunk);
+    const lower = value.toLowerCase();
+    if (!value || PIXIV_IGNORE_CONTEXT.has(value) || PIXIV_IGNORE_CONTEXT.has(lower)) continue;
+    if (
+      /^[A-Za-z0-9\u3040-\u30ff\u3400-\u9fff_\-]{2,24}$/.test(value) &&
+      !contextTerms.some((term) => term.toLowerCase() === lower)
+    ) {
+      contextTerms.push(value);
+    }
   }
   return contextTerms.map((term) => {
     const aliases = new Set([term.toLowerCase()]);
@@ -873,6 +1000,50 @@ export class WallpaperFetcher {
 
   // ---------- 中文译名解析：萌娘百科优先（二次元为主）↔ 维基百科交叉校验 ----------
 
+  async fetchMoegirlPageData(title) {
+    const params = new URLSearchParams({
+      action: 'query',
+      titles: title,
+      redirects: '1',
+      converttitles: '1',
+      prop: 'pageprops|extracts',
+      exintro: '1',
+      explaintext: '1',
+      format: 'json',
+      formatversion: '2',
+    });
+    const res = await this.request(`${this.moegirlApiUrl}?${params.toString()}`, {
+      headers: { Accept: 'application/json' },
+      timeoutMs: this.lookupTimeoutMs,
+      label: '萌娘百科查询',
+    });
+    const data = await res.json().catch(() => null);
+    return data && typeof data === 'object' ? data : null;
+  }
+
+  async searchMoegirlTitle(term) {
+    try {
+      const params = new URLSearchParams({
+        action: 'query',
+        list: 'search',
+        srsearch: term,
+        srlimit: '5',
+        format: 'json',
+        formatversion: '2',
+      });
+      const res = await this.request(`${this.moegirlApiUrl}?${params.toString()}`, {
+        headers: { Accept: 'application/json' },
+        timeoutMs: this.lookupTimeoutMs,
+        label: '萌娘百科搜索',
+      });
+      const data = await res.json().catch(() => null);
+      return pickWikiSearchTitle(data?.query?.search, term);
+    } catch (err) {
+      this.logger?.debug?.(`[图图] 萌娘百科模糊搜索「${term}」失败：${err?.message || err}`);
+      return null;
+    }
+  }
+
   async getMoegirlEvidence(term) {
     const cleanTerm = String(term ?? '').trim();
     const empty = {
@@ -892,35 +1063,30 @@ export class WallpaperFetcher {
     let page = null;
     let cacheable = false;
     try {
-      const params = new URLSearchParams({
-        action: 'query',
-        titles: cleanTerm,
-        redirects: '1',
-        converttitles: '1',
-        prop: 'pageprops|extracts',
-        exintro: '1',
-        explaintext: '1',
-        format: 'json',
-        formatversion: '2',
-      });
-      const res = await this.request(`${this.moegirlApiUrl}?${params.toString()}`, {
-        headers: { Accept: 'application/json' },
-        timeoutMs: this.lookupTimeoutMs,
-        label: '萌娘百科查询',
-      });
-      const data = await res.json().catch(() => null);
-      if (data && typeof data === 'object') {
+      const data = await this.fetchMoegirlPageData(cleanTerm);
+      if (data) {
         cacheable = true;
         page = extractMoegirlPage(data);
-        if (page) {
-          evidence.status = 'ok';
-          evidence.title = page.title || cleanTerm;
-          evidence.extract = typeof page.extract === 'string' ? page.extract : '';
-          evidence.aliasesRaw.push(...extractAliasesFromWikiText(evidence.extract));
-          evidence.isDisambig = isDisambiguationPage(page);
-        } else {
-          evidence.status = 'missing';
+        if (!page) {
+          // 精确标题没有时优先用萌娘百科搜索做模糊匹配，再按候选标题查条目
+          const candidateTitle = await this.searchMoegirlTitle(cleanTerm);
+          if (candidateTitle && candidateTitle !== cleanTerm) {
+            const fuzzyData = await this.fetchMoegirlPageData(candidateTitle);
+            if (fuzzyData) {
+              cacheable = true;
+              page = extractMoegirlPage(fuzzyData);
+            }
+          }
         }
+      }
+      if (page) {
+        evidence.status = 'ok';
+        evidence.title = page.title || cleanTerm;
+        evidence.extract = typeof page.extract === 'string' ? page.extract : '';
+        evidence.aliasesRaw.push(...extractAliasesFromWikiText(evidence.extract));
+        evidence.isDisambig = isDisambiguationPage(page);
+      } else if (cacheable) {
+        evidence.status = 'missing';
       }
     } catch (err) {
       this.logger?.debug?.(`[图图] 萌娘百科查询「${cleanTerm}」失败：${err?.message || err}`);
@@ -951,6 +1117,69 @@ export class WallpaperFetcher {
     return evidence;
   }
 
+  async fetchWikipediaPageData(title) {
+    const params = new URLSearchParams({
+      action: 'query',
+      titles: title,
+      redirects: '1',
+      converttitles: '1',
+      prop: 'langlinks|extracts|pageprops',
+      lllang: 'en',
+      exintro: '1',
+      explaintext: '1',
+      format: 'json',
+      formatversion: '2',
+    });
+    const res = await this.request(`${this.wikipediaApiUrl}?${params.toString()}`, {
+      headers: {
+        Accept: 'application/json',
+        'User-Agent': 'MyBigFeiyu/1.0 (QQ bot; wallpaper keyword lookup)',
+      },
+      timeoutMs: this.lookupTimeoutMs,
+      label: '维基百科查询',
+    });
+    const text = await res.text();
+    let data = null;
+    try {
+      data = JSON.parse(text);
+    } catch {
+      data = null;
+    }
+    return data && typeof data === 'object' ? data : null;
+  }
+
+  async searchWikipediaTitle(term) {
+    try {
+      const params = new URLSearchParams({
+        action: 'query',
+        list: 'search',
+        srsearch: term,
+        srlimit: '5',
+        format: 'json',
+        formatversion: '2',
+      });
+      const res = await this.request(`${this.wikipediaApiUrl}?${params.toString()}`, {
+        headers: {
+          Accept: 'application/json',
+          'User-Agent': 'MyBigFeiyu/1.0 (QQ bot; wallpaper keyword lookup)',
+        },
+        timeoutMs: this.lookupTimeoutMs,
+        label: '维基百科搜索',
+      });
+      const text = await res.text();
+      let data = null;
+      try {
+        data = JSON.parse(text);
+      } catch {
+        data = null;
+      }
+      return pickWikiSearchTitle(data?.query?.search, term);
+    } catch (err) {
+      this.logger?.debug?.(`[图图] 维基百科模糊搜索「${term}」失败：${err?.message || err}`);
+      return null;
+    }
+  }
+
   async getWikipediaEvidence(term) {
     const cleanTerm = String(term ?? '').trim();
     const empty = {
@@ -967,47 +1196,33 @@ export class WallpaperFetcher {
 
     const evidence = { ...empty, status: 'error' };
     let cacheable = false;
+    let page = null;
     try {
-      const params = new URLSearchParams({
-        action: 'query',
-        titles: cleanTerm,
-        redirects: '1',
-        converttitles: '1',
-        prop: 'langlinks|extracts|pageprops',
-        lllang: 'en',
-        exintro: '1',
-        explaintext: '1',
-        format: 'json',
-        formatversion: '2',
-      });
-      const res = await this.request(`${this.wikipediaApiUrl}?${params.toString()}`, {
-        headers: {
-          Accept: 'application/json',
-          'User-Agent': 'MyBigFeiyu/1.0 (QQ bot; wallpaper keyword lookup)',
-        },
-        timeoutMs: this.lookupTimeoutMs,
-        label: '维基百科查询',
-      });
-      const text = await res.text();
-      let data = null;
-      try {
-        data = JSON.parse(text);
-      } catch {
-        data = null;
-      }
-      if (data && typeof data === 'object') {
+      const data = await this.fetchWikipediaPageData(cleanTerm);
+      if (data) {
         cacheable = true;
         const pages = Array.isArray(data?.query?.pages) ? data.query.pages : [];
-        const page = pages.find((item) => item && !item.missing) || null;
-        if (page) {
-          evidence.status = 'ok';
-          evidence.title = page.title || cleanTerm;
-          evidence.extract = typeof page.extract === 'string' ? page.extract : '';
-          evidence.aliasesRaw.push(...extractWikipediaAliasesFromPage(page));
-          evidence.isDisambig = isDisambiguationPage(page);
-        } else {
-          evidence.status = 'missing';
+        page = pages.find((item) => item && !item.missing) || null;
+        if (!page) {
+          const candidateTitle = await this.searchWikipediaTitle(cleanTerm);
+          if (candidateTitle && candidateTitle !== cleanTerm) {
+            const fuzzyData = await this.fetchWikipediaPageData(candidateTitle);
+            if (fuzzyData) {
+              cacheable = true;
+              const fuzzyPages = Array.isArray(fuzzyData?.query?.pages) ? fuzzyData.query.pages : [];
+              page = fuzzyPages.find((item) => item && !item.missing) || null;
+            }
+          }
         }
+      }
+      if (page) {
+        evidence.status = 'ok';
+        evidence.title = page.title || cleanTerm;
+        evidence.extract = typeof page.extract === 'string' ? page.extract : '';
+        evidence.aliasesRaw.push(...extractWikipediaAliasesFromPage(page));
+        evidence.isDisambig = isDisambiguationPage(page);
+      } else if (cacheable) {
+        evidence.status = 'missing';
       }
     } catch (err) {
       this.logger?.debug?.(`[图图] 维基百科查询「${cleanTerm}」失败：${err?.message || err}`);
@@ -1249,6 +1464,68 @@ export class WallpaperFetcher {
 
   // ---------- Pixiv 画师搜索：识别关键词里的画师名，再按画师作品与其它标签筛选 ----------
 
+  /** 调用 Pixiv 公开作品搜索（按标签/关键词），返回作品基础条目（无需登录） */
+  async fetchPixivSearchArtworks(word, { page = 1 } = {}) {
+    const cleanWord = String(word ?? '').trim();
+    if (!cleanWord) return [];
+    const pageNo = Math.max(1, Math.trunc(Number(page) || 1));
+    const cacheKey = `pixiv-search-art:${cleanWord.toLowerCase()}:${pageNo}`;
+    const cached = this.aliasCacheGet(cacheKey);
+    if (cached) return cached;
+    try {
+      const encoded = encodeURIComponent(cleanWord);
+      const url =
+        `${this.pixivAjaxBaseUrl}/search/artworks/${encoded}` +
+        `?word=${encoded}&order=date_d&mode=all&p=${pageNo}&s_mode=s_tag&lang=zh`;
+      const res = await this.request(url, {
+        headers: { Accept: 'application/json', Referer: 'https://www.pixiv.net/' },
+        timeoutMs: this.lookupTimeoutMs,
+        label: 'Pixiv 作品搜索',
+      });
+      const data = await res.json().catch(() => null);
+      const list = data?.body?.illustManga?.data || data?.body?.illust?.data || [];
+      const items = Array.isArray(list)
+        ? list
+            .filter((item) => item && /^\d+$/.test(String(item.id ?? '')))
+            .map((item) => ({
+              id: String(item.id),
+              userId: item.userId !== undefined && item.userId !== null ? String(item.userId) : '',
+              userName: String(item.userName ?? '').trim(),
+              xRestrict: Number(item.xRestrict ?? 0),
+              width: Number(item.width || 0),
+              height: Number(item.height || 0),
+            }))
+        : [];
+      if (data && !data.error && items.length > 0) this.aliasCacheSet(cacheKey, items);
+      return items;
+    } catch (err) {
+      this.logger?.debug?.(`[图图] Pixiv 作品搜索「${cleanWord}」失败：${err?.message || err}`);
+      return [];
+    }
+  }
+
+  /** 通过 Pixiv 公开作品搜索找到名字精确匹配的画师 userId（支持假名/英文/多词画师名） */
+  async searchPixivForUserIds(term) {
+    const cleanTerm = String(term ?? '').trim();
+    if (!cleanTerm) return [];
+    const cacheKey = `pixiv-user-pixivsearch:${normalizeArtistName(cleanTerm)}`;
+    const cached = this.aliasCacheGet(cacheKey);
+    if (cached) return cached;
+    const target = normalizeArtistName(cleanTerm);
+    const found = [];
+    for (const page of [1, 2]) {
+      const items = await this.fetchPixivSearchArtworks(cleanTerm, { page });
+      for (const item of items) {
+        if (!item.userId || !item.userName) continue;
+        if (normalizeArtistName(item.userName) !== target) continue;
+        if (!found.includes(item.userId)) found.push(item.userId);
+      }
+      if (found.length > 0) break;
+    }
+    if (found.length > 0) this.aliasCacheSet(cacheKey, found);
+    return found;
+  }
+
   async searchWebForPixivUserIds(term) {
     const cacheKey = `pixiv-user-search:${term.toLowerCase()}`;
     const cached = this.aliasCacheGet(cacheKey);
@@ -1276,8 +1553,9 @@ export class WallpaperFetcher {
           const value = String(id || '').trim();
           if (/^\d{4,12}$/.test(value) && !ids.includes(value)) ids.push(value);
         };
-        for (const match of html.matchAll(/pixiv\.net\/(?:en\/)?users\/(\d+)/gi)) add(match[1]);
-        for (const match of html.matchAll(/pixiv\.net%2Fusers%2F(\d+)/gi)) add(match[1]);
+        for (const match of html.matchAll(/pixiv\.net\\?\/(?:en\\?\/)?users\\?\/(\d+)/gi)) add(match[1]);
+        for (const match of html.matchAll(/pixiv\.net%(?:2F|2f)(?:en%2F)?users%2F(\d+)/gi)) add(match[1]);
+        for (const match of html.matchAll(/pixivfind\.com\/artist\/[^"'\s<>]*?pixiv-(\d{4,12})/gi)) add(match[1]);
         const patterns = [
           /(?:pixiv\s*(?:id|用户)?|p站(?:\s*(?:id|用户)?)?|pid)\s*[:：]?\s*(\d{4,12})/gi,
         ];
@@ -1303,30 +1581,44 @@ export class WallpaperFetcher {
     const cached = this.aliasCacheGet(cacheKey);
     if (cached !== null) return cached || null;
     const termNorm = normalizeArtistName(cleanTerm);
-    const ids = await this.searchWebForPixivUserIds(cleanTerm);
-    for (const id of ids) {
-      try {
-        const res = await this.request(
-          `${this.pixivAjaxBaseUrl}/user/${encodeURIComponent(id)}?full=1&lang=zh`,
-          {
-            headers: { Accept: 'application/json', Referer: 'https://www.pixiv.net/' },
-            timeoutMs: this.lookupTimeoutMs,
-            label: 'Pixiv 画师资料',
-          },
-        );
-        const data = await res.json().catch(() => null);
-        const body = data?.body;
-        const name = typeof body?.name === 'string' ? body.name.trim() : '';
-        if (name && normalizeArtistName(name) === termNorm && body?.userId) {
-          const artist = { id: String(body.userId || id), name, term: cleanTerm };
-          this.aliasCacheSet(cacheKey, artist);
-          return artist;
+    let found = null;
+    const tryIds = async (ids) => {
+      for (const id of ids) {
+        if (!/^\d{1,15}$/.test(String(id))) continue;
+        try {
+          const res = await this.request(
+            `${this.pixivAjaxBaseUrl}/user/${encodeURIComponent(id)}?full=1&lang=zh`,
+            {
+              headers: { Accept: 'application/json', Referer: 'https://www.pixiv.net/' },
+              timeoutMs: this.lookupTimeoutMs,
+              label: 'Pixiv 画师资料',
+            },
+          );
+          const data = await res.json().catch(() => null);
+          const body = data?.body;
+          const name = typeof body?.name === 'string' ? body.name.trim() : '';
+          if (name && normalizeArtistName(name) === termNorm && body?.userId) {
+            return { id: String(body.userId || id), name, term: cleanTerm };
+          }
+        } catch (err) {
+          this.logger?.debug?.(`[图图] 读取 Pixiv 画师资料 ${id} 失败：${err?.message || err}`);
         }
-      } catch (err) {
-        this.logger?.debug?.(`[图图] 读取 Pixiv 画师资料 ${id} 失败：${err?.message || err}`);
       }
+      return null;
+    };
+    // 先走 Pixiv 站内公开作品搜索（对日文假名/英文画师名更可靠），再用网页搜索兜底（如 鬼针草）
+    const directIds = await this.searchPixivForUserIds(cleanTerm);
+    if (directIds.length > 0) found = await tryIds(directIds);
+    if (!found) {
+      const webIds = await this.searchWebForPixivUserIds(cleanTerm);
+      const extraIds = webIds.filter((id) => !directIds.includes(id));
+      if (extraIds.length > 0) found = await tryIds(extraIds);
     }
-    if (ids.length > 0) this.aliasCacheSet(cacheKey, false);
+    if (found) {
+      this.aliasCacheSet(cacheKey, found);
+      return found;
+    }
+    this.aliasCacheSet(cacheKey, false);
     return null;
   }
 
@@ -1401,7 +1693,7 @@ export class WallpaperFetcher {
   async resolvePixivArtistForKeyword(rawKeyword) {
     const keyword = normalizeKeyword(rawKeyword);
     const stripped = stripGenericModifiers(keyword);
-    if (!stripped || !CHINESE_RE.test(stripped)) return null;
+    if (!stripped) return null;
     const cacheKey = `pixiv-artist-resolve:${stripped.toLowerCase()}`;
     const cached = this.aliasCacheGet(cacheKey);
     if (cached !== null) return cached || null;
@@ -1421,10 +1713,10 @@ export class WallpaperFetcher {
     return null;
   }
 
-  async searchPixivArtistWorks(rawKeyword, { excludeUrls = new Set() } = {}) {
-    const resolved = await this.resolvePixivArtistForKeyword(rawKeyword);
-    if (!resolved) return [];
-    const { artist, contextGroups, contextKey } = resolved;
+  async searchPixivArtistWorks(rawKeyword, { excludeUrls = new Set(), resolved = null } = {}) {
+    const resolvedInfo = resolved || (await this.resolvePixivArtistForKeyword(rawKeyword));
+    if (!resolvedInfo) return [];
+    const { artist, contextGroups, contextKey } = resolvedInfo;
     const scanKey = `pixiv-artist-scan:${artist.id}:${contextKey}`;
     let state = this.aliasCacheGet(scanKey);
     if (!state || typeof state.nextIndex !== 'number' || !Array.isArray(state.matches)) {
@@ -1473,6 +1765,71 @@ export class WallpaperFetcher {
     return state.matches.slice();
   }
 
+  /** Pixiv 公开标签/关键词搜索（二次元角色/作品/主题），过滤 R-18 与低清后返回可下载候选 */
+  async searchPixivTagWorks(rawKeyword, { terms = [], excludeUrls = new Set() } = {}) {
+    const baseWord = stripGenericModifiers(normalizeKeyword(rawKeyword));
+    const words = [];
+    for (const raw of [...(Array.isArray(terms) ? terms : []), baseWord]) {
+      const word = String(raw ?? '').trim();
+      if (!word || word.length < 2) continue;
+      if (words.some((item) => item.toLowerCase() === word.toLowerCase())) continue;
+      words.push(word);
+    }
+    const limitedWords = words.slice(0, 3);
+    if (limitedWords.length === 0) return [];
+    const cacheKey = `pixiv-tag-scan:${limitedWords.map((w) => w.toLowerCase()).join('|')}`;
+    const exclude = excludeUrls instanceof Set ? excludeUrls : new Set();
+    let state = this.aliasCacheGet(cacheKey);
+    if (state && Array.isArray(state.matches) && state.matches.some((c) => !exclude.has(c.imageUrl))) {
+      return state.matches.slice();
+    }
+    const ids = [];
+    const seenIds = new Set();
+    for (const word of limitedWords) {
+      for (const page of [1, 2]) {
+        const items = await this.fetchPixivSearchArtworks(word, { page });
+        for (const item of items) {
+          if (!item?.id || seenIds.has(item.id)) continue;
+          if (item.xRestrict && item.xRestrict !== 0) continue;
+          if (item.width && item.height && !this.meetsResolution(item.width, item.height)) continue;
+          seenIds.add(item.id);
+          ids.push(item.id);
+          if (ids.length >= 40) break;
+        }
+        if (ids.length >= 40 || items.length === 0) break;
+      }
+      if (ids.length >= 40) break;
+    }
+    const matches = [];
+    for (let i = 0; i < ids.length && matches.length < 32; i += PIXIV_ILLUST_BATCH_SIZE) {
+      const batchIds = ids.slice(i, i + PIXIV_ILLUST_BATCH_SIZE);
+      const details = await Promise.all(batchIds.map((id) => this.fetchPixivIllustDetail(id)));
+      for (const detail of details) {
+        if (!detail) continue;
+        if (detail.xRestrict !== 0 || detail.restrict !== 0 || detail.illustType === 2) continue;
+        if (!Number.isFinite(detail.width) || !Number.isFinite(detail.height)) continue;
+        if (!this.meetsResolution(detail.width, detail.height)) continue;
+        const imageUrl = detail.urls?.original;
+        if (!imageUrl || !isSafeHttpUrl(imageUrl)) continue;
+        if (matches.some((candidate) => candidate.imageUrl === imageUrl)) continue;
+        matches.push({
+          source: 'pixiv',
+          sourceLabel: 'Pixiv 搜索',
+          id: detail.id,
+          title: detail.title || `Pixiv ${detail.id}`,
+          imageUrl,
+          pageUrl: `${this.pixivWorksPageUrl}/${detail.id}`,
+          width: detail.width,
+          height: detail.height,
+          fileSize: null,
+          referer: 'https://www.pixiv.net/',
+        });
+      }
+    }
+    if (matches.length > 0) this.aliasCacheSet(cacheKey, { matches });
+    return matches;
+  }
+
   /**
    * 解析中文关键词：先查本地准确标签映射，剩余中文词再查萌娘百科（优先）与维基百科译名。
    * 返回按可能性排序的 Wallhaven 查询与供百度/必应补充的英文查询变体。
@@ -1480,20 +1837,37 @@ export class WallpaperFetcher {
   async resolveKeywordForWallhaven(rawKeyword) {
     const keyword = normalizeKeyword(rawKeyword);
     const stripped = stripGenericModifiers(keyword);
-    if (!stripped) return { wallQueries: [], extraVariants: [] };
+    if (!stripped) {
+      return { wallQueries: [], extraVariants: [], kbResolved: false, searchTerms: [], acgEvidence: false, artistEvidence: false };
+    }
     const cacheKey = `resolved:${stripped.toLowerCase()}`;
     const cached = this.aliasCacheGet(cacheKey);
     if (cached) return cached;
 
+    const hasKana = KANA_RE.test(stripped);
     const localOnly = translateKeywordForWallhaven(keyword);
-    if (localOnly) {
-      const result = { wallQueries: [localOnly], extraVariants: [] };
+    if (localOnly && !hasKana) {
+      const result = {
+        wallQueries: [localOnly],
+        extraVariants: [],
+        kbResolved: false,
+        searchTerms: [...new Set([stripped, localOnly])],
+        acgEvidence: false,
+        artistEvidence: false,
+      };
       this.aliasCacheSet(cacheKey, result);
       return result;
     }
-    if (!CHINESE_RE.test(stripped)) {
+    if (!CHINESE_RE.test(stripped) && !hasKana) {
       const normalized = stripped.toLowerCase();
-      const result = { wallQueries: [normalized], extraVariants: [] };
+      const result = {
+        wallQueries: [normalized],
+        extraVariants: [],
+        kbResolved: false,
+        searchTerms: [...new Set([stripped, normalized])],
+        acgEvidence: false,
+        artistEvidence: false,
+      };
       this.aliasCacheSet(cacheKey, result);
       return result;
     }
@@ -1508,34 +1882,37 @@ export class WallpaperFetcher {
       if (!rawToken) continue;
       const runs = [];
       let current = '';
-      let currentHan = null;
+      let currentCjk = null;
       const flush = () => {
         if (!current) return;
-        runs.push({ han: currentHan === true, text: current });
+        runs.push({ cjk: currentCjk === true, text: current });
         current = '';
       };
       for (const ch of rawToken) {
-        const han = HAN_RUN_CHAR_RE.test(ch);
-        if (currentHan !== null && han !== currentHan) flush();
-        currentHan = han;
+        // 汉字与假名保持在同一段，避免把「藤ちょこ」「初音ミク」这类日文名拆散
+        const cjk = CJK_NAME_CHAR_RE.test(ch);
+        if (currentCjk !== null && cjk !== currentCjk) flush();
+        currentCjk = cjk;
         current += ch;
       }
       flush();
       for (const run of runs) {
-        if (!run.han) {
+        if (!run.cjk) {
           const raw = trimRawToken(run.text);
           if (raw) pieces.push({ type: 'raw', text: raw.toLowerCase() });
           continue;
         }
         let text = run.text;
-        for (const key of KEYWORD_TAG_KEYS) {
-          if (!text.includes(key)) continue;
-          text = text.split(key).join(`\u0001${KEYWORD_TAG_MAP.get(key)}\u0001`);
+        if (!KANA_RE.test(text)) {
+          for (const key of KEYWORD_TAG_KEYS) {
+            if (!text.includes(key)) continue;
+            text = text.split(key).join(`\u0001${KEYWORD_TAG_MAP.get(key)}\u0001`);
+          }
         }
         for (const part of text.split('\u0001')) {
           const trimmed = part.trim();
           if (!trimmed) continue;
-          if (CHINESE_RE.test(trimmed)) pieces.push({ type: 'han', text: trimmed });
+          if (CHINESE_RE.test(trimmed) || KANA_RE.test(trimmed)) pieces.push({ type: 'han', text: trimmed });
           else pieces.push({ type: 'trusted', text: trimmed.toLowerCase() });
         }
       }
@@ -1543,7 +1920,15 @@ export class WallpaperFetcher {
 
     const hanTerms = [...new Set(pieces.filter((piece) => piece.type === 'han').map((piece) => piece.text))];
     if (hanTerms.length === 0) {
-      return { wallQueries: [], extraVariants: [] };
+      const result = {
+        wallQueries: [],
+        extraVariants: [],
+        kbResolved: false,
+        searchTerms: [stripped],
+        acgEvidence: false,
+        artistEvidence: false,
+      };
+      return result;
     }
     const contextTermsFor = (term) => {
       const rest = stripped.split(term).join(' ');
@@ -1552,7 +1937,7 @@ export class WallpaperFetcher {
           rest
             .split(/[\s,，、。.！!?？:：;；/\\|()（）[\]【】"'“”‘’]+/)
             .map((item) => item.trim())
-            .filter((item) => item && item !== term && CHINESE_RE.test(item)),
+            .filter((item) => item && item !== term && (CHINESE_RE.test(item) || KANA_RE.test(item))),
         ),
       ];
     };
@@ -1562,9 +1947,45 @@ export class WallpaperFetcher {
         aliasMap.set(term, await this.lookupKeywordAliases(term, contextTermsFor(term)));
       }),
     );
+    const resolvedAliasList = [
+      ...new Set(hanTerms.flatMap((term) => aliasMap.get(term) || [])),
+    ];
+    const kbResolved = resolvedAliasList.length > 0;
+    let acgEvidence = false;
+    let artistEvidence = false;
+    if (kbResolved) {
+      const evidenceList = [];
+      await Promise.all(
+        hanTerms.map(async (term) => {
+          const [moe, wiki] = await Promise.all([this.getMoegirlEvidence(term), this.getWikipediaEvidence(term)]);
+          evidenceList.push(moe, wiki);
+        }),
+      );
+      const evidenceText = evidenceList
+        .filter((ev) => ev?.status === 'ok')
+        .map((ev) => `${ev.title || ''}\n${ev.extract || ''}`)
+        .join('\n');
+      if (evidenceText) {
+        artistEvidence =
+          /(插画家|插畫家|插画师|插畫師|漫画家|漫畫家|绘师|繪師|画师|畫師|illustrator|manga artist|イラストレーター|絵師|漫画家|画家)/i.test(
+            evidenceText,
+          );
+        acgEvidence =
+          /(动画|動畫|漫画|漫畫|动漫|動漫|游戏|遊戲|登场角色|登場角色|角色|声优|聲優|轻小说|輕小說|二次元|vocaloid|初音|原神|崩坏|星穹|明日方舟|蔚蓝档案|bang dream|偶像|vtuber|虚拟主播|anime|manga|game|アニメ|漫画|ゲーム|キャラクター)/i.test(
+            evidenceText,
+          );
+      }
+    }
     if (hanTerms.some((term) => !(aliasMap.get(term)?.length > 0))) {
-      // 有中文词未查到译名时不硬搜 Wallhaven，避免标签错配；仍由百度/必应按原词搜索
-      return { wallQueries: [], extraVariants: [] };
+      // 有中文/日文词未查到译名时不硬搜 Wallhaven，避免标签错配；仍由 Pixiv 画师/标签与百度/必应按原词搜索
+      return {
+        wallQueries: [],
+        extraVariants: [],
+        kbResolved,
+        searchTerms: [...new Set([stripped, ...resolvedAliasList])].slice(0, 4),
+        acgEvidence,
+        artistEvidence,
+      };
     }
 
     const render = (aliasChoices, { includeRaw = true, includeTrusted = true } = {}) => {
@@ -1620,7 +2041,15 @@ export class WallpaperFetcher {
     const wallQueries = (hasRawPieces ? rawQueries : plainQueries).slice(0, LOOKUP_MAX_WALL_QUERIES);
     const extraPool = hasRawPieces ? [...rawQueries.slice(0, 1), ...plainQueries] : plainQueries;
     const extraVariants = extraPool.slice(0, LOOKUP_MAX_EXTRA_VARIANTS);
-    const result = { wallQueries, extraVariants };
+    const searchTerms = [...new Set([stripped, ...resolvedAliasList, ...wallQueries, ...extraVariants])].slice(0, 5);
+    const result = {
+      wallQueries,
+      extraVariants,
+      kbResolved: kbResolved && (wallQueries.length > 0 || extraVariants.length > 0),
+      searchTerms,
+      acgEvidence,
+      artistEvidence,
+    };
     if (wallQueries.length > 0 || extraVariants.length > 0) this.aliasCacheSet(cacheKey, result);
     return result;
   }
@@ -2017,14 +2446,35 @@ export class WallpaperFetcher {
     };
 
     const resolution = await this.resolveKeywordForWallhaven(keyword);
+    const strippedKeyword = stripGenericModifiers(keyword);
+    const hasKanaKeyword = KANA_RE.test(strippedKeyword);
+    const hasArtistCue = /(画师|畫師|绘师|繪師|插画师|插畫師|插画家|插畫家|illustrator|artist|pixiv|p站)/i.test(keyword);
+    // 模糊匹配优先级：萌娘百科/维基百科解析出 ACG 实体时先走知识库标签；
+    // 知识库没命中（或用户明确找画师）时先查 Pixiv 画师并把该画师作品排在其它图源之前。
+    const allowArtistLookup =
+      hasArtistCue || !resolution.kbResolved || !resolution.acgEvidence || resolution.artistEvidence;
+    const artistResolved = allowArtistLookup ? await this.resolvePixivArtistForKeyword(keyword) : null;
     const sources = [];
+    if (artistResolved) {
+      sources.push({
+        name: 'pixiv-artist',
+        search: () => this.searchPixivArtistWorks(keyword, { excludeUrls: usedUrls, resolved: artistResolved }),
+      });
+    }
     for (const wallQuery of resolution.wallQueries) {
       sources.push({ name: 'wallhaven', search: () => this.searchWallhaven(wallQuery, keyword) });
     }
-    sources.push({
-      name: 'pixiv-artist',
-      search: () => this.searchPixivArtistWorks(keyword, { excludeUrls: usedUrls }),
-    });
+    const acgHint =
+      resolution.kbResolved ||
+      hasKanaKeyword ||
+      /(二次元|动漫|漫画|动画|acg|anime|manga|pixiv|p站|同人|角色|插画|cosplay|coser|初音|原神|崩坏|星穹|明日方舟|蔚蓝档案|东方project|fate|vtuber|虚拟主播)/i.test(keyword);
+    if (!artistResolved && acgHint) {
+      sources.push({
+        name: 'pixiv-tag',
+        search: () =>
+          this.searchPixivTagWorks(keyword, { terms: resolution.searchTerms || [], excludeUrls: usedUrls }),
+      });
+    }
     sources.push({
       name: 'baidu',
       search: () => this.searchBaiduImages(keyword, resolution.extraVariants),
@@ -2039,8 +2489,8 @@ export class WallpaperFetcher {
       let candidates = [];
       try {
         candidates = await source.search();
-        // 画师匹配是可选增强源：没匹配到画师不算一次成功的网络搜索，避免掩盖其它图片源全部报错
-        if (source.name !== 'pixiv-artist' || candidates.length > 0) searchSuccess = true;
+        // 画师/二次元增强源是可选的：没匹配到不算一次成功的网络搜索，避免掩盖其它图片源全部报错
+        if (!['pixiv-artist', 'pixiv-tag'].includes(source.name) || candidates.length > 0) searchSuccess = true;
       } catch (err) {
         searchErrors.push(err);
         this.logger?.warn?.(`[图图] ${source.name} 搜索失败：${err?.message || err}`);
