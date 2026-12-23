@@ -482,6 +482,105 @@ function mergeAliasSources(moegirlAliases, wikipediaAliases) {
   return unique.slice(0, LOOKUP_MAX_ALIASES).map((item) => item.alias);
 }
 
+// ---------- 画师名识别（Pixiv）：关键词里的画师名 + 其它标签一起搜画师作品 ----------
+
+const PIXIV_IGNORE_CONTEXT = new Set([
+  '画师', '插画', '插画师', '画作', '作品', '原画', '立绘', '壁纸', '图片', '照片',
+  '二次元', '动漫', '漫画', '动画', '高清', '超清', '表情包', 'pixiv', 'p站',
+]);
+
+const PIXIV_CONTEXT_ALIASES = new Map([
+  ['猫娘', ['猫耳', '猫娘', 'ねこみみ', '猫', 'ねこ', 'catgirl', 'neko', 'cat', '猫耳少女', 'ケモミミ']],
+  ['猫耳', ['猫耳', '猫娘', 'ねこみみ', '猫', 'ねこ', 'catgirl', 'neko', 'cat', '猫耳少女', 'ケモミミ']],
+  ['猫猫', ['猫耳', '猫娘', 'ねこみみ', '猫', 'ねこ', 'catgirl', 'neko', 'cat', '猫耳少女', 'ケモミミ']],
+  ['猫', ['猫耳', '猫娘', 'ねこみみ', '猫', 'ねこ', 'catgirl', 'neko', 'cat', '猫耳少女', 'ケモミミ']],
+  ['白丝', ['白タイツ', '白丝', '白丝袜', 'white pantyhose', 'pantyhose']],
+  ['白丝袜', ['白タイツ', '白丝', '白丝袜', 'white pantyhose', 'pantyhose']],
+  ['黑丝', ['黒タイツ', '黑丝', '黑丝袜', 'black pantyhose', 'pantyhose']],
+  ['黑丝袜', ['黒タイツ', '黑丝', '黑丝袜', 'black pantyhose', 'pantyhose']],
+  ['丝袜', ['タイツ', 'ストッキング', '丝袜', 'pantyhose', 'stockings']],
+  ['白发', ['白髪', '白发', 'white hair']],
+  ['黑发', ['黒髪', '黑发', 'black hair']],
+  ['金发', ['金髪', '金发', 'blonde']],
+  ['粉发', ['ピンク髪', '粉发', 'pink hair']],
+  ['蓝发', ['青髪', '青い髪', '蓝发', 'blue hair']],
+  ['红发', ['赤髪', '红发', 'red hair']],
+  ['紫发', ['紫髪', '紫发', 'purple hair']],
+  ['泳装', ['水着', '泳装', 'swimsuit']],
+  ['水着', ['水着', '泳装', 'swimsuit']],
+  ['女仆', ['メイド', '女仆', 'maid']],
+  ['圣诞', ['クリスマス', '圣诞', 'christmas']],
+  ['原神', ['原神', 'genshin', 'genshinimpact', 'ゲンシン']],
+  ['碧蓝档案', ['ブルーアーカイブ', 'bluearchive', '碧蓝档案']],
+  ['碧蓝航线', ['アズールレーン', 'azurlane', '碧蓝航线']],
+  ['明日方舟', ['アークナイツ', 'arknights', '明日方舟']],
+  ['初音未来', ['初音ミク', '初音未来', 'hatsunemiku']],
+]);
+
+const PIXIV_ILLUST_BATCH_SIZE = 8;
+const PIXIV_MAX_SCAN = 96;
+const PIXIV_MAX_BATCHES_PER_CALL = 6;
+
+function normalizeArtistName(value) {
+  return String(value ?? '')
+    .toLowerCase()
+    .replace(/[\s@_\-·・.。，,！!?？:：;；'"“”‘’()（）[\]【】]+/g, '');
+}
+
+function extractPixivArtistTerms(stripped) {
+  const terms = [];
+  const add = (value) => {
+    const term = String(value ?? '').replace(/^[\s,，、。.！!?？:：;；/\\|()（）[\]【】"'“”‘’]+|[\s,，、。.！!?？:：;；/\\|()（）[\]【】"'“”‘’]+$/g, '').trim();
+    if (!/^[\u3400-\u9fff]{2,8}$/.test(term)) return;
+    if (PIXIV_IGNORE_CONTEXT.has(term) || KEYWORD_TAG_MAP.has(term)) return;
+    if (!terms.includes(term)) terms.push(term);
+  };
+  for (const rawToken of stripped.split(/\s+/)) {
+    if (!rawToken) continue;
+    let rest = rawToken;
+    for (const key of KEYWORD_TAG_KEYS) {
+      if (rest.includes(key)) rest = rest.split(key).join(' ');
+    }
+    for (const chunk of rest.split(/\s+/)) add(chunk);
+  }
+  return terms;
+}
+
+function buildPixivContextGroups(stripped, artistTerm) {
+  const withoutArtist = stripped.split(artistTerm).join(' ');
+  const contextTerms = [];
+  let leftover = withoutArtist;
+  for (const key of KEYWORD_TAG_KEYS) {
+    if (!leftover.includes(key)) continue;
+    if (!PIXIV_IGNORE_CONTEXT.has(key)) contextTerms.push(key);
+    leftover = leftover.split(key).join(' ');
+  }
+  for (const chunk of leftover.split(/[\s,，、。.！!?？:：;；/\\|()（）[\]【】"'“”‘’]+/)) {
+    const value = chunk.trim();
+    if (!value || PIXIV_IGNORE_CONTEXT.has(value)) continue;
+    if (/^[\u3400-\u9fff]{1,8}$/.test(value) && !contextTerms.includes(value)) contextTerms.push(value);
+  }
+  return contextTerms.map((term) => {
+    const aliases = new Set([term.toLowerCase()]);
+    const mapped = KEYWORD_TAG_MAP.get(term);
+    if (mapped) aliases.add(mapped.toLowerCase());
+    for (const alias of PIXIV_CONTEXT_ALIASES.get(term) || []) aliases.add(String(alias).toLowerCase());
+    for (const alias of [...aliases]) {
+      if (alias.includes(' ')) aliases.add(alias.replace(/\s+/g, ''));
+    }
+    return { term, aliases: [...aliases] };
+  });
+}
+
+function pixivDetailMatchesContext(detail, contextGroups) {
+  if (!contextGroups || contextGroups.length === 0) return true;
+  const haystack = [detail.title, ...(detail.tags || []), detail.description]
+    .filter(Boolean)
+    .join('\n')
+    .toLowerCase();
+  return contextGroups.every((group) => group.aliases.some((alias) => haystack.includes(alias)));
+}
+
 function keywordCoreTokens(keyword) {
   return stripGenericModifiers(keyword)
     .toLowerCase()
@@ -667,6 +766,9 @@ export class WallpaperFetcher {
     moegirlApiUrl = MOEGIRL_API_URL,
     moegirlBaseUrl = MOEGIRL_BASE_URL,
     wikipediaApiUrl = WIKIPEDIA_API_URL,
+    webSearchUrl = 'https://cn.bing.com/search',
+    pixivAjaxBaseUrl = 'https://www.pixiv.net/ajax',
+    pixivWorksPageUrl = 'https://www.pixiv.net/artworks',
     lookupTimeoutMs = 6_000,
     aliasCacheTtlMs = 24 * 3600_000,
     aliasCacheMaxEntries = 300,
@@ -694,6 +796,9 @@ export class WallpaperFetcher {
     this.moegirlApiUrl = moegirlApiUrl;
     this.moegirlBaseUrl = String(moegirlBaseUrl).replace(/\/+$/, '');
     this.wikipediaApiUrl = wikipediaApiUrl;
+    this.webSearchUrl = webSearchUrl;
+    this.pixivAjaxBaseUrl = String(pixivAjaxBaseUrl).replace(/\/+$/, '');
+    this.pixivWorksPageUrl = String(pixivWorksPageUrl).replace(/\/+$/, '');
     this.lookupTimeoutMs = lookupTimeoutMs;
     this.aliasCacheTtlMs = aliasCacheTtlMs;
     this.aliasCacheMaxEntries = aliasCacheMaxEntries;
@@ -1140,6 +1245,232 @@ export class WallpaperFetcher {
     const fallback = mergeAliasSources(fallbackMoe, fallbackWiki);
     if (fallback.length > 0) this.aliasCacheSet(cacheKey, fallback);
     return fallback;
+  }
+
+  // ---------- Pixiv 画师搜索：识别关键词里的画师名，再按画师作品与其它标签筛选 ----------
+
+  async searchWebForPixivUserIds(term) {
+    const cacheKey = `pixiv-user-search:${term.toLowerCase()}`;
+    const cached = this.aliasCacheGet(cacheKey);
+    if (cached) return cached;
+    const queries = [`${term} pixiv`, `${term} 画师 pixiv`];
+    for (const query of queries) {
+      try {
+        const params = new URLSearchParams({ q: query, ensearch: '0', count: '20' });
+        const res = await this.request(`${this.webSearchUrl}?${params.toString()}`, {
+          headers: {
+            Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+            'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8',
+          },
+          timeoutMs: this.lookupTimeoutMs,
+          label: '网页搜索画师',
+        });
+        const html = await res.text();
+        const visibleText = stripHtmlTags(
+          html
+            .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, ' ')
+            .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, ' '),
+        );
+        const ids = [];
+        const add = (id) => {
+          const value = String(id || '').trim();
+          if (/^\d{4,12}$/.test(value) && !ids.includes(value)) ids.push(value);
+        };
+        for (const match of html.matchAll(/pixiv\.net\/(?:en\/)?users\/(\d+)/gi)) add(match[1]);
+        for (const match of html.matchAll(/pixiv\.net%2Fusers%2F(\d+)/gi)) add(match[1]);
+        const patterns = [
+          /(?:pixiv\s*(?:id|用户)?|p站(?:\s*(?:id|用户)?)?|pid)\s*[:：]?\s*(\d{4,12})/gi,
+        ];
+        for (const re of patterns) {
+          for (const match of visibleText.matchAll(re)) add(match[1]);
+        }
+        const limited = ids.slice(0, 8);
+        if (limited.length > 0) {
+          this.aliasCacheSet(cacheKey, limited);
+          return limited;
+        }
+      } catch (err) {
+        this.logger?.debug?.(`[图图] 网页搜索画师「${term}」失败：${err?.message || err}`);
+      }
+    }
+    return [];
+  }
+
+  async lookupPixivArtist(term) {
+    const cleanTerm = String(term ?? '').trim();
+    if (!cleanTerm) return null;
+    const cacheKey = `pixiv-artist:${cleanTerm}`;
+    const cached = this.aliasCacheGet(cacheKey);
+    if (cached !== null) return cached || null;
+    const termNorm = normalizeArtistName(cleanTerm);
+    const ids = await this.searchWebForPixivUserIds(cleanTerm);
+    for (const id of ids) {
+      try {
+        const res = await this.request(
+          `${this.pixivAjaxBaseUrl}/user/${encodeURIComponent(id)}?full=1&lang=zh`,
+          {
+            headers: { Accept: 'application/json', Referer: 'https://www.pixiv.net/' },
+            timeoutMs: this.lookupTimeoutMs,
+            label: 'Pixiv 画师资料',
+          },
+        );
+        const data = await res.json().catch(() => null);
+        const body = data?.body;
+        const name = typeof body?.name === 'string' ? body.name.trim() : '';
+        if (name && normalizeArtistName(name) === termNorm && body?.userId) {
+          const artist = { id: String(body.userId || id), name, term: cleanTerm };
+          this.aliasCacheSet(cacheKey, artist);
+          return artist;
+        }
+      } catch (err) {
+        this.logger?.debug?.(`[图图] 读取 Pixiv 画师资料 ${id} 失败：${err?.message || err}`);
+      }
+    }
+    if (ids.length > 0) this.aliasCacheSet(cacheKey, false);
+    return null;
+  }
+
+  async fetchPixivArtistIllustIds(userId) {
+    const cacheKey = `pixiv-artist-ids:${userId}`;
+    const cached = this.aliasCacheGet(cacheKey);
+    if (cached) return cached;
+    try {
+      const res = await this.request(
+        `${this.pixivAjaxBaseUrl}/user/${encodeURIComponent(userId)}/profile/all?lang=zh`,
+        {
+          headers: { Accept: 'application/json', Referer: 'https://www.pixiv.net/' },
+          timeoutMs: this.lookupTimeoutMs,
+          label: 'Pixiv 画师作品列表',
+        },
+      );
+      const data = await res.json().catch(() => null);
+      const illusts = data?.body?.illusts;
+      const ids = Object.keys(illusts && typeof illusts === 'object' ? illusts : {})
+        .filter((id) => /^\d+$/.test(id))
+        .sort((a, b) => Number(b) - Number(a));
+      if (ids.length > 0) this.aliasCacheSet(cacheKey, ids);
+      return ids;
+    } catch (err) {
+      this.logger?.debug?.(`[图图] 读取 Pixiv 画师 ${userId} 作品列表失败：${err?.message || err}`);
+      return [];
+    }
+  }
+
+  async fetchPixivIllustDetail(illustId) {
+    const cacheKey = `pixiv-illust:${illustId}`;
+    const cached = this.aliasCacheGet(cacheKey);
+    if (cached !== null) return cached || null;
+    try {
+      const res = await this.request(
+        `${this.pixivAjaxBaseUrl}/illust/${encodeURIComponent(illustId)}?lang=zh`,
+        {
+          headers: { Accept: 'application/json', Referer: 'https://www.pixiv.net/' },
+          timeoutMs: this.lookupTimeoutMs,
+          label: 'Pixiv 作品详情',
+        },
+      );
+      const data = await res.json().catch(() => null);
+      const body = data?.body;
+      if (!body || !body.illustId) return null;
+      const detail = {
+        id: String(body.illustId || illustId),
+        title: String(body.illustTitle || ''),
+        description: stripHtmlTags(String(body.description || body.illustComment || '')).slice(0, 1200),
+        xRestrict: Number(body.xRestrict ?? 0),
+        restrict: Number(body.restrict ?? 0),
+        illustType: Number(body.illustType ?? 0),
+        sl: Number(body.sl ?? 6),
+        width: Number(body.width),
+        height: Number(body.height),
+        tags: Array.isArray(body.tags?.tags)
+          ? body.tags.tags.map((t) => String(t?.tag || '')).filter(Boolean)
+          : [],
+        urls: {
+          original: typeof body.urls?.original === 'string' ? body.urls.original : '',
+          regular: typeof body.urls?.regular === 'string' ? body.urls.regular : '',
+        },
+      };
+      this.aliasCacheSet(cacheKey, detail);
+      return detail;
+    } catch (err) {
+      this.logger?.debug?.(`[图图] 读取 Pixiv 作品 ${illustId} 失败：${err?.message || err}`);
+      return null;
+    }
+  }
+
+  async resolvePixivArtistForKeyword(rawKeyword) {
+    const keyword = normalizeKeyword(rawKeyword);
+    const stripped = stripGenericModifiers(keyword);
+    if (!stripped || !CHINESE_RE.test(stripped)) return null;
+    const cacheKey = `pixiv-artist-resolve:${stripped.toLowerCase()}`;
+    const cached = this.aliasCacheGet(cacheKey);
+    if (cached !== null) return cached || null;
+    const terms = extractPixivArtistTerms(stripped);
+    for (const term of terms) {
+      const artist = await this.lookupPixivArtist(term);
+      if (!artist) continue;
+      const contextGroups = buildPixivContextGroups(stripped, term);
+      const result = {
+        artist,
+        contextGroups,
+        contextKey: contextGroups.map((group) => group.term).join(','),
+      };
+      this.aliasCacheSet(cacheKey, result);
+      return result;
+    }
+    return null;
+  }
+
+  async searchPixivArtistWorks(rawKeyword, { excludeUrls = new Set() } = {}) {
+    const resolved = await this.resolvePixivArtistForKeyword(rawKeyword);
+    if (!resolved) return [];
+    const { artist, contextGroups, contextKey } = resolved;
+    const scanKey = `pixiv-artist-scan:${artist.id}:${contextKey}`;
+    let state = this.aliasCacheGet(scanKey);
+    if (!state || typeof state.nextIndex !== 'number' || !Array.isArray(state.matches)) {
+      state = { nextIndex: 0, matches: [] };
+    }
+    const exclude = excludeUrls instanceof Set ? excludeUrls : new Set();
+    const hasUnused = () => state.matches.some((candidate) => !exclude.has(candidate.imageUrl));
+    if (!hasUnused()) {
+      const ids = await this.fetchPixivArtistIllustIds(artist.id);
+      let batches = 0;
+      while (
+        state.nextIndex < ids.length &&
+        state.nextIndex < PIXIV_MAX_SCAN &&
+        batches < PIXIV_MAX_BATCHES_PER_CALL &&
+        !hasUnused()
+      ) {
+        const batchIds = ids.slice(state.nextIndex, state.nextIndex + PIXIV_ILLUST_BATCH_SIZE);
+        state.nextIndex += batchIds.length;
+        batches += 1;
+        const details = await Promise.all(batchIds.map((id) => this.fetchPixivIllustDetail(id)));
+        for (const detail of details) {
+          if (!detail) continue;
+          if (detail.xRestrict !== 0 || detail.restrict !== 0 || detail.illustType === 2) continue;
+          if (!Number.isFinite(detail.width) || !Number.isFinite(detail.height)) continue;
+          if (!this.meetsResolution(detail.width, detail.height)) continue;
+          if (!pixivDetailMatchesContext(detail, contextGroups)) continue;
+          const imageUrl = detail.urls?.original;
+          if (!imageUrl || !isSafeHttpUrl(imageUrl)) continue;
+          if (state.matches.some((candidate) => candidate.imageUrl === imageUrl)) continue;
+          state.matches.push({
+            source: 'pixiv',
+            sourceLabel: 'Pixiv 画师',
+            id: detail.id,
+            title: detail.title || `Pixiv ${detail.id}`,
+            imageUrl,
+            pageUrl: `${this.pixivWorksPageUrl}/${detail.id}`,
+            width: detail.width,
+            height: detail.height,
+            fileSize: null,
+            referer: 'https://www.pixiv.net/',
+          });
+        }
+      }
+      this.aliasCacheSet(scanKey, state);
+    }
+    return state.matches.slice();
   }
 
   /**
@@ -1691,6 +2022,10 @@ export class WallpaperFetcher {
       sources.push({ name: 'wallhaven', search: () => this.searchWallhaven(wallQuery, keyword) });
     }
     sources.push({
+      name: 'pixiv-artist',
+      search: () => this.searchPixivArtistWorks(keyword, { excludeUrls: usedUrls }),
+    });
+    sources.push({
       name: 'baidu',
       search: () => this.searchBaiduImages(keyword, resolution.extraVariants),
     });
@@ -1704,7 +2039,8 @@ export class WallpaperFetcher {
       let candidates = [];
       try {
         candidates = await source.search();
-        searchSuccess = true;
+        // 画师匹配是可选增强源：没匹配到画师不算一次成功的网络搜索，避免掩盖其它图片源全部报错
+        if (source.name !== 'pixiv-artist' || candidates.length > 0) searchSuccess = true;
       } catch (err) {
         searchErrors.push(err);
         this.logger?.warn?.(`[图图] ${source.name} 搜索失败：${err?.message || err}`);
@@ -1718,6 +2054,16 @@ export class WallpaperFetcher {
           `[图图] 命中 source=${result.source} keyword=${keyword} size=${result.width}x${result.height} bytes=${result.bytes}`,
         );
         return result;
+      }
+      // 已确认画师时只复用该画师作品，绝不因为画师作品都发过就回退到同名的植物/无关百度结果
+      if (source.name === 'pixiv-artist' && candidates.length > 0 && unseen.length === 0) {
+        const reused = await tryCandidatePool(candidates, { allowUsed: true });
+        if (reused) {
+          this.logger?.info?.(
+            `[图图] 复用画师旧图 source=${reused.source} keyword=${keyword} size=${reused.width}x${reused.height}`,
+          );
+          return reused;
+        }
       }
       fallbackPool.push(...candidates);
     }

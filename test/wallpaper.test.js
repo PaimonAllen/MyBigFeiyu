@@ -1043,3 +1043,123 @@ test('在线译名：萌娘百科↔维基百科交叉校验消歧义，原神 �
   const noContext = await fetcher.lookupKeywordAliases('哥伦比亚', []);
   assert.deepEqual(noContext, ['colombia']);
 });
+
+test('画师名搜索：识别 Pixiv 画师（鬼针草）并按猫娘标签筛选 SFW 作品', async () => {
+  const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mbf-tutu-pixiv-'));
+  const calls = [];
+  const fetchImpl = async (url) => {
+    const u = String(url);
+    calls.push(u);
+    if (u.startsWith('https://websearch.test/search')) {
+      const parsed = new URL(u);
+      assert.match(parsed.searchParams.get('q'), /鬼针草/);
+      return makeRes({
+        textBody:
+          '<html><body><li class="b_algo"><h2><a href="https://www.pixivfind.com/artist/example">鬼针草（Pixiv 6049901）插画师资料</a></h2><p>鬼针草，Pixiv ID 6049901，白丝画师。</p></li></body></html>',
+      });
+    }
+    if (u.startsWith('https://pixiv.test/ajax/user/6049901?')) {
+      return makeRes({
+        jsonBody: { error: false, body: { userId: '6049901', name: '鬼针草', comment: '白丝画师' } },
+      });
+    }
+    if (u.startsWith('https://pixiv.test/ajax/user/6049901/profile/all')) {
+      return makeRes({
+        jsonBody: {
+          error: false,
+          body: { illusts: { '9001': null, '9002': null, '9003': null }, manga: {} },
+        },
+      });
+    }
+    if (u.startsWith('https://pixiv.test/ajax/illust/9001')) {
+      return makeRes({
+        jsonBody: {
+          body: {
+            illustId: '9001',
+            illustTitle: '风景',
+            xRestrict: 0,
+            restrict: 0,
+            illustType: 0,
+            sl: 2,
+            width: 1920,
+            height: 1080,
+            tags: { tags: [{ tag: '風景' }] },
+            description: '',
+            urls: { original: 'https://i.pximg.test/9001.jpg' },
+          },
+        },
+      });
+    }
+    if (u.startsWith('https://pixiv.test/ajax/illust/9002')) {
+      return makeRes({
+        jsonBody: {
+          body: {
+            illustId: '9002',
+            illustTitle: '泳装逍遥猫猫',
+            xRestrict: 0,
+            restrict: 0,
+            illustType: 0,
+            sl: 2,
+            width: 2508,
+            height: 3541,
+            tags: { tags: [{ tag: '猫耳' }, { tag: '水着' }] },
+            description: '',
+            urls: { original: 'https://i.pximg.test/9002.jpg' },
+          },
+        },
+      });
+    }
+    if (u.startsWith('https://pixiv.test/ajax/illust/9003')) {
+      return makeRes({
+        jsonBody: {
+          body: {
+            illustId: '9003',
+            illustTitle: 'R-18',
+            xRestrict: 1,
+            restrict: 0,
+            illustType: 0,
+            sl: 6,
+            width: 2508,
+            height: 3541,
+            tags: { tags: [{ tag: '猫耳' }, { tag: 'R-18' }] },
+            description: '',
+            urls: { original: 'https://i.pximg.test/9003.jpg' },
+          },
+        },
+      });
+    }
+    if (u === 'https://i.pximg.test/9002.jpg') return makeRes({ buffer: pngBuffer(2508, 3541, 77) });
+    if (u.startsWith('https://moegirl.test/') || u.startsWith('https://wiki.test/')) {
+      throw new Error('no wiki artist page');
+    }
+    throw new Error(`unexpected ${u}`);
+  };
+  const fetcher = new WallpaperFetcher({
+    fetchImpl,
+    outDir,
+    random: () => 0,
+    webSearchUrl: 'https://websearch.test/search',
+    pixivAjaxBaseUrl: 'https://pixiv.test/ajax',
+    pixivWorksPageUrl: 'https://pixiv.test/artworks',
+    moegirlApiUrl: 'https://moegirl.test/api.php',
+    moegirlBaseUrl: 'https://moegirl.test',
+    wikipediaApiUrl: 'https://wiki.test/w/api.php',
+    wallhavenApiUrl: 'https://wallhaven.test/api',
+    baiduImagesUrl: 'https://baidu.test/acjson',
+    bingImagesUrl: 'https://bing.test/images',
+  });
+  const result = await fetcher.findImage('鬼针草 猫娘');
+  assert.equal(result.found, true);
+  assert.equal(result.source, 'pixiv');
+  assert.equal(result.sourceLabel, 'Pixiv 画师');
+  assert.equal(result.imageUrl, 'https://i.pximg.test/9002.jpg');
+  assert.equal(result.pageUrl, 'https://pixiv.test/artworks/9002');
+  assert.equal(result.title, '泳装逍遥猫猫');
+  assert.equal(result.width, 2508);
+  assert.equal(result.height, 3541);
+  assert.ok(calls.some((u) => u.startsWith('https://websearch.test/search')));
+  assert.ok(calls.some((u) => u.startsWith('https://pixiv.test/ajax/user/6049901/profile/all')));
+  assert.ok(calls.includes('https://i.pximg.test/9002.jpg'));
+  assert.equal(calls.includes('https://i.pximg.test/9001.jpg'), false); // 风景不匹配猫娘标签
+  assert.equal(calls.includes('https://i.pximg.test/9003.jpg'), false); // R-18 过滤
+});
