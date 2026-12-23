@@ -15,18 +15,20 @@
 | `src/weather.js` | 天气查询（全球/区县/模糊/联网搜索） | Open-Meteo 当前天气 + 今天/明天/后天三天预报；地名解析多级兜底：Open-Meteo 地理编码（含 +市/区/县/州/盟/旗 等模糊后缀与人口/行政级别置信度评分）↔ OpenStreetMap Nominatim（区县级结构化查询「区, 城市」，如 杭州西湖区→西湖区, 杭州；全球城市/Manhattan/涩谷区等）→ 维基百科联网搜索取坐标 → 必应联网搜索返回摘要；「姜堰→姜堰市」等仅补全「市」不提示，其余模糊匹配附小提示；WMO 中文/emoji、风向、日期星期格式化；10 分钟缓存（含未找到结果短缓存） |
 | `src/wallpaper.js` | `/图图` 清晰壁纸搜索与下载 | 中文标签映射为 Wallhaven 英文 tag（星空→starry sky、赛博朋克→cyberpunk 等）；未收录中文词先查萌娘百科（优先，二次元为主，API 摘要 + HTML 信息框外文名/本名）与维基百科（英文 langlinks + 摘要罗马字，支持 converttitles），提取英文名/日文罗马字（长音 ō→ou 兼容 Wallhaven 标签，短名优先、同长度萌娘百科优先）；两站命中消歧义词时结合关键词上下文先定位实体：解析萌娘百科消歧义列表 + 维基百科上下文搜索/消歧义页链接得候选，再逐一到两站交叉校验上下文命中与译名重合（原神 哥伦比亚→哥伦比娅/Columbina），定位成功后才用于 Wallhaven 多候选查询与百度/必应补充英文变体；24 小时证据/译名缓存，无法定位时跳过 Wallhaven 避免错配；画师名搜索：中文词经必应中文网页搜索识别并精确核实 Pixiv 画师账号（如 鬼针草→user 6049901），按其它关键词标签筛选画师 SFW 原创作品（过滤 xRestrict/动图、分辨率不足；猫娘→猫耳/ねこみみ/catgirl 等同义词），作品列表/详情/扫描游标缓存 24 小时；画师已确认时优先复用该画师旧图、不回退同名植物误配；`findImages(keyword,count)` 支持 `/图图N张` 批量（1~10 张，循环调用 findImage 依赖 history 去重，最多 10 张，重复/耗尽即停，返回 results 数组）；多源广度检索：Wallhaven（SFW，先 `atleast=1920x1080` 后 `1280x720`）→ Pixiv 画师 → 百度图片（多查询变体/翻页、修复非法 JSON 转义、按每个查询变体自身关键词过滤标题、按元数据分辨率优先排序）→ 必应图片（strict 过滤与无 adlt 回退）；文件头解析 PNG/JPEG/GIF/WebP/BMP 真实分辨率，优先 1080P+、最低 1280×720 清晰图、≤15MB；每次成功检索保存 `data/image-search/tutu-*.ext` 并写入 `history.json`（URL/SHA-256/关键词/路径），优先跳过已用图片防止重复，候选耗尽才优先复用历史中成功下载过的最久未用图；图片 7 天/100 张清理；候选缓存 5 分钟 |
 | `src/earthquake.js` | `/地震速报` 数据与绘图 | 请求 USGS `summary/all_day.geojson`（2 分钟缓存），按当前时间过滤 24 小时内有效事件并统计总数/M2.5+/M4.5+/M6+/海啸提示/最大震级/TOP5；`buildEarthquakeSvg()` 生成 1200×760 SVG（Natural Earth 110m 陆地轮廓、等距圆柱投影震中气泡按震级着色放大、24 小时逐小时柱状图、统计与 TOP5 面板），懒加载 `sharp` 转 PNG 存 `data/earthquake/` 并清理旧图（24 小时/30 张） |
+| `src/voice.js` | `/唱歌` 翻唱语音编排 | B 站 WBI 签名搜索（spi 指纹 + 首页 Cookie + nav wbi_img，`-412` 自动刷新会话重试一次）按标题打分过滤伴奏/翻唱/AI 版/切片，选原曲高音质完整版（候选失败顺延下一个）；`view` 取 cid、`playurl` 取最高码率音频流下载（≤60MB）→ ffmpeg 从约 20% 处截取约 55s 候选窗口 → 通过 JSON 行协议驱动常驻 Python 工作进程 `scripts/voice/sing_worker.py`（HTDemucs 分离人声/伴奏 → 选人声能量最高 45s 段 → rvc-python RVC v2 换 FeiyuVoice 大肥鱼音色 → 对齐原人声 RMS 后按 0.85 伴奏比例混音、峰值归一/淡入淡出）→ ffmpeg 转 24kHz 单声道 PCM + `silk-wasm` 编码 SILK → 原子写入 `data/voice/cache/<hash>.silk` 与元数据 JSON；同曲命中缓存秒发；全局串行锁 + 子进程超时/崩溃重启/进程树清理；按错误码区分禁用/未就绪/找不到/超时/生成失败 |
 | `src/stickers/sticker-store.js` | 本地表情包目录（多套组）与检索 | 扫描 `STICKER_DIR` 下各子目录 `catalog.json`（也兼容单目录）；按当前人设 `defaultPack`（大肥鱼 286 / 哈基米 188）严格作为首选套组，再做套组/情绪/同义词/标签/场景/语境评分；避开最近用过的；普通关键词只从当前默认套组挑，聊天语境/回复中的旧套组或旧人设自称不会混入其它套组；只有关键词明确命中其它套组（大肥鱼、GPT娘双人、电棍 Otto、超时空辉夜姬、哈基米、奶龙/奶蛙、维维/张维为 VV、瑞了么/瑞幸）才切到对应套组（286 / 36 / 33 / 617 / 188 / 1494 / 433 / 87 张）；`pickMany(query, count, { strictQuery })` 批量挑不重复表情（1~30），带具体关键词时严格只取命中项 |
 | `src/persona.js` | 多预设人设读取与切换 | 默认 `PERSONA_FILE`（大肥鱼），扫描 `bot/persona/*.md` 生成可选人设（跳过 NOTICE/README，支持 `aliases`/`default_stickers`/`avatar`）；按 mtime 热加载；`/修改人设` 选择写入 `data/persona-state.json`（含默认表情包/头像元数据）并同步 `data/active-avatar.png`，跨重启生效 |
 | `src/brain.js` | 平台无关的业务核心 | 会话串行锁 → 访问控制/指令 → 触发判定 → 上下文压缩 → system prompt → 模型 → 解析 `[NO_REPLY]` → 保存历史 |
 | `src/platform/qq-event.js` | QQ SDK 入站消息 → Brain 事件 | 仅支持 `c2c` / `group`；@ 判定；昵称回退；清理 `<@...>` 与附件标记 |
 | `src/platform/reply-limiter.js` | 被动回复次数/时效跟踪 | 每条消息 4 次 / 1 小时上限；业务错误码判定 `isPassiveFallbackError` |
-| `src/platform/qq-runtime.js` | QQ 官方 SDK 接入与出站 | WebSocket/Webhook、middleware 去重/回声过滤、`sendReplyText` 分片 + 被动失败降级主动；`sendReplySticker(s)` 发送单张/逐张批量原始表情文件（官方 `msg_type=7` 单条只能一个 `file_info`，批量按 350ms 间隔逐条原图发送，遇主动消息无权限提前停止） |
+| `src/platform/qq-runtime.js` | QQ 官方 SDK 接入与出站 | WebSocket/Webhook、middleware 去重/回声过滤、`sendReplyText` 分片 + 被动失败降级主动；`sendReplySticker(s)` 发送单张/逐张批量原始表情文件（官方 `msg_type=7` 单条只能一个 `file_info`，批量按 350ms 间隔逐条原图发送，遇主动消息无权限提前停止）；`sendReplyVoice` 发送本地 SILK 语音（MediaFileType.VOICE，同样被动优先 + 失效降级主动 + ReplyLimiter 计数） |
 | `src/app.js` | 依赖装配 | `loadAppEnv` / `createLoggerFromConfig` / `createCoreServices` |
 | `src/index.js` | 正式启动入口 | 校验、打印脱敏摘要、注册 SIGINT/SIGTERM、启动网关 |
 | `scripts/doctor.js` | 配置体检 + 在线测试 | `--online` 测试 OpenCode 与 QQ token；`--models` 列模型 |
 | `scripts/chat-cli.js` | 本地终端聊天 | 仅需 LLM 配置；用 `platform:'cli'` 免 QQ 凭证/白名单 |
 | `scripts/analyze-memory.js` | 手动记忆分析 | `npm run analyze-memory -- --hours N`：立即分析最近 N 小时归档，不推进定时器游标 |
 | `scripts/fetch-nekowhale-stickers.mjs` | 下载本地表情包 | 拉取/刷新 `catalog.json`，按 SHA-1 前缀与字节数校验下载 322 张 GIF 到 `bot/assets/stickers/nekowhale/gif/` |
+| `scripts/setup-voice.ps1` / `scripts/fetch-voice-assets.mjs` / `scripts/voice/sing_worker.py` | `/唱歌` 环境与推理工作进程 | setup 脚本创建 `runtime/voice-venv`（复用基础 Python CUDA torch 或装 cu121 wheel）并调用 fetch 脚本下载 FeiyuVoice-RVC v2 权重/索引（SHA-256 校验）与 HuBERT/RMVPE 基础模型到 gitignored 目录；sing_worker 常驻 stdin/stdout JSON 行协议，stdout 协议与 stderr 日志隔离，加载一次模型后连续处理任务 |
 
 ## 一条消息的处理流程
 
@@ -43,7 +45,7 @@
    ├─ 2. 访问控制：isAllowed() / isOwner()
    │      私聊：open 或 OWNER_OPENID 或 QQ_C2C_ALLOWLIST
    │      群聊：open 或 QQ_GROUP_ALLOWLIST
-   ├─ 3. /菜单 /learn /lessons /reset /ping /status /贴吧笑话 /今日新闻 /今日核爆 /修改人设 /频率 /表情（含 /表情N张 批量原图）/ /瑞了么（随机/批量瑞了么套组）/ /图图（含 /图图N张 批量原图）
+   ├─ 3. /菜单 /learn /lessons /reset /ping /status /贴吧笑话 /今日新闻 /今日核爆 /修改人设 /频率 /表情（含 /表情N张 批量原图）/ /瑞了么（随机/批量瑞了么套组）/ /图图（含 /图图N张 批量原图）/ /唱歌 歌名
    │      （/learn /lessons 与群 /reset 仅主人；/贴吧笑话 用独立系统提示词生成贴吧抽象段子；
    │       /今日新闻、/今日核爆 先由 NewsFetcher 抓取真实 RSS 新闻，再让模型改写并附来源；
    │       /天气 城市名 由 WeatherFetcher 多级解析地名（区县级/Nominatim、模糊匹配、维基/必应联网搜索）并查当前+三天天气后直接格式化回复（不调用模型）；
@@ -51,6 +53,7 @@
    │       /地震速报 由 EarthquakeReporter 拉取 USGS 近24小时地震（2分钟缓存）、统计并绘制 1200×760 震中分布+逐小时柱状图 PNG 到 data/earthquake/，返回文字摘要 + image 富媒体发送；
    │       /表情N张 批量挑 1~30 张（最多 30）→ 返回 stickers 原图数组 → 运行时逐张以原文件 msg_type=7 发送（官方协议不支持一条消息多张原图）；/瑞了么（别名 /瑞了吗 /瑞幸 /ruileme）把关键词映射为「瑞了么 [N张] [关键词]」复用同一套表情检索/批量原图发送逻辑；
    │       /图图N张 关键词（1~10 张）批量调用 findImages 逐张找不同图 → 返回 images 原图数组 → 运行时逐张以 msg_type=7 发送并在日志记录批量图片完成；
+   │       /唱歌 歌名（别名 /点歌 /翻唱 /sing）由 VoiceService 调 B 站搜索下载原曲、ffmpeg 裁剪候选段、常驻 Python 进程（HTDemucs+RVC FeiyuVoice 大肥鱼换声+混音）、silk-wasm 编码并缓存到 data/voice/cache/；返回 { reply, voice }，运行时先发提示文本再用 sendReplyVoice 以 msg_type=7 发送 SILK 语音；
    │       /修改人设 仅主人可切换全局人设（写入 data/persona-state.json，联动默认表情包与本地头像，不清记忆）；
    │       /频率 修改需主人/群主/管理员，按群写入 session.activityLevel）
    ├─ 4. 入站消息写入本地聊天归档（platform != cli）；追加本轮 user 消息（带身份标签）
@@ -74,11 +77,11 @@
          保存；回复写入本地聊天归档，返回 { reply, sticker?, meta }
    │
    ▼
- qq-runtime.sendReplyText() / sendReplySticker()
+ qq-runtime.sendReplyText() / sendReplySticker() / sendReplyVoice()
    ├─ chunkMarkdownText() 按 REPLY_CHUNK_LIMIT 切分；超过 REPLY_MAX_CHUNKS 截断并标记“…（未完）”
    ├─ 文本优先带 msgId 被动回复；ReplyLimiter 达 4 次/过期则去掉 msgId 改主动消息
-   ├─ 表情包用 bot.sendImage()（媒体上传 + msg_type=7 富媒体消息），与文本共用 4 次被动额度；
-   │   上传缓存按 (MD5, scope, targetId, IMAGE) 复用 file_info（含 GIF）
+   ├─ 表情包用 bot.sendImage()、语音用 bot.sendVoice()（媒体上传 + msg_type=7 富媒体消息），与文本共用 4 次被动额度；
+   │   上传缓存按 (MD5, scope, targetId, IMAGE/VOICE) 复用 file_info（含 GIF / SILK）
    ├─ 发送失败且为被动时效/次数错误（40034005/40034024/40034128/304103）→ 自动去掉 msgId 重发
    └─ SDK 自动为同一 msgId 递增 msg_seq，避免被平台去重
 ```
@@ -182,7 +185,8 @@
 | `test/memory-analyzer.test.js` | 增量游标、按会话更新摘要与经验、纯文本兜底、失败保留旧摘要、关闭自我改进 |
 | `test/opencode-client.test.js` | URL 解析、请求体、401/404/429/500/网络/超时/取消、listModels |
 | `test/qq-event.test.js` | SDK 事件字段映射、@ 判定、附件、机器人标记、不支持类型 |
-| `test/qq-send.test.js` | 文本分片发送、被动降级、限制、截断标记；表情包被动/降级/限额发送；`sendReplyStickers` 逐张原图批量发送、间隔、失败继续与无主动权限提前停止 |
-| `test/brain.test.js` | 私聊/群聊/别名/@、chime random/llm、冷却/上限/最短长度、`/频率` 六档（含新增极低档）与自动接话联动、`/菜单`、`/贴吧笑话`、`/今日新闻`、`/今日核爆 [关键词]`、`/天气`（城市查询/别名/用法/找不到/接口失败/群聊可用）、`/图图`（关键词/批量N张1~10/别名/用法/未找到/失败容错）、`/地震速报`（摘要/图片/别名/失败容错）、`/修改人设`（哈基米/默认/权限/持久化/默认表情包与本地头像联动）、`/表情N张` 批量原图数组/数量上限/关键词严格匹配、`/瑞了么` 随机/别名/批量原图、`[NO_REPLY]`、摘要、指令、归档、`/learn`、`/表情`（含哈基米/大肥鱼/电棍/超时空辉夜姬/奶龙/维维/瑞了么套组）与 `[表情:关键词]` 挑图、错误提示限频、CLI、并发串行 |
+| `test/qq-send.test.js` | 文本分片发送、被动降级、限制、截断标记；表情包被动/降级/限额发送；`sendReplyStickers` 逐张原图批量发送、间隔、失败继续与无主动权限提前停止；`sendReplyVoice` 语音被动/限额/降级/失败 |
+| `test/voice.test.js` | B 站时长解析/标题清理/候选排序（过滤伴奏翻唱切片等）/裁剪起点/缓存键；WBI 指纹 Cookie 与签名搜索；VoiceService 搜索→下载→换声→SILK 缓存完整流程、重复命中缓存、首个候选失败切换下一个、无结果/环境缺失/换声失败错误码 |
+| `test/brain.test.js` | 私聊/群聊/别名/@、chime random/llm、冷却/上限/最短长度、`/频率` 六档（含新增极低档）与自动接话联动、`/菜单`、`/贴吧笑话`、`/今日新闻`、`/今日核爆 [关键词]`、`/天气`（城市查询/别名/用法/找不到/接口失败/群聊可用）、`/图图`（关键词/批量N张1~10/别名/用法/未找到/失败容错）、`/唱歌`（无歌名用法/成功返回文本+voice/缓存提示/功能关闭/找不到/未就绪/超时/其他错误/不进会话）/别名 `/点歌`、`/地震速报`（摘要/图片/别名/失败容错）、`/修改人设`（哈基米/默认/权限/持久化/默认表情包与本地头像联动）、`/表情N张` 批量原图数组/数量上限/关键词严格匹配、`/瑞了么` 随机/别名/批量原图、`[NO_REPLY]`、摘要、指令、归档、`/learn`、`/表情`（含哈基米/大肥鱼/电棍/超时空辉夜姬/奶龙/维维/瑞了么套组）与 `[表情:关键词]` 挑图、错误提示限频、CLI、并发串行 |
 
 后续如果平台字段或 SDK 行为变化，优先补对应离线用例，再用 `npm run doctor -- --online` 与真实机器人冒烟。

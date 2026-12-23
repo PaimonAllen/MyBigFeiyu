@@ -7,6 +7,8 @@
 # Node
 node_modules/
 npm-debug.log*
+__pycache__/
+*.pyc
 
 # GitHub 不适合放约 943MB 的上游 WebM 动作包：完整动画按需用
 # scripts/fetch-big-blue-fish-animations.ps1 下载到本地（断点续传）
@@ -28,6 +30,9 @@ npm-debug.log*
 
 # 瑞了么（瑞幸联动表情包合集）87 张，媒体本地保存、不随仓库分发
 /bot/assets/stickers/ruileme/media/
+
+# 大肥鱼 RVC 翻唱语音模型权重（约 87MB，含授权限制；本地按需下载，不随仓库分发）
+/bot/assets/voice/models/
 
 # 本地运行时与日志
 /data/

@@ -11,6 +11,7 @@ import { WeatherFetcher } from './weather.js';
 import { WallpaperFetcher } from './wallpaper.js';
 import { EarthquakeReporter } from './earthquake.js';
 import { PersonaStore } from './persona.js';
+import { VoiceService } from './voice.js';
 import { BigFeiyuBrain } from './brain.js';
 
 export function loadAppEnv({ rootDir = ROOT_DIR, env = process.env } = {}) {
@@ -63,6 +64,20 @@ export function createCoreServices({ config, logger }) {
     outDir: path.join(config.dataDir, 'earthquake'),
     landGeoJsonPath: path.join(config.rootDir, 'bot', 'assets', 'geo', 'ne_110m_land.geojson'),
   });
+  const voice = config.voice?.enabled
+    ? new VoiceService({
+        logger,
+        outDir: config.voice.dataDir,
+        pythonPath: config.voice.pythonPath,
+        workerScript: config.voice.workerScript,
+        modelPath: config.voice.modelPath,
+        indexPath: config.voice.indexPath,
+        device: config.voice.device,
+        maxSeconds: config.voice.maxSeconds,
+        timeoutMs: config.voice.timeoutMs,
+        ffmpegPath: config.voice.ffmpegPath,
+      })
+    : null;
   const brain = new BigFeiyuBrain({
     config,
     llm,
@@ -75,6 +90,7 @@ export function createCoreServices({ config, logger }) {
     weather,
     wallpaper,
     earthquake,
+    voice,
   });
   const memoryAnalyzer = new MemoryAnalyzer({
     config,
@@ -83,5 +99,5 @@ export function createCoreServices({ config, logger }) {
     sessions,
     logger,
   });
-  return { llm, sessions, chatArchive, memoryAnalyzer, personaStore, stickers, news, weather, wallpaper, earthquake, brain };
+  return { llm, sessions, chatArchive, memoryAnalyzer, personaStore, stickers, news, weather, wallpaper, earthquake, voice, brain };
 }

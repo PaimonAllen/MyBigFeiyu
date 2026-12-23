@@ -18,6 +18,8 @@
   },
   "dependencies": {
     "@tencent-connect/qqbot-nodejs": "^1.1.0",
-    "sharp": "^0.35.6"
+    "mpg123-decoder": "^1.0.3",
+    "sharp": "^0.35.6",
+    "silk-wasm": "^3.7.1"
   }
 }

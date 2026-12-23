@@ -2017,3 +2017,132 @@ test('关闭表情包时：提示词不提供标记能力，模型误写标记�
   const cmd = await brain.handle(c2cEvent('/表情'));
   assert.match(cmd.reply, /表情包还没准备好/);
 });
+
+test('指令：/唱歌 与别名 /点歌 解析', () => {
+  assert.deepEqual(parseCommand('/唱歌 雨爱 杨丞琳'), { name: 'sing', rest: '雨爱 杨丞琳' });
+  assert.deepEqual(parseCommand('/点歌 晴天'), { name: 'sing', rest: '晴天' });
+  assert.deepEqual(parseCommand('/sing 后来'), { name: 'sing', rest: '后来' });
+});
+
+test('指令：/唱歌 无歌名给出用法，不调用语音服务', async () => {
+  let calls = 0;
+  const voice = {
+    async sing() {
+      calls += 1;
+      return { path: '/tmp/x.silk' };
+    },
+  };
+  const { brain } = makeBrain({ voice });
+  const usage = await brain.handle(c2cEvent('/唱歌'));
+  assert.equal(usage.meta.command, 'sing');
+  assert.equal(usage.meta.usage, true);
+  assert.match(usage.reply, /用法：\/唱歌 歌名/);
+  assert.equal(usage.voice, undefined);
+  assert.equal(calls, 0);
+});
+
+test('指令：/唱歌 调用语音服务并返回文本+语音路径，缓存命中提示', async () => {
+  const requests = [];
+  const voice = {
+    async sing(song, options) {
+      requests.push({ song, hasSignal: Boolean(options?.signal) });
+      return {
+        path: 'C:/data/voice/cache/abc.silk',
+        title: '雨爱 杨丞琳 无损',
+        artist: '音乐小铁匠',
+        bvid: 'BV1test',
+        durationSec: 44.98,
+        cached: false,
+      };
+    },
+  };
+  const { brain, llm: fake, sessions } = makeBrain({ voice });
+  const result = await brain.handle(c2cEvent('/唱歌   雨爱    杨丞琳 '));
+  assert.equal(fake.chatCalls().length, 0);
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].song, '雨爱 杨丞琳');
+  assert.equal(result.meta.command, 'sing');
+  assert.equal(result.meta.song, '雨爱 杨丞琳');
+  assert.equal(result.meta.cached, false);
+  assert.equal(result.meta.bvid, 'BV1test');
+  assert.match(result.reply, /大肥鱼翻唱《雨爱 杨丞琳》/);
+  assert.match(result.reply, /约 45 秒/);
+  assert.equal(result.voice.path, 'C:/data/voice/cache/abc.silk');
+  assert.equal(result.voice.durationSec, 45);
+  assert.equal(result.voice.cached, false);
+  assert.equal(result.voice.bvid, 'BV1test');
+  assert.equal(result.voice.name, '大肥鱼翻唱-雨爱 杨丞琳');
+
+  const session = await sessions.load('c2c', 'owner-1');
+  assert.equal(session.messages.length, 0); // 指令不写入聊天上下文
+
+  const cachedVoice = {
+    async sing() {
+      return {
+        path: 'C:/data/voice/cache/abc.silk',
+        title: '雨爱',
+        artist: '杨丞琳',
+        bvid: 'BV1test',
+        durationSec: 45,
+        cached: true,
+      };
+    },
+  };
+  const cachedBrain = makeBrain({ voice: cachedVoice }).brain;
+  const cached = await cachedBrain.handle(groupEvent('/唱歌 雨爱'));
+  assert.equal(cached.meta.cached, true);
+  assert.equal(cached.voice.cached, true);
+  assert.match(cached.reply, /缓存版/);
+});
+
+test('指令：/唱歌 关闭时友好提示；找不到/未就绪/超时/其他错误分别回复', async () => {
+  const disabled = makeBrain({
+    env: { VOICE_ENABLED: 'false' },
+    voice: { async sing() { throw new Error('should not call'); } },
+  }).brain;
+  const disabledResult = await disabled.handle(c2cEvent('/唱歌 雨爱'));
+  assert.equal(disabledResult.meta.command, 'sing');
+  assert.equal(disabledResult.meta.disabled, true);
+  assert.match(disabledResult.reply, /唱歌功能现在没开/);
+
+  const makeErrorBrain = (code) =>
+    makeBrain({
+      voice: {
+        async sing() {
+          const err = new Error(`simulated ${code}`);
+          err.code = code;
+          throw err;
+        },
+      },
+    }).brain;
+
+  const notFound = await makeErrorBrain('NOT_FOUND').handle(c2cEvent('/唱歌 不存在的歌'));
+  assert.equal(notFound.meta.found, false);
+  assert.match(notFound.reply, /没找到《不存在的歌》/);
+
+  const unavailable = await makeErrorBrain('VOICE_UNAVAILABLE').handle(c2cEvent('/唱歌 雨爱'));
+  assert.equal(unavailable.meta.error, true);
+  assert.match(unavailable.reply, /声卡还没装好/);
+
+  const timeout = await makeErrorBrain('TIMEOUT').handle(c2cEvent('/唱歌 雨爱'));
+  assert.equal(timeout.meta.error, true);
+  assert.match(timeout.reply, /唱得有点久/);
+
+  const other = await makeErrorBrain('WORKER_FAILED').handle(c2cEvent('/唱歌 雨爱'));
+  assert.equal(other.meta.error, true);
+  assert.match(other.reply, /这次没唱好/);
+});
+
+test('指令菜单与状态展示 /唱歌 与翻唱语音', async () => {
+  const voice = {
+    async sing() {
+      return { path: '/tmp/a.silk', durationSec: 45, cached: true };
+    },
+  };
+  const { brain } = makeBrain({ voice });
+  const menu = await brain.handle(c2cEvent('/菜单'));
+  assert.match(menu.reply, /\/唱歌 <歌名>/);
+  assert.match(menu.reply, /大肥鱼声线翻唱/);
+  const status = await brain.handle(c2cEvent('/status'));
+  assert.match(status.reply, /翻唱语音：开/);
+});

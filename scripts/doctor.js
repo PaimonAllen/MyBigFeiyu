@@ -139,6 +139,24 @@ async function main() {
   console.log(
     `       表情包：${config.stickerEnabled ? `开 → ${config.stickerDir}（自动扫描各套组子目录）` : '关'}（大肥鱼 GIF 缺失时运行 node scripts/fetch-nekowhale-stickers.mjs）`,
   );
+  if (!config.voice.enabled) {
+    console.log('       翻唱语音（/唱歌）：关（VOICE_ENABLED=false）');
+  } else {
+    const voiceMissing = [];
+    if (!fs.existsSync(config.voice.pythonPath)) voiceMissing.push('Python 虚拟环境');
+    if (!fs.existsSync(config.voice.workerScript)) voiceMissing.push('sing_worker.py');
+    if (!fs.existsSync(config.voice.modelPath)) voiceMissing.push('FeiyuVoice-RVC-v2.pth');
+    if (!fs.existsSync(config.voice.indexPath)) voiceMissing.push('FeiyuVoice-RVC-v1.index');
+    if (voiceMissing.length === 0) {
+      console.log(
+        `       翻唱语音（/唱歌）：开 → 模型=${path.basename(config.voice.modelPath)}，设备=${config.voice.device}，最长=${config.voice.maxSeconds}s，缓存=${config.voice.dataDir}`,
+      );
+    } else {
+      console.log(
+        `       翻唱语音（/唱歌）：未就绪（缺少 ${voiceMissing.join(' / ')}；需要时运行 scripts/setup-voice.ps1，或设 VOICE_ENABLED=false 关闭）`,
+      );
+    }
+  }
 
   console.log('\n访问控制与群聊');
   console.log(`       私聊：${config.qq.c2cMode}${config.qq.c2cAllowlist.length ? `（白名单 ${config.qq.c2cAllowlist.length} 个）` : '（白名单为空）'}`);

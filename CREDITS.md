@@ -133,12 +133,29 @@ MyBigFeiyu 站在开源社区和官方 SDK 的肩膀上。这里列出实际使�
   - **仅限个人非商业本地使用**；媒体文件 `bot/assets/stickers/ruileme/media/` 已被 `.gitignore` 忽略，不随 Git 仓库分发；如权利人要求可删除对应目录/文件。
   - 详细来源与使用说明见 [`bot/assets/stickers/ruileme/ATTRIBUTION.md`](bot/assets/stickers/ruileme/ATTRIBUTION.md)。
 
-## 11. 历史版本与调研时参考过的项目
+## 11. 大肥鱼翻唱语音（/唱歌）：FeiyuVoice-RVC 声库与推理栈
+
+- **功能**：`/唱歌 <歌名>` 使用大肥鱼音色翻唱约 45 秒；流程为 B 站公开搜索/播放接口按需取得原曲音频（WBI 签名 + 指纹 Cookie）→ `HTDemucs` 分离人声/伴奏 → RVC v2 换成大肥鱼声线 → 混音 → `silk-wasm` 编码为 SILK 后经 QQ 官方语音消息发送；生成结果缓存在 gitignored 的 `data/voice/cache/`。
+- **音色声库**：**[Esmerubphire/FeiyuVoice-RVC](https://huggingface.co/Esmerubphire/FeiyuVoice-RVC)**（Hugging Face / ModelScope 镜像）
+  - 使用文件：`FeiyuVoice-RVC-v2.pth`（W61，55,172,901 字节，SHA-256 `53a0b3aa0482a327e01281a91566a3ffc04ca8dd8c9b1d2d82b4927cfb981445`）与 `FeiyuVoice-RVC-v1.index`（32,004,419 字节，SHA-256 `3821de84cf7ad3e2be40475ee06c261da03be25b0583e571f568da2658a0732a`），权重与索引**未修改**。
+  - **原始音频素材 / 训练授权**：B 站 UP 主 **星落落_oi**（<https://space.bilibili.com/30584746/>）；声库 README/COPYRIGHT 声明训练素材已取得原 UP 主授权同意用于本项目声库训练。
+  - **许可与限制**：模型仓库采用自定义 `feiyuvoice-distribution-notice`（见 [`NOTICE.md`](https://huggingface.co/Esmerubphire/FeiyuVoice-RVC/blob/main/NOTICE.md) 与 [`COPYRIGHT.md`](https://huggingface.co/Esmerubphire/FeiyuVoice-RVC/blob/main/COPYRIGHT.md)）：**不授予统一开源或商业使用许可**；本项目仅在本地个人非商业娱乐场景使用，不随 Git 分发权重；如再分发须遵循原发布说明并保留署名。原始音频及其中作品权利归各自权利人所有。
+  - **参考调音**：模型卡推荐 RMVPE、pitch 0、index 0.3、protect 0.33、volume envelope 1.0；参考视频 B 站 **BV1Baxj61ESa《【AI翻唱】雨爱（司凤版）· 大鲸鱼版》**（UP 主 美味的肥鱼饭团，音频二创来源 BV1faak6AEzm、原唱杨丞琳）仅用于确认音色风格，本项目未下载/再分发该视频音频。
+  - 权重与基础模型下载脚本：`scripts/fetch-voice-assets.mjs`（校验 SHA-256），本地路径 `bot/assets/voice/models/feiyu/` 已被 `.gitignore` 忽略；说明见 [`bot/assets/voice/ATTRIBUTION.md`](bot/assets/voice/ATTRIBUTION.md)。
+- **推理依赖（安装在 gitignored 的 `runtime/voice-venv/`，不随仓库分发）**：
+  - **[HTDemucs / demucs](https://github.com/facebookresearch/demucs)**（MIT，© Meta / Alexandre Défossez）：分离人声与伴奏；`htdemucs` 权重由 demucs 首次运行时从 Hugging Face `adefossez/HTDemucs` 缓存下载（约 84MB），不随本仓库提交。
+  - **[rvc-python](https://pypi.org/project/rvc-python/) 0.1.5** 及 RVC 基础模型 `hubert_base.pt` / `rmvpe.pt`（来自 Hugging Face `Daswer123/RVC_Base`）、`fairseq==0.12.2`、`faiss-cpu==1.7.3`、`librosa`、`torchcrepe`、`praat-parselmouth`、`pyworld`、`soundfile`、`soxr`、`scipy`、`numpy` 等：遵循各自上游开源许可；仅安装在本机隔离环境。
+  - **PyTorch 2.3.1+cu121 / torchaudio 2.3.1+cu121**：BSD 风格许可，复用本机已有的 CUDA Python 环境（或由 `scripts/setup-voice.ps1` 安装官方 cu121 wheel）。
+  - **`silk-wasm` 3.7.1、`mpg123-decoder` 1.0.3**（npm）：MIT，SILK 编码与可选音频解码。
+- **歌曲源音频**：通过 B 站公开搜索/播放接口按需下载，用于本地即时翻唱；歌曲、录音与 MV 版权归原唱片公司、歌手、词曲作者及上传者所有，本项目不随仓库分发源音频；如需清除缓存可删除 `data/voice/`。
+- **与其他声库的关系**：调研阶段也参考过公开的 [HermitST/dafeiyu-rvc](https://github.com/HermitST/dafeiyu-rvc)（CC BY-NC 4.0，RVC v2 48k 演唱模型）与 [Esmerubphire/astrbot_plugin_feiyu_voice](https://github.com/Esmerubphire/astrbot_plugin_feiyu_voice) 的集成思路；最终选用 FeiyuVoice-RVC 声库及上述自建 Node+Python 工作进程实现，未复制上述仓库代码。
+
+## 12. 历史版本与调研时参考过的项目
 
 - [whyever77/dafeiyu-astrbot](https://github.com/whyever77/dafeiyu-astrbot)（MIT，Copyright (c) 2026 dafeiyu-astrbot contributors）：本仓库 v0.1 版本的人设曾改编自其 `persona/大肥鱼-人格.md`（v2.1）并保留参考；**当前人设已整体切换为上面的 Bai-Cute 蓝色大肥鱼人设**。旧文本与旧快照仅留在 Git 历史中，许可原文仍保存在 [`third_party/licenses/whyever77-dafeiyu-astrbot-LICENSE.txt`](third_party/licenses/whyever77-dafeiyu-astrbot-LICENSE.txt)。上游参考的角色设定作者 YunYueSama（<https://github.com/YunYueSama/codex-deepseek-pet>）亦在此致谢。
 - 选型调研阶段参考过（未复制代码）：[aureth-labs/dsh-aurabot](https://github.com/aureth-labs/dsh-aurabot)、[zou-hong-run/dafeiyu-qqbot](https://github.com/zou-hong-run/dafeiyu-qqbot)、[AstrBotDevs/AstrBot](https://github.com/AstrBotDevs/AstrBot)。
 
-## 12. 许可汇总
+## 13. 许可汇总
 
 | 范围 | 许可 | 说明 |
 |---|---|---|
@@ -158,6 +175,9 @@ MyBigFeiyu 站在开源社区和官方 SDK 的肩膀上。这里列出实际使�
 | `@tencent-connect/qqbot-nodejs`（npm 依赖） | MIT，© 2026 Tencent Connect | 通过 npm 安装，不随仓库源码分发 |
 | `sharp`（npm 依赖，`/地震速报` SVG→PNG 绘图） | Apache-2.0，© 2013 Lovell Fuller 及贡献者（含 libvips 等依赖，按其各自许可） | 通过 npm 安装，不随仓库源码分发 |
 | `bot/assets/geo/ne_110m_land.geojson`（世界陆地轮廓） | Public Domain（Natural Earth） | 来自 Natural Earth 1:110m land，详见 `bot/assets/geo/NOTICE.md`；用于 `/地震速报` 地图绘制 |
+| `FeiyuVoice-RVC-v2.pth` / `FeiyuVoice-RVC-v1.index`（`/唱歌` 大肥鱼音色声库，本地下载不随 Git 分发） | 自定义 `feiyuvoice-distribution-notice`：**无统一开源/商业许可，仅限个人非商业使用并需保留署名**；原始素材来自 B 站 星落落_oi（已获训练授权） | 来自 `Esmerubphire/FeiyuVoice-RVC`；参数 RMVPE / pitch 0 / index 0.3 / protect 0.33；详见 `bot/assets/voice/ATTRIBUTION.md` 与模型 `NOTICE.md`/`COPYRIGHT.md`；媒体/权重不随 Git 分发；源歌曲音频版权归原权利人所有，仅按需缓存于 `data/voice/` |
+| `silk-wasm`、`mpg123-decoder`（npm 依赖） | MIT | 通过 npm 安装；SILK 语音编码与可选音频解码 |
+| Python 翻唱推理环境（`runtime/voice-venv/`，gitignore）：demucs、rvc-python、fairseq、faiss-cpu、librosa 等 | 各上游开源许可（demucs 为 MIT）；HTDemucs 权重与 HuBERT/RMVPE 基础模型按各自上游条款使用 | 仅在本机安装与下载，不随 Git 分发；见 `scripts/setup-voice.ps1` 与 `scripts/fetch-voice-assets.mjs` |
 | `/地震速报` 地震数据（USGS `summary/all_day.geojson`） | 美国政府公开数据 / Public Domain（USGS Earthquake Hazards Program） | 实时通过 HTTPS 拉取近 24 小时全球地震，仅 2 分钟内存缓存，不存储离线地震数据；速报图保存在 gitignored 的 `data/earthquake/` 并自动清理 |
 | 天气数据（`/天气` 命令实时查询） | Open-Meteo 免费 API（CC BY 4.0）；地名兜底：OpenStreetMap Nominatim（© OpenStreetMap contributors，ODbL）、维基百科（CC BY-SA）；必应搜索结果摘要 | 通过 HTTPS 实时查询，不存储离线数据；回复保留「数据来源：Open-Meteo」署名，联网搜索定位时在回复中注明维基百科/必应；Nominatim 请求带项目 User-Agent 并限制在查询失败兜底时调用 |
 | `/图图` 图片搜索结果（Wallhaven / 百度图片 / 必应图片）与中文译名查询 | 搜索接口与检索到的图片版权归各平台及原作者所有；译名查询参考萌娘百科（优先，二次元为主）与维基百科公开条目（维基百科 CC BY-SA）；本项目仅个人非商业下载转发 | 通过公开接口/网页按准确标签与关键词联网检索清晰壁纸图片并校验分辨率；萌娘百科/维基百科仅提取英文名/罗马字译名用于检索且缓存 24 小时，消歧义词会交叉核对两站词条与关键词上下文、不存储百科正文；画师名会查必应中文网页核实 Pixiv 画师并按画师公开作品列表/标签筛选 SFW 插画（版权归画师/权利人所有，附作品页链接）；每次检索保存图片与 `history.json` 用于避免重复，图片仅保存在 gitignored 的 `data/image-search/`（7 天/100 张自动清理），回复附带来源页面链接 |
@@ -165,13 +185,13 @@ MyBigFeiyu 站在开源社区和官方 SDK 的肩膀上。这里列出实际使�
 
 > 说明：MITNC-1.0 是**源码可见的社区许可**，不是 OSI 认证的开源许可；其第 2 节仅排除 Anthropic/Claude 相关主体，不影响其他个人/项目按许可使用。若你不接受该条款，请删除 `bot/assets/big-blue-fish/` 与 `bot/assets/avatar.png`，并把人设文件替换为你自己的原创文本；核心机器人代码仍为 MIT。
 
-## 13. 附加人设：哈基米（Gemini 拟人态 · 紫猫猫娘）
+## 14. 附加人设：哈基米（Gemini 拟人态 · 紫猫猫娘）
 
 - `bot/persona/hachimi.md` 为项目使用者提供的自定义角色人设（Gemini 拟人化紫猫猫娘「哈基米」，蓝紫渐变长发、猫耳猫尾、异色瞳、星形发饰、深蓝紫白星辰服饰），通过 `/修改人设 哈基米` 切换；默认人设仍是蓝色大肥鱼（Bai-Cute）。
 - frontmatter 中 `default_stickers: 哈基米`、`avatar: bot/assets/personas/hachimi/avatar.png`，切换人设时默认表情套组与本地形象头像一起切换（同步到 `data/active-avatar.png`），不清空记忆/归档/活跃度；QQ 资料头像仍需在开放平台手动上传。
 - 人设补充的外观描述参考萌娘百科「Gemini娘」与 ZipZipPipe 原设、`StevenYang37/dsh-gemini-cat-theme` 立绘；`bot/persona/hachimi.md` 其余原始提示词由项目使用者提供。
 
-## 14. 修改声明
+## 15. 修改声明
 
 - 本仓库对 MIT / MITNC 项目的引用均保留了版权与许可声明（本文件 + `third_party/licenses/` + `bot/assets/big-blue-fish/licenses/` + 源码头注释）。
 - 我们自己的修改：独立 Node.js 架构、OpenCode 客户端、会话记忆与摘要、群聊触发与自动接话、聊天归档与每小时记忆分析、本地表情包检索与富媒体发送、诊断与 CLI 工具、人设的 QQ 场景改写、头像去底合成等，详见仓库 Git 历史。

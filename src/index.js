@@ -36,9 +36,10 @@ export async function main() {
 
   let runtime;
   let analyzer = null;
+  let services = null;
   try {
-    const services = createCoreServices({ config, logger });
-    const { personaStore, brain, memoryAnalyzer, stickers } = services;
+    services = createCoreServices({ config, logger });
+    const { personaStore, brain, memoryAnalyzer, stickers, voice } = services;
     analyzer = memoryAnalyzer;
     const persona = await personaStore.get();
     logger.info(`人格「${persona.name}」加载成功${persona.version ? `（${persona.version}）` : ''}，正文 ${persona.body.length} 字`);
@@ -51,6 +52,18 @@ export async function main() {
       );
     } else {
       logger.info('[sticker] 表情包功能已关闭（STICKER_ENABLED=false）');
+    }
+    if (config.voice.enabled && voice) {
+      try {
+        voice.assertAvailable();
+        logger.info(
+          `[voice] 翻唱语音就绪：模型=${path.basename(config.voice.modelPath)}，时长上限=${config.voice.maxSeconds}s，设备=${config.voice.device}，缓存目录=${config.voice.dataDir}`,
+        );
+      } catch (err) {
+        logger.warn(`[voice] 翻唱语音暂不可用：${err?.message || err}`);
+      }
+    } else {
+      logger.info('[voice] 翻唱语音功能已关闭（VOICE_ENABLED=false）');
     }
     runtime = createQqRuntime({ config, brain, logger });
     analyzer.start();
@@ -71,6 +84,7 @@ export async function main() {
     try {
       ac.abort();
       analyzer?.stop();
+      services?.voice?.stop?.();
       runtime.stop();
     } catch {
       // 忽略停止过程中的次生错误

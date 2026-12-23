@@ -59,6 +59,10 @@ const COMMAND_ALIASES = new Map([
   ['tutu', 'tutu'],
   ['找图', 'tutu'],
   ['壁纸', 'tutu'],
+  ['唱歌', 'sing'],
+  ['点歌', 'sing'],
+  ['翻唱', 'sing'],
+  ['sing', 'sing'],
   ['地震速报', 'earthquake'],
   ['地震', 'earthquake'],
   ['地震信息', 'earthquake'],
@@ -151,6 +155,7 @@ export class BigFeiyuBrain {
     weather = null,
     wallpaper = null,
     earthquake = null,
+    voice = null,
     now = () => new Date(),
     clock = () => Date.now(),
     random = Math.random,
@@ -169,6 +174,7 @@ export class BigFeiyuBrain {
     this.weather = weather;
     this.wallpaper = wallpaper;
     this.earthquake = earthquake;
+    this.voice = voice;
     this.now = now;
     this.clock = clock;
     this.random = random;
@@ -475,8 +481,8 @@ export class BigFeiyuBrain {
     const defaultPack = this.defaultStickerPackFor(persona);
     lines.push(
       this.stickersAvailable()
-        ? '- 你的实际能力：可以收发文字消息，也能通过程序发送本地表情包（蓝色大肥鱼、哈基米/Gemini猫猫娘、奶龙/奶蛙、维维/张维为VV、GPT娘、电棍、超时空辉夜姬、瑞了么等 GIF/梗图），靠对话与下方记忆思考。没有语音、QQ 空间、可自由调用的联网搜索、查看图片/视频或操作设备等工具（/天气、/今日新闻、/今日核爆、/图图、/地震速报 等指令由程序联网查询后返回）；不要声称做了这些事，也不要假装自己画了表情包或发了别的图片。'
-        : '- 你的实际能力：只能收发纯文本消息（可使用普通 emoji 或颜文字），靠对话与下方记忆思考。没有语音、图片、QQ 空间、可自由调用的联网搜索、查看图片/视频或操作设备等工具；不要声称做了这些事。',
+        ? `- 你的实际能力：可以收发文字消息，也能通过程序发送本地表情包（蓝色大肥鱼、哈基米/Gemini猫猫娘、奶龙/奶蛙、维维/张维为VV、GPT娘、电棍、超时空辉夜姬、瑞了么等 GIF/梗图），靠对话与下方记忆思考。不能自己直接调用联网搜索、查看图片/视频、发送语音或操作设备等工具（/天气、/今日新闻、/今日核爆、/图图、/地震速报${this.config.voice?.enabled && this.voice ? '、/唱歌 歌名（程序生成并发送大肥鱼翻唱语音）' : ''} 等指令由程序联网查询或合成后返回）；不要声称做了这些事，也不要假装自己画了表情包、发了别的图片或凭空发了语音。`
+        : `- 你的实际能力：只能收发纯文本消息（可使用普通 emoji 或颜文字），靠对话与下方记忆思考。没有语音、图片、QQ 空间、可自由调用的联网搜索、查看图片/视频或操作设备等工具${this.config.voice?.enabled && this.voice ? '（/唱歌 歌名 指令由程序生成并发送大肥鱼翻唱语音）' : ''}；不要声称做了这些事。`,
       `- 长期记忆摘要（程序保存，来自更早的对话；自然使用，不要逐条复述，也不要当作本轮新消息）：\n${session.summary || '（暂无）'}`,
     );
     if (this.stickersAvailable()) {
@@ -534,6 +540,7 @@ export class BigFeiyuBrain {
       '/今日核爆 [关键词] — 自动扒一条 AI 进展新闻（可带关键词检索，如 /今日核爆 OpenAI、/今日核爆 机器人），用「新智元 / 核弹瘫坐」的夸张整活风格改写（附真实来源）',
       '/天气 城市名 — 查询全球城市/区县当前天气与今天/明天/后天预报（支持模糊匹配与联网搜索兜底，如 /天气 北京、/天气 杭州西湖区、/天气 姜堰；也支持 /weather 城市名）',
       '/图图 <关键词> — 联网搜索并推送清晰壁纸图（中文标签/角色名先查萌娘百科与维基百科交叉校验译名并消歧义；画师名自动识别 Pixiv 画师并按标签筛选其 SFW 作品；再搜 Wallhaven/百度/必应图片；清晰度优先 1080P+、至少 720P；每次检索自动保存并尽量不重复；支持 /图图3张 鬼针草 一次发多张（1~10 张），如 /图图 星空 4K、/图图 原神 哥伦比亚、/图图 鬼针草 猫娘、/图图 芙宁娜 coser、/图图 超时空辉夜姬）',
+      '/唱歌 <歌名> [歌手] — 用可爱的大肥鱼声线翻唱一段副歌语音（B 站找原曲音频 → 分离人声 → RVC 换声 → 混音）约 45 秒；首次生成需等待十几秒，同曲之后直接发缓存语音，如 /唱歌 雨爱 杨丞琳、/唱歌 晴天',
       '/地震速报 — 获取过去 24 小时全球地震信息（USGS），绘制全球震中分布图 + 逐小时统计图并推送（如 /地震速报、/地震）',
       '/修改人设 [人设名] — 主人专用：查看/切换机器人人设（默认大肥鱼；/修改人设 哈基米 切换为哈基米并同步默认表情包与本地形象；/修改人设 默认 还原大肥鱼；不清空记忆）',
       '/reset — 清空当前会话上下文与记忆摘要（保留经验笔记和群活跃度；群聊仅主人可用）',
@@ -621,6 +628,7 @@ export class BigFeiyuBrain {
       `- 记忆：最近上下文 ${session.messages.length} 条；长期摘要 ${session.summary.length} 字${summaryUpdated}`,
       `- 经验笔记：${Array.isArray(session.lessons) ? session.lessons.length : 0} 条；聊天本地归档=${this.config.chatArchiveEnabled ? '开' : '关'}；每小时分析=${this.config.memoryAnalysisEnabled ? '开' : '关'}`,
       `- 表情包：${this.config.stickerEnabled ? `开（已加载 ${this.stickers?.count || 0} 张）` : '关'}`,
+      `- 翻唱语音：${!this.config.voice?.enabled || !this.voice ? '关' : `开（大肥鱼 RVC 音色，约 ${this.config.voice.maxSeconds || 45} 秒/首，同曲缓存）`}`,
       `- 群聊自动接话：${label}（${detail}）`,
     ].join('\n');
   }
@@ -1100,6 +1108,75 @@ export class BigFeiyuBrain {
           return {
             reply: '图图搜索失败了，稍后再试试吧…',
             meta: { command: 'tutu', error: true, keyword },
+          };
+        }
+      }
+      if (cmd.name === 'sing') {
+        const song = truncateText((cmd.rest || '').trim().replace(/\s+/g, ' '), 60).trim();
+        if (!song) {
+          return {
+            reply: `用法：/唱歌 歌名 [歌手]，例如 /唱歌 雨爱 杨丞琳、/唱歌 晴天 周杰伦。大肥鱼会用可爱的大肥鱼声线翻唱约 ${this.config.voice?.maxSeconds || 45} 秒副歌哦～`,
+            meta: { command: 'sing', usage: true },
+          };
+        }
+        if (!this.config.voice?.enabled || !this.voice) {
+          return {
+            reply: '唱歌功能现在没开哦…等主人把鱼鱼的声卡接好再点歌吧。',
+            meta: { command: 'sing', disabled: true },
+          };
+        }
+        try {
+          const result = await this.voice.sing(song, { signal });
+          if (!result?.path) throw new Error('歌声合成未返回语音文件');
+          const secs = Number(result.durationSec) > 0 ? Math.round(Number(result.durationSec)) : 0;
+          const reply = `🎤 唱好啦～大肥鱼翻唱《${song}》${secs ? `（约 ${secs} 秒）` : ''}，快听听看！${result.cached ? '（这首先前唱过，直接发缓存版～）' : ''}`;
+          return {
+            reply,
+            voice: {
+              id: `voice/${result.bvid || 'song'}`,
+              name: `大肥鱼翻唱-${truncateText(song, 20)}`,
+              path: result.path,
+              title: result.title || song,
+              artist: result.artist || '',
+              bvid: result.bvid || '',
+              durationSec: secs,
+              cached: Boolean(result.cached),
+            },
+            meta: {
+              command: 'sing',
+              song,
+              durationSec: secs,
+              bvid: result.bvid || '',
+              cached: Boolean(result.cached),
+              title: result.title || '',
+              artist: result.artist || '',
+            },
+          };
+        } catch (err) {
+          const code = err?.code || 'SING_FAILED';
+          this.logger?.warn?.(`[唱歌] 生成失败 song=${song} code=${code}：${err?.message || err}`);
+          if (code === 'ABORT') return null;
+          if (code === 'NOT_FOUND') {
+            return {
+              reply: `没找到《${song}》能用的歌曲音频呢…加上歌手名再试试（例如 /唱歌 雨爱 杨丞琳）？`,
+              meta: { command: 'sing', found: false, song, code },
+            };
+          }
+          if (code === 'VOICE_UNAVAILABLE') {
+            return {
+              reply: '唔…大肥鱼的声卡还没装好，暂时唱不了，等主人装好再点歌吧。',
+              meta: { command: 'sing', error: true, song, code },
+            };
+          }
+          if (code === 'TIMEOUT') {
+            return {
+              reply: '这次唱得有点久，鱼鱼先喘口气…稍后再点一次吧。',
+              meta: { command: 'sing', error: true, song, code },
+            };
+          }
+          return {
+            reply: '这次没唱好…稍后再点一次试试吧。',
+            meta: { command: 'sing', error: true, song, code },
           };
         }
       }

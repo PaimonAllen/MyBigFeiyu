@@ -35,8 +35,9 @@ async function main() {
 
   let brain;
   let persona;
+  let core = null;
   try {
-    const core = createCoreServices({ config, logger });
+    core = createCoreServices({ config, logger });
     brain = core.brain;
     persona = await core.personaStore.get();
   } catch (err) {
@@ -62,7 +63,9 @@ async function main() {
 
   function formatResult(result, { empty = '（本轮没有回复）' } = {}) {
     const stickers = Array.isArray(result?.stickers) ? result.stickers : [];
-    if (!result || (!result.reply && !result.sticker && stickers.length === 0)) return empty;
+    if (!result || (!result.reply && !result.sticker && stickers.length === 0 && !result.image?.path && !result.voice?.path)) {
+      return empty;
+    }
     const lines = [];
     if (result.reply) lines.push(result.reply);
     if (stickers.length > 0) {
@@ -73,14 +76,20 @@ async function main() {
       lines.push(
         `[图片：${result.image.name || '图图'}（${result.image.width || '?'}×${result.image.height || '?'}）已保存：${result.image.path}]`,
       );
+    } else if (result.voice?.path) {
+      lines.push(`[翻唱语音：${result.voice.name || '唱歌'}（${result.voice.durationSec || '?'}秒）已保存：${result.voice.path}]`);
     }
     return lines.join('\n');
   }
 
   const { once } = parseArgs(process.argv.slice(2));
   if (once !== null) {
-    const result = await send(once);
-    console.log(formatResult(result));
+    try {
+      const result = await send(once);
+      console.log(formatResult(result));
+    } finally {
+      core?.voice?.stop?.();
+    }
     return;
   }
 
@@ -106,6 +115,7 @@ async function main() {
     }
   } finally {
     rl.close();
+    core?.voice?.stop?.();
   }
 }
 

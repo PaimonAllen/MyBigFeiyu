@@ -114,6 +114,47 @@ export async function sendReplySticker(
 }
 
 /**
+ * 发送一条本地语音（QQ 官方媒体消息 msg_type=7 / MediaFileType.VOICE，SILK）。
+ * 同样优先被动回复，超限/过期/被动失效时降级为主动消息；成功发送计入 ReplyLimiter。
+ */
+export async function sendReplyVoice(
+  bot,
+  target,
+  localPath,
+  { logger = null, replyLimiter = null } = {},
+) {
+  const cleanTarget = (includeAnchor) => {
+    const out = { scope: target.scope, targetId: target.targetId };
+    if (includeAnchor) {
+      if (target.msgId) out.msgId = target.msgId;
+      else if (target.eventId) out.eventId = target.eventId;
+    }
+    return out;
+  };
+  const anchor = target.msgId || target.eventId;
+  let passiveAllowed = Boolean(anchor);
+  if (passiveAllowed && replyLimiter) {
+    const check = replyLimiter.checkLimit(anchor);
+    if (!check.allowed) {
+      passiveAllowed = false;
+      logger?.info?.(`[qq] 无法被动回复语音（${check.fallbackReason}），改用主动消息`);
+    }
+  }
+  const send = (usePassive) => bot.sendVoice(cleanTarget(usePassive), { localPath });
+  try {
+    const result = await send(passiveAllowed);
+    if (passiveAllowed && replyLimiter) replyLimiter.record(anchor);
+    return result;
+  } catch (err) {
+    if (passiveAllowed && isPassiveFallbackError(err)) {
+      logger?.info?.(`[qq] 被动回复语音失败（${describeSendError(err)}），改用主动消息重发`);
+      return send(false);
+    }
+    throw err;
+  }
+}
+
+/**
  * 批量发送多张本地表情原图（每张原文件单独走富媒体消息 msg_type=7）。
  * QQ 官方 API 一条富媒体消息只能带一个 file_info，无法把多张独立原图塞进同一条消息，
  * 因此批量命令按顺序逐张发送原图；第 5 张起自动按 ReplyLimiter 降级为主动消息。
@@ -206,13 +247,19 @@ export function createQqRuntime({ config, brain, logger }) {
       const result = await brain.handle(event, { signal: ctx.signal });
       const batchStickers = Array.isArray(result?.stickers) ? result.stickers.filter((s) => s?.path) : [];
       const batchImages = Array.isArray(result?.images) ? result.images.filter((img) => img?.path) : [];
-      if (!result || (!result.reply && !result.sticker && batchStickers.length === 0 && batchImages.length === 0 && !result.image?.path)) return;
+      const voice = result?.voice?.path ? result.voice : null;
+      if (
+        !result ||
+        (!result.reply && !result.sticker && batchStickers.length === 0 && batchImages.length === 0 && !result.image?.path && !voice)
+      ) {
+        return;
+      }
 
       if (result.meta?.error) {
         logger.warn?.(`[brain] 回复为错误提示 code=${result.meta.code || ''} status=${result.meta.status || 0}`);
       } else {
         logger.info(
-          `[qq] 回复 ${event.scope === 'group' ? '群聊' : '私聊'} sender=${event.senderId} trigger=${result.meta?.trigger || result.meta?.command || '?'} chars=${(result.reply || '').length} model=${result.meta?.model || config.llm.model}${result.sticker ? ` sticker=${result.sticker.name}` : ''}${batchStickers.length ? ` stickers=${batchStickers.length}` : ''}${batchImages.length ? ` images=${batchImages.length}` : ''}${result.image?.path ? ` image=${result.image.name || '图图'}` : ''}${result.meta?.batchCount ? ` batch=${result.meta.batchCount}` : ''}`,
+          `[qq] 回复 ${event.scope === 'group' ? '群聊' : '私聊'} sender=${event.senderId} trigger=${result.meta?.trigger || result.meta?.command || '?'} chars=${(result.reply || '').length} model=${result.meta?.model || config.llm.model}${result.sticker ? ` sticker=${result.sticker.name}` : ''}${batchStickers.length ? ` stickers=${batchStickers.length}` : ''}${batchImages.length ? ` images=${batchImages.length}` : ''}${result.image?.path ? ` image=${result.image.name || '图图'}` : ''}${voice ? ` voice=${voice.name || '唱歌'}` : ''}${result.meta?.batchCount ? ` batch=${result.meta.batchCount}` : ''}`,
         );
       }
 
@@ -262,6 +309,15 @@ export function createQqRuntime({ config, brain, logger }) {
           );
         } catch (err) {
           logger.error(`[qq] 图片发送失败（${result.image.name || '图图'}）：${describeSendError(err)}`);
+        }
+      } else if (voice) {
+        try {
+          await sendReplyVoice(bot, msg.replyTarget, voice.path, { logger, replyLimiter });
+          logger.info(
+            `[qq] 已发送语音 ${event.scope === 'group' ? '群聊' : '私聊'} sender=${event.senderId} voice=${voice.name || '唱歌'} duration=${voice.durationSec || '?'}s cached=${voice.cached ? 'yes' : 'no'} bvid=${voice.bvid || '?'}`,
+          );
+        } catch (err) {
+          logger.error(`[qq] 语音发送失败（${voice.name || '唱歌'}）：${describeSendError(err)}`);
         }
       }
     } catch (err) {

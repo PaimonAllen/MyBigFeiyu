@@ -158,6 +158,11 @@ export function loadConfig({ env = process.env, rootDir = ROOT_DIR } = {}) {
   );
 
   const dataDir = path.resolve(rootDir, str(env, 'DATA_DIR', 'data') || 'data');
+  const voiceDir = path.resolve(rootDir, str(env, 'VOICE_DIR', 'bot/assets/voice') || 'bot/assets/voice');
+  const voicePython = path.resolve(
+    rootDir,
+    str(env, 'VOICE_PYTHON', 'runtime/voice-venv/Scripts/python.exe') || 'runtime/voice-venv/Scripts/python.exe',
+  );
   const logToFile = bool(env, 'LOG_TO_FILE', true);
   const logFile = logToFile
     ? path.resolve(rootDir, str(env, 'LOG_FILE', 'logs/mybigfeiyu.log') || 'logs/mybigfeiyu.log')
@@ -237,6 +242,28 @@ export function loadConfig({ env = process.env, rootDir = ROOT_DIR } = {}) {
       str(env, 'STICKER_DIR', 'bot/assets/stickers') || 'bot/assets/stickers',
     ),
     stickerMaxRecent: int(env, 'STICKER_MAX_RECENT', 8, { min: 0, max: 50 }),
+    voice: {
+      enabled: bool(env, 'VOICE_ENABLED', true),
+      dir: voiceDir,
+      modelPath: path.resolve(
+        rootDir,
+        str(env, 'VOICE_MODEL_PATH', path.join('bot/assets/voice/models/feiyu', 'FeiyuVoice-RVC-v2.pth')),
+      ),
+      indexPath: path.resolve(
+        rootDir,
+        str(env, 'VOICE_INDEX_PATH', path.join('bot/assets/voice/models/feiyu', 'FeiyuVoice-RVC-v1.index')),
+      ),
+      pythonPath: voicePython,
+      workerScript: path.resolve(rootDir, str(env, 'VOICE_WORKER_SCRIPT', 'scripts/voice/sing_worker.py')),
+      dataDir: path.resolve(
+        rootDir,
+        str(env, 'VOICE_DATA_DIR', path.join(str(env, 'DATA_DIR', 'data') || 'data', 'voice')),
+      ),
+      device: str(env, 'VOICE_DEVICE', 'cuda:0') || 'cuda:0',
+      maxSeconds: int(env, 'VOICE_MAX_SECONDS', 45, { min: 10, max: 60 }),
+      timeoutMs: int(env, 'VOICE_TIMEOUT_MS', 240000, { min: 15000, max: 600000 }),
+      ffmpegPath: str(env, 'VOICE_FFMPEG', 'ffmpeg') || 'ffmpeg',
+    },
   };
 
   return config;

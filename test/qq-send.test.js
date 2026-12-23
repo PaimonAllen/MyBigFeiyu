@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { sendReplySticker, sendReplyStickers, sendReplyText } from '../src/platform/qq-runtime.js';
+import { sendReplySticker, sendReplyStickers, sendReplyText, sendReplyVoice } from '../src/platform/qq-runtime.js';
 import { ReplyLimiter } from '../src/platform/reply-limiter.js';
 
 function fakeBot(handler) {
@@ -287,4 +287,93 @@ test('sendReplyStickers 单张失败继续发剩余；无主动消息权限时�
   assert.equal(res2.sent.length, 1);
   assert.equal(res2.failed.length, 3);
   assert.equal(bot2.calls.length, 2); // 第 2 张被动失效后尝试主动失败即停止，不再请求第 3/4 张
+});
+
+function fakeVoiceBot(handler) {
+  const calls = [];
+  return {
+    calls,
+    async sendVoice(target, source, opts) {
+      calls.push({ target: { ...target }, source: { ...source }, opts });
+      if (handler) return handler(calls[calls.length - 1], calls.length);
+      return { upload: { file_info: 'voice-fi' }, message: { id: `voice-${calls.length}` } };
+    },
+  };
+}
+
+test('sendReplyVoice 优先被动回复并计入 ReplyLimiter，语音路径原样传入', async () => {
+  const bot = fakeVoiceBot();
+  const limiter = new ReplyLimiter({ limit: 4 });
+  const result = await sendReplyVoice(bot, { scope: 'group', targetId: 'G1', msgId: 'M1' }, 'C:/voice/song.silk', {
+    replyLimiter: limiter,
+  });
+  assert.equal(result.message.id, 'voice-1');
+  assert.equal(bot.calls.length, 1);
+  assert.deepEqual(bot.calls[0].target, { scope: 'group', targetId: 'G1', msgId: 'M1' });
+  assert.deepEqual(bot.calls[0].source, { localPath: 'C:/voice/song.silk' });
+  assert.equal(limiter.checkLimit('M1').remaining, 3);
+});
+
+test('sendReplyVoice 被动回复失效自动改发主动消息；达到上限直接主动', async () => {
+  const bot = fakeVoiceBot((_call, index) => {
+    if (index === 1) {
+      const err = new Error('msg_id 已过期');
+      err.bizCode = 40034005;
+      throw err;
+    }
+    return { upload: {}, message: { id: 'ok' } };
+  });
+  const limiter = new ReplyLimiter({ limit: 1 });
+  const target = { scope: 'c2c', targetId: 'U1', msgId: 'M9' };
+  const logs = [];
+  await sendReplyVoice(bot, target, 'C:/voice/a.silk', {
+    replyLimiter: limiter,
+    logger: { info: (m) => logs.push(m) },
+  });
+  assert.equal(bot.calls.length, 2);
+  assert.equal(bot.calls[0].target.msgId, 'M9');
+  assert.equal('msgId' in bot.calls[1].target, false);
+  assert.equal(limiter.checkLimit('M9').remaining, 1); // 失败的被动不计数
+
+  // 上限已用满：直接主动消息
+  limiter.record('M9');
+  const bot2 = fakeVoiceBot();
+  const result = await sendReplyVoice(
+    bot2,
+    { scope: 'group', targetId: 'G1', msgId: 'M9' },
+    'C:/voice/b.silk',
+    { replyLimiter: limiter, logger: { info: (m) => logs.push(m) } },
+  );
+  assert.equal(result.message.id, 'voice-1');
+  assert.equal(bot2.calls.length, 1);
+  assert.equal('msgId' in bot2.calls[0].target, false);
+  assert.ok(logs.some((m) => /无法被动回复语音/.test(m)));
+});
+
+test('sendReplyVoice 非被动失效错误与主动重发失败都会抛出', async () => {
+  const bot = fakeVoiceBot(() => {
+    const err = new Error('主动消息无权限');
+    err.bizCode = 40034105;
+    throw err;
+  });
+  await assert.rejects(
+    () => sendReplyVoice(bot, { scope: 'group', targetId: 'G1', msgId: 'M1' }, 'C:/voice/a.silk'),
+    /主动消息无权限/,
+  );
+  assert.equal(bot.calls.length, 1);
+
+  const bot2 = fakeVoiceBot((_call, index) => {
+    const err = new Error(index === 1 ? 'msg_id 已过期' : '主动消息无权限');
+    err.bizCode = index === 1 ? 40034005 : 40034105;
+    throw err;
+  });
+  await assert.rejects(
+    () =>
+      sendReplyVoice(bot2, { scope: 'group', targetId: 'G1', msgId: 'M1' }, 'C:/voice/a.silk', {
+        logger: { info() {} },
+      }),
+    /主动消息无权限/,
+  );
+  assert.equal(bot2.calls.length, 2);
+  assert.equal('msgId' in bot2.calls[1].target, false);
 });
