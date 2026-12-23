@@ -2097,4 +2097,34 @@ export class WallpaperFetcher {
     if (!searchSuccess && searchErrors.length > 0) throw searchErrors[searchErrors.length - 1];
     return { found: false, keyword, reason: 'not_found', failures };
   }
+
+  /**
+   * 批量搜索 N 张不同图片（/图图N张）：循环调用 findImage，
+   * 依赖 history 去重逐张挑新图；若来源耗尽或只凑不出更多不同图片则返回已找到的部分。
+   */
+  async findImages(rawKeyword, count = 1) {
+    const limit = Math.max(1, Math.min(10, Math.floor(Number(count) || 1)));
+    const keyword = normalizeKeyword(rawKeyword);
+    const results = [];
+    const seen = new Set();
+    let lastReason = 'not_found';
+    for (let i = 0; i < limit; i += 1) {
+      const result = await this.findImage(keyword);
+      if (!result?.found || !result.path) {
+        lastReason = result?.reason || lastReason;
+        break;
+      }
+      const key = result.imageUrl || result.pageUrl || result.path;
+      if (seen.has(key)) break;
+      seen.add(key);
+      results.push(result);
+    }
+    return {
+      found: results.length > 0,
+      keyword,
+      results,
+      requested: limit,
+      ...(results.length === 0 ? { reason: lastReason } : {}),
+    };
+  }
 }

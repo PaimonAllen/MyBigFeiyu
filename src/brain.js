@@ -100,7 +100,7 @@ export function parseStickerCountRequest(rest) {
 export function parseCommand(content) {
   const raw = String(content ?? '').trim();
   // 兼容不带空格的批量写法：/表情10张 [关键词]、/表情包5个 奶龙、/sticker10 奶龙、/瑞了么5张
-  const batchMatch = /^[/／](表情包?|sticker|瑞了么|瑞了吗|瑞幸|ruileme|ruilema)\s*(\d+)\s*(张|个)?(?:\s*([\s\S]*))?$/i.exec(raw);
+  const batchMatch = /^[/／](表情包?|sticker|瑞了么|瑞了吗|瑞幸|ruileme|ruilema|图图|找图|壁纸|tutu)\s*(\d+)\s*(张|个)?(?:\s*([\s\S]*))?$/i.exec(raw);
   if (batchMatch) {
     const name = COMMAND_ALIASES.get(batchMatch[1].toLowerCase());
     if (name) {
@@ -533,7 +533,7 @@ export class BigFeiyuBrain {
       '/今日新闻 — 自动扒一条今天稍微有点热度的新闻，用鱼鱼口吻简短分享（过滤沉重/敏感内容）',
       '/今日核爆 [关键词] — 自动扒一条 AI 进展新闻（可带关键词检索，如 /今日核爆 OpenAI、/今日核爆 机器人），用「新智元 / 核弹瘫坐」的夸张整活风格改写（附真实来源）',
       '/天气 城市名 — 查询全球城市/区县当前天气与今天/明天/后天预报（支持模糊匹配与联网搜索兜底，如 /天气 北京、/天气 杭州西湖区、/天气 姜堰；也支持 /weather 城市名）',
-      '/图图 <关键词> — 联网搜索并推送一张清晰壁纸图（中文标签/角色名先查萌娘百科与维基百科交叉校验译名并消歧义；画师名自动识别 Pixiv 画师并按标签筛选其 SFW 作品；再搜 Wallhaven/百度/必应图片；清晰度优先 1080P+、至少 720P；每次检索自动保存并尽量不重复；如 /图图 星空 4K、/图图 原神 哥伦比亚、/图图 鬼针草 猫娘、/图图 芙宁娜 coser、/图图 超时空辉夜姬、/图图 猫娘）',
+      '/图图 <关键词> — 联网搜索并推送清晰壁纸图（中文标签/角色名先查萌娘百科与维基百科交叉校验译名并消歧义；画师名自动识别 Pixiv 画师并按标签筛选其 SFW 作品；再搜 Wallhaven/百度/必应图片；清晰度优先 1080P+、至少 720P；每次检索自动保存并尽量不重复；支持 /图图3张 鬼针草 一次发多张（1~10 张），如 /图图 星空 4K、/图图 原神 哥伦比亚、/图图 鬼针草 猫娘、/图图 芙宁娜 coser、/图图 超时空辉夜姬）',
       '/地震速报 — 获取过去 24 小时全球地震信息（USGS），绘制全球震中分布图 + 逐小时统计图并推送（如 /地震速报、/地震）',
       '/修改人设 [人设名] — 主人专用：查看/切换机器人人设（默认大肥鱼；/修改人设 哈基米 切换为哈基米并同步默认表情包与本地形象；/修改人设 默认 还原大肥鱼；不清空记忆）',
       '/reset — 清空当前会话上下文与记忆摘要（保留经验笔记和群活跃度；群聊仅主人可用）',
@@ -984,17 +984,84 @@ export class BigFeiyuBrain {
         }
       }
       if (cmd.name === 'tutu') {
-        const keyword = truncateText((cmd.rest || '').trim().replace(/\s+/g, ' '), 60).trim();
+        const rawRest = (cmd.rest || '').trim();
+        const countReq = parseStickerCountRequest(rawRest);
+        if (countReq.explicit && (countReq.count < 1 || countReq.count > 10)) {
+          return {
+            reply: countReq.count > 10
+              ? '一次最多发 10 张图图哦～例如 /图图3张 鬼针草'
+              : '数量要在 1~10 张之间哦～例如 /图图3张 鬼针草',
+            meta: { command: 'tutu', invalidCount: true, requested: countReq.count },
+          };
+        }
+        const keyword = truncateText(
+          (countReq.explicit ? countReq.keyword : rawRest).trim().replace(/\s+/g, ' '),
+          60,
+        ).trim();
+        const count = countReq.explicit ? countReq.count : 1;
         if (!keyword) {
           return {
-            reply: '用法：/图图 关键词，例如 /图图 星空 4K、/图图 猫娘 壁纸。',
+            reply: '用法：/图图 关键词，或 /图图3张 关键词 批量找图（每次最多 10 张），例如 /图图 星空 4K、/图图3张 鬼针草。',
             meta: { command: 'tutu', usage: true },
           };
         }
         if (!this.wallpaper) {
           return { reply: '图图还没接好，等会儿再试试吧…', meta: { command: 'tutu', error: true, keyword } };
         }
+        const sourceLabelFor = (result) =>
+          result.sourceLabel ||
+          (result.source === 'pixiv'
+            ? 'Pixiv 画师'
+            : result.source === 'bing'
+              ? '必应图片搜索'
+              : result.source === 'wallhaven'
+                ? 'Wallhaven'
+                : '网络搜索');
         try {
+          if (count > 1) {
+            const batch = await this.wallpaper.findImages(keyword, count);
+            if (!batch?.found || !Array.isArray(batch.results) || batch.results.length === 0) {
+              return {
+                reply: `没有找到「${keyword}」合适的高清壁纸呢…换个关键词试试（例如 /图图 星空 4K）。`,
+                meta: { command: 'tutu', found: false, keyword, reason: batch?.reason || 'not_found' },
+              };
+            }
+            const images = batch.results.map((result, index) => {
+              const url = result.pageUrl || result.imageUrl || '';
+              return {
+                id: `tutu/${result.format || 'image'}-${result.width}x${result.height}-${index + 1}`,
+                name: `图图-${truncateText(keyword, 18)}-${index + 1}`,
+                path: result.path,
+                width: result.width,
+                height: result.height,
+                format: result.format,
+                source: result.source,
+                sourceUrl: url,
+                keyword,
+              };
+            });
+            const lines = batch.results.map((result, index) => {
+              const url = result.pageUrl || result.imageUrl || '';
+              const label = sourceLabelFor(result);
+              return `${index + 1}. ${result.width}×${result.height} · ${label}${url ? ` ${url}` : ''}`;
+            });
+            const reply = `图图找到 ${images.length}/${count} 张「${keyword}」：\n${lines.join('\n')}`;
+            return {
+              reply,
+              images,
+              meta: {
+                command: 'tutu',
+                keyword,
+                batch: true,
+                batchCount: images.length,
+                requested: count,
+                source: batch.results[0].source,
+                sources: batch.results.map((result) => result.source),
+                width: batch.results[0].width,
+                height: batch.results[0].height,
+              },
+            };
+          }
           const result = await this.wallpaper.findImage(keyword);
           if (!result?.found || !result.path) {
             return {
@@ -1002,9 +1069,7 @@ export class BigFeiyuBrain {
               meta: { command: 'tutu', found: false, keyword, reason: result?.reason || 'not_found' },
             };
           }
-          const sourceLabel =
-            result.sourceLabel ||
-            (result.source === 'bing' ? '必应图片搜索' : result.source === 'wallhaven' ? 'Wallhaven' : '网络搜索');
+          const sourceLabel = sourceLabelFor(result);
           const url = result.pageUrl || result.imageUrl || '';
           const reply = `图图来啦～「${keyword}」高清壁纸（${result.width}×${result.height}）\n来源：${sourceLabel}${url ? ` ${url}` : ''}`;
           const image = {

@@ -1575,6 +1575,25 @@ test('指令：/图图 关键词 联网搜索高清壁纸并推送图片，支�
         imageUrl: 'https://w.wallhaven.cc/full/ab/wallhaven-abc.png',
       };
     },
+    async findImages(keyword, count) {
+      calls.push(`batch:${keyword}:${count}`);
+      if (keyword === '不存在') return { found: false, keyword, results: [], requested: count, reason: 'not_found' };
+      const results = Array.from({ length: count }, (_, index) => ({
+        found: true,
+        keyword,
+        path: `C:/tmp/tutu-${keyword}-${index + 1}.png`,
+        format: 'jpg',
+        width: 2508,
+        height: 3541,
+        bytes: 100000 + index,
+        source: index === 0 ? 'pixiv' : 'wallhaven',
+        sourceLabel: index === 0 ? 'Pixiv 画师' : 'Wallhaven',
+        title: `作品 ${index + 1}`,
+        pageUrl: `https://www.pixiv.net/artworks/${9000 + index}`,
+        imageUrl: `https://i.pximg.test/${9000 + index}.jpg`,
+      }));
+      return { found: true, keyword, results, requested: count };
+    },
   };
   const { brain, llm } = makeBrain({ llm: new FakeLLM('不应调用模型'), wallpaper });
 
@@ -1611,6 +1630,32 @@ test('指令：/图图 关键词 联网搜索高清壁纸并推送图片，支�
   const menu = await brain.handle(c2cEvent('/菜单'));
   assert.match(menu.reply, /\/图图 <关键词>/);
   assert.equal(llm.chatCalls().length, 0);
+
+  // /图图N张 [关键词]：批量找多张不同图片
+  const batch = await brain.handle(c2cEvent('/图图3张 鬼针草'));
+  assert.equal(batch.meta.command, 'tutu');
+  assert.equal(batch.meta.batch, true);
+  assert.equal(batch.meta.batchCount, 3);
+  assert.equal(batch.meta.requested, 3);
+  assert.equal(batch.images.length, 3);
+  assert.equal(batch.image, undefined);
+  assert.ok(batch.images.every((img, i) => img.path === `C:/tmp/tutu-鬼针草-${i + 1}.png`));
+  assert.match(batch.reply, /图图找到 3\/3 张「鬼针草」/);
+  assert.match(batch.reply, /1\. 2508×3541 · Pixiv 画师 https:\/\/www\.pixiv\.net\/artworks\/9000/);
+  assert.match(batch.reply, /2\. 2508×3541 · Wallhaven https:\/\/www\.pixiv\.net\/artworks\/9001/);
+  const batch2 = await brain.handle(c2cEvent('/图图 2张 鬼针草 猫娘'));
+  assert.equal(batch2.meta.batchCount, 2);
+  assert.equal(batch2.meta.keyword, '鬼针草 猫娘');
+  assert.ok(calls.includes('batch:鬼针草:3'));
+  assert.ok(calls.includes('batch:鬼针草 猫娘:2'));
+  const invalidCount = await brain.handle(c2cEvent('/图图11张 鬼针草'));
+  assert.match(invalidCount.reply, /一次最多发 10 张图图/);
+  assert.equal(invalidCount.meta.invalidCount, true);
+  const batchUsage = await brain.handle(c2cEvent('/图图3张'));
+  assert.match(batchUsage.reply, /用法：\/图图 关键词，或 \/图图3张 关键词/);
+  const batchMissing = await brain.handle(c2cEvent('/图图3张 不存在'));
+  assert.equal(batchMissing.meta.found, false);
+  assert.match(batchMissing.reply, /没有找到「不存在」/);
 });
 
 test('指令：/地震速报 获取过去24小时地震并推送速报图与摘要，支持别名/失败容错', async () => {
@@ -1871,6 +1916,10 @@ test('指令解析：/表情10张 等批量数量前缀与普通关键词兼容'
   assert.deepEqual(parseCommand('/表情包3个 奶龙'), { name: 'sticker', rest: '3个 奶龙' });
   assert.deepEqual(parseCommand('/sticker5 奶龙'), { name: 'sticker', rest: '5 奶龙' });
   assert.deepEqual(parseCommand('/表情 奶龙 大笑'), { name: 'sticker', rest: '奶龙 大笑' });
+  assert.deepEqual(parseCommand('/图图3张 鬼针草'), { name: 'tutu', rest: '3张 鬼针草' });
+  assert.deepEqual(parseCommand('/图图 3张 鬼针草'), { name: 'tutu', rest: '3张 鬼针草' });
+  assert.deepEqual(parseCommand('/找图2张 鬼针草 猫娘'), { name: 'tutu', rest: '2张 鬼针草 猫娘' });
+  assert.deepEqual(parseCommand('/图图 星空 4K'), { name: 'tutu', rest: '星空 4K' });
 
   assert.deepEqual(parseStickerCountRequest('10张 奶龙 大笑'), {
     count: 10,

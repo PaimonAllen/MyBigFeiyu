@@ -1163,3 +1163,59 @@ test('画师名搜索：识别 Pixiv 画师（鬼针草）并按猫娘标签筛�
   assert.equal(calls.includes('https://i.pximg.test/9001.jpg'), false); // 风景不匹配猫娘标签
   assert.equal(calls.includes('https://i.pximg.test/9003.jpg'), false); // R-18 过滤
 });
+
+test('findImages 批量找多张：循环去重、最多 10 张、首轮未找到返回空', async () => {
+  const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mbf-tutu-batch-'));
+  const calls = [];
+  const fetcher = new WallpaperFetcher({ outDir });
+  let seq = 0;
+  fetcher.findImage = async (keyword) => {
+    calls.push(keyword);
+    seq += 1;
+    return {
+      found: true,
+      keyword,
+      path: `C:/tmp/tutu-${seq}.jpg`,
+      format: 'jpg',
+      width: 1920,
+      height: 1080,
+      source: 'pixiv',
+      sourceLabel: 'Pixiv 画师',
+      pageUrl: `https://www.pixiv.net/artworks/${seq}`,
+      imageUrl: `https://i.pximg.test/${seq}.jpg`,
+    };
+  };
+  const batch = await fetcher.findImages('鬼针草', 20);
+  assert.equal(batch.found, true);
+  assert.equal(batch.requested, 10); // 单次最多 10 张
+  assert.equal(batch.results.length, 10);
+  assert.equal(calls.length, 10);
+  assert.deepEqual(
+    batch.results.map((r) => r.imageUrl),
+    Array.from({ length: 10 }, (_, i) => `https://i.pximg.test/${i + 1}.jpg`),
+  );
+
+  // 连续返回同一张图时去重停止，不重复发送同一张
+  const dupFetcher = new WallpaperFetcher({ outDir });
+  dupFetcher.findImage = async (keyword) => ({
+    found: true,
+    keyword,
+    path: 'C:/tmp/same.jpg',
+    imageUrl: 'https://i.pximg.test/same.jpg',
+    pageUrl: 'https://www.pixiv.net/artworks/1',
+    width: 1920,
+    height: 1080,
+    source: 'pixiv',
+  });
+  const dup = await dupFetcher.findImages('鬼针草', 3);
+  assert.equal(dup.found, true);
+  assert.equal(dup.results.length, 1);
+
+  // 第一张就找不到
+  const emptyFetcher = new WallpaperFetcher({ outDir });
+  emptyFetcher.findImage = async (keyword) => ({ found: false, keyword, reason: 'not_found' });
+  const none = await emptyFetcher.findImages('不存在', 3);
+  assert.equal(none.found, false);
+  assert.equal(none.results.length, 0);
+  assert.equal(none.reason, 'not_found');
+});

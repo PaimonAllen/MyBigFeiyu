@@ -122,7 +122,7 @@ export async function sendReplyStickers(
   bot,
   target,
   localPaths,
-  { logger = null, replyLimiter = null, intervalMs = 350, delay = (ms) => new Promise((r) => setTimeout(r, ms)) } = {},
+  { logger = null, replyLimiter = null, intervalMs = 350, delay = (ms) => new Promise((r) => setTimeout(r, ms)), label = '表情' } = {},
 ) {
   const list = Array.isArray(localPaths) ? localPaths.filter((p) => typeof p === 'string' && p) : [];
   const sent = [];
@@ -133,9 +133,9 @@ export async function sendReplyStickers(
       sent.push(response);
     } catch (err) {
       failed.push({ index: i, error: err });
-      logger?.error?.(`[qq] 批量表情第 ${i + 1}/${list.length} 张发送失败：${describeSendError(err)}`);
+      logger?.error?.(`[qq] 批量${label}第 ${i + 1}/${list.length} 张发送失败：${describeSendError(err)}`);
       if (err?.bizCode === 40034105) {
-        logger?.warn?.('[qq] 没有主动消息权限，停止继续发送本批剩余表情');
+        logger?.warn?.(`[qq] 没有主动消息权限，停止继续发送本批剩余${label}`);
         for (let rest = i + 1; rest < list.length; rest += 1) {
           failed.push({ index: rest, error: err });
         }
@@ -205,13 +205,14 @@ export function createQqRuntime({ config, brain, logger }) {
 
       const result = await brain.handle(event, { signal: ctx.signal });
       const batchStickers = Array.isArray(result?.stickers) ? result.stickers.filter((s) => s?.path) : [];
-      if (!result || (!result.reply && !result.sticker && batchStickers.length === 0 && !result.image?.path)) return;
+      const batchImages = Array.isArray(result?.images) ? result.images.filter((img) => img?.path) : [];
+      if (!result || (!result.reply && !result.sticker && batchStickers.length === 0 && batchImages.length === 0 && !result.image?.path)) return;
 
       if (result.meta?.error) {
         logger.warn?.(`[brain] 回复为错误提示 code=${result.meta.code || ''} status=${result.meta.status || 0}`);
       } else {
         logger.info(
-          `[qq] 回复 ${event.scope === 'group' ? '群聊' : '私聊'} sender=${event.senderId} trigger=${result.meta?.trigger || result.meta?.command || '?'} chars=${(result.reply || '').length} model=${result.meta?.model || config.llm.model}${result.sticker ? ` sticker=${result.sticker.name}` : ''}${batchStickers.length ? ` stickers=${batchStickers.length}` : ''}${result.image?.path ? ` image=${result.image.name || '图图'}` : ''}${result.meta?.batchCount ? ` batch=${result.meta.batchCount}` : ''}`,
+          `[qq] 回复 ${event.scope === 'group' ? '群聊' : '私聊'} sender=${event.senderId} trigger=${result.meta?.trigger || result.meta?.command || '?'} chars=${(result.reply || '').length} model=${result.meta?.model || config.llm.model}${result.sticker ? ` sticker=${result.sticker.name}` : ''}${batchStickers.length ? ` stickers=${batchStickers.length}` : ''}${batchImages.length ? ` images=${batchImages.length}` : ''}${result.image?.path ? ` image=${result.image.name || '图图'}` : ''}${result.meta?.batchCount ? ` batch=${result.meta.batchCount}` : ''}`,
         );
       }
 
@@ -222,7 +223,18 @@ export function createQqRuntime({ config, brain, logger }) {
           logger.error(`[qq] 回复发送失败：${describeSendError(err)}`);
         }
       }
-      if (batchStickers.length > 0) {
+      if (batchImages.length > 0) {
+        const { sent, failed, total } = await sendReplyStickers(
+          bot,
+          msg.replyTarget,
+          batchImages.map((img) => img.path),
+          { logger, replyLimiter, label: '图片' },
+        );
+        const scopeName = event.scope === 'group' ? '群聊' : '私聊';
+        logger.info(
+          `[qq] 批量图片发送完成 ${scopeName} sender=${event.senderId} sent=${sent.length}/${total} failed=${failed.length}`,
+        );
+      } else if (batchStickers.length > 0) {
         const { sent, failed, total } = await sendReplyStickers(
           bot,
           msg.replyTarget,
