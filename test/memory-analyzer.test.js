@@ -115,6 +115,7 @@ test('runOnce 按会话分析聊天归档，更新摘要与经验笔记并保存
     handler: (messages, options) => {
       assert.equal(options.purpose, 'hourly-memory');
       assert.equal(options.model, 'summary-model');
+      assert.ok(options.maxTokens >= 4000, '推理模型需为 reasoning + JSON 输出留足 maxTokens');
       assert.match(options.sessionId, /^mybigfeiyu-mem-[0-9a-f]{32}$/);
       const content = messages[1].content;
       if (content.includes('新聊天记录') && content.includes('今天吃火锅')) {

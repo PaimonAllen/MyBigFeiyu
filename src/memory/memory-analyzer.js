@@ -237,8 +237,9 @@ export class MemoryAnalyzer {
     const result = await this.llm.chat(messages, {
       model: this.config.llm.summaryModel || undefined,
       temperature: 0.2,
-      maxTokens: 1400,
-      timeoutMs: Math.min(this.config.llm.timeoutMs, 60_000),
+      // 推理模型会先用掉 reasoning_tokens；预算过低会出现正文为空（finish=length）。
+      maxTokens: 4096,
+      timeoutMs: Math.min(this.config.llm.timeoutMs, 90_000),
       sessionId: this.llmSessionId(entry.scope, entry.conversationId),
       purpose: 'hourly-memory',
     });
