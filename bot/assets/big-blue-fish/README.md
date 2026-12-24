@@ -18,6 +18,7 @@
 | `source/THIRD-PARTY.md` | 上游第三方声明（动画/模型/运行时等；本仓库只搬了素材，没有搬 .NET 程序与模型权重） |
 | `licenses/` | MITNC-1.0、PC2005-cloud MIT、Character-MIT 等许可原文 |
 | `animations-manifest.txt` | 完整动作资源相对路径清单（440 个 WebM） |
+| `3d/` | **本项目原创制作的大肥鱼可编辑 Blender 3D 形象**：`DaFeiYu.blend`（108 个角色网格对象 + 25 根骨骼骨架 + 27 个材质 + 灯光相机与打包参考图）、预览图与说明，详见 [`3d/README.md`](3d/README.md) |
 
 ## 完整动作资源（约 943 MB）
 
@@ -39,6 +40,17 @@ powershell -ExecutionPolicy Bypass -File scripts\fetch-big-blue-fish-animations.
 ```
 
 素材将保存在 `bot/assets/big-blue-fish/animations/`（或 `-OutDir` 指定目录）。
+
+## 可编辑 3D 形象（Blender）
+
+`3d/DaFeiYu.blend` 是本项目根据大肥鱼人设与参考立绘设计的 Q 版 3D 角色：
+
+- 独立命名的头部/眼睛/头发/服装/围裙鲸鱼徽章/鲸鳍耳/鲸鱼尾巴等 108 个网格部件与 27 个材质；
+- `Rig_DaFeiYu` 骨架（25 根骨骼，Armature 修改器 + 顶点组权重）可摆姿势；
+- 含摄影棚灯光、四个相机视角与打包参考图，三张预览见 [`3d/previews/`](3d/previews/)；
+- 由 [`scripts/blender/build_dafeiyu_3d.py`](../../../scripts/blender/build_dafeiyu_3d.py) 程序化生成，可用 Blender 5.0 直接编辑或重新生成。
+
+详细结构、编辑说明与许可提示见 [`3d/README.md`](3d/README.md)。
 
 ## 我们需要保留的署名 / 许可
 
