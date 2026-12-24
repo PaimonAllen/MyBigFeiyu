@@ -135,7 +135,7 @@ MyBigFeiyu 站在开源社区和官方 SDK 的肩膀上。这里列出实际使�
 
 ## 11. 大肥鱼翻唱语音（/唱歌）：FeiyuVoice-RVC 声库与推理栈
 
-- **功能**：`/唱歌 <歌名>` 使用大肥鱼音色翻唱约 45 秒；流程为 B 站公开搜索/播放接口按需取得原曲音频（WBI 签名 + 指纹 Cookie）→ `HTDemucs` 分离人声/伴奏 → RVC v2 换成大肥鱼声线 → 混音 → `silk-wasm` 编码为 SILK 后经 QQ 官方语音消息发送；生成结果缓存在 gitignored 的 `data/voice/cache/`。
+- **功能**：`/唱歌 <歌名>` 用大肥鱼音色翻唱约 45 秒副歌；`/唱歌全曲 <歌名>`（别名 `/唱歌完整版`、`/唱歌整首`、`/singfull`，也支持 `/唱歌 全曲 歌名`）翻唱整首完整版（不截断）；流程为 B 站公开搜索/播放接口按需取得原曲音频（WBI 签名 + 指纹 Cookie）→ `HTDemucs` 分离人声/伴奏 → RVC v2 换成大肥鱼声线 → 混音 → `silk-wasm` 编码为 SILK 后经 QQ 官方语音消息发送；生成结果缓存在 gitignored 的 `data/voice/cache/`（片段与全曲独立缓存键）。
 - **音色声库**：**[Esmerubphire/FeiyuVoice-RVC](https://huggingface.co/Esmerubphire/FeiyuVoice-RVC)**（Hugging Face / ModelScope 镜像）
   - 使用文件：`FeiyuVoice-RVC-v2.pth`（W61，55,172,901 字节，SHA-256 `53a0b3aa0482a327e01281a91566a3ffc04ca8dd8c9b1d2d82b4927cfb981445`）与 `FeiyuVoice-RVC-v1.index`（32,004,419 字节，SHA-256 `3821de84cf7ad3e2be40475ee06c261da03be25b0583e571f568da2658a0732a`），权重与索引**未修改**。
   - **原始音频素材 / 训练授权**：B 站 UP 主 **星落落_oi**（<https://space.bilibili.com/30584746/>）；声库 README/COPYRIGHT 声明训练素材已取得原 UP 主授权同意用于本项目声库训练。

@@ -215,6 +215,7 @@ export class VoiceService {
     modelVersion = 'v2',
     maxSeconds = 45,
     timeoutMs = 240_000,
+    fullTimeoutMs = 420_000,
     ffmpegPath = 'ffmpeg',
     fetchImpl = globalThis.fetch,
     cacheVersion = 'v1',
@@ -232,6 +233,7 @@ export class VoiceService {
     this.modelVersion = modelVersion;
     this.maxSeconds = Math.min(60, Math.max(10, Math.trunc(Number(maxSeconds) || 45)));
     this.timeoutMs = Math.max(10_000, Math.trunc(Number(timeoutMs) || 240_000));
+    this.fullTimeoutMs = Math.max(this.timeoutMs, Math.trunc(Number(fullTimeoutMs) || 420_000));
     this.ffmpegPath = ffmpegPath || 'ffmpeg';
     this.fetchImpl = fetchImpl;
     this.biliSession = null;
@@ -278,6 +280,7 @@ export class VoiceService {
         sourceUrl: info.sourceUrl || (info.bvid ? `https://www.bilibili.com/video/${info.bvid}/` : ''),
         durationSec: Number(info.durationSec) || 0,
         clipStartSec: Number(info.clipStartSec) || 0,
+        full: Boolean(info.full),
         createdAt: info.createdAt || null,
         cached: true,
       };
@@ -533,11 +536,12 @@ export class VoiceService {
     return buffer.length;
   }
 
-  /** 用 ffmpeg 从源音频截取候选窗口并转成 44.1kHz 双声道 WAV。 */
+  /** 用 ffmpeg 从源音频截取候选窗口（windowSec=0 表示整首不截断）并转成 44.1kHz 双声道 WAV。 */
   async prepareAudio(sourcePath, outputWav, startSec, windowSec, { signal } = {}) {
     const args = ['-hide_banner', '-loglevel', 'error', '-y'];
     if (startSec > 0) args.push('-ss', String(startSec));
-    args.push('-t', String(windowSec), '-i', sourcePath, '-vn', '-ac', '2', '-ar', '44100', '-c:a', 'pcm_s16le', outputWav);
+    if (Number(windowSec) > 0) args.push('-t', String(windowSec));
+    args.push('-i', sourcePath, '-vn', '-ac', '2', '-ar', '44100', '-c:a', 'pcm_s16le', outputWav);
     await execFileBuffer(this.ffmpegPath, args, { timeoutMs: 90_000, signal });
     let stat;
     try {
@@ -780,9 +784,16 @@ export class VoiceService {
       };
       const onAbort = () => failAndKill(new VoiceError('ABORT', '已取消'));
       if (signal) signal.addEventListener('abort', onAbort, { once: true });
+      const timeoutMs = job?.full ? this.fullTimeoutMs : this.timeoutMs;
       timer = setTimeout(
-        () => failAndKill(new VoiceError('TIMEOUT', `歌声合成超时（超过 ${Math.round(this.timeoutMs / 1000)} 秒）`)),
-        this.timeoutMs,
+        () =>
+          failAndKill(
+            new VoiceError(
+              'TIMEOUT',
+              `${job?.full ? '全曲翻唱' : '歌声合成'}超时（超过 ${Math.round(timeoutMs / 1000)} 秒）`,
+            ),
+          ),
+        timeoutMs,
       );
       worker.readyPromise
         .then(() => {
@@ -807,32 +818,34 @@ export class VoiceService {
     });
   }
 
-  async generateFromCandidate(candidate, query, key, { workDir, signal } = {}) {
+  async generateFromCandidate(candidate, query, key, { workDir, signal, full = false } = {}) {
     const info = await this.getVideoInfo(candidate.bvid, { signal });
     const title = info.title || candidate.title;
     const artist = info.owner || candidate.author || '';
     const duration = info.duration || candidate.duration || 0;
     this.logger?.info?.(
-      `[voice] 选中音频来源 bvid=${candidate.bvid} cid=${info.cid} duration=${duration}s title=${title.slice(0, 60)}`,
+      `[voice] 选中音频来源 bvid=${candidate.bvid} cid=${info.cid} duration=${duration}s mode=${full ? 'full' : 'clip'} title=${title.slice(0, 60)}`,
     );
     const audioUrl = await this.resolveAudioUrl(candidate.bvid, info.cid, { signal });
     const sourcePath = path.join(workDir, 'source.m4a');
     const bytes = await this.downloadSource(audioUrl, sourcePath, { bvid: candidate.bvid, signal });
     this.logger?.info?.(`[voice] 已下载源音频 ${(bytes / 1024 / 1024).toFixed(2)}MB bvid=${candidate.bvid}`);
 
-    const windowSec = Math.max(this.maxSeconds, Math.min(this.maxSeconds + 10, duration > 0 ? duration : this.maxSeconds + 10));
-    const clipStart = chooseClipStart(duration, windowSec);
+    const windowSec = full
+      ? 0
+      : Math.max(this.maxSeconds, Math.min(this.maxSeconds + 10, duration > 0 ? duration : this.maxSeconds + 10));
+    const clipStart = full ? 0 : chooseClipStart(duration, windowSec);
     const candidateWav = path.join(workDir, 'candidate.wav');
     await this.prepareAudio(sourcePath, candidateWav, clipStart, windowSec, { signal });
 
     const mixWav = path.join(workDir, 'mix.wav');
     const workerResult = await this.runPythonJob(
-      { inputPath: candidateWav, outputPath: mixWav, maxSeconds: this.maxSeconds },
+      { inputPath: candidateWav, outputPath: mixWav, maxSeconds: this.maxSeconds, full: Boolean(full) },
       { signal },
     );
     if (!workerResult?.ok) throw new VoiceError('WORKER_FAILED', '歌声合成工作进程未返回成功结果');
     this.logger?.info?.(
-      `[voice] 换声混音完成 duration=${workerResult.durationSec || '?'}s timings=${JSON.stringify(workerResult.timings || {})}`,
+      `[voice] 换声混音完成 mode=${full ? 'full' : 'clip'} duration=${workerResult.durationSec || '?'}s timings=${JSON.stringify(workerResult.timings || {})}`,
     );
 
     const { silk: silkPath } = this.cachePaths(key);
@@ -845,6 +858,7 @@ export class VoiceService {
       bvid: candidate.bvid,
       cid: info.cid,
       sourceUrl: info.sourceUrl,
+      full: Boolean(full),
       durationSec: Number(workerResult.durationSec) || encoded.durationSec || 0,
       clipStartSec: clipStart,
       clipWindowSec: windowSec,
@@ -863,6 +877,7 @@ export class VoiceService {
       bvid: candidate.bvid,
       cid: info.cid,
       sourceUrl: info.sourceUrl,
+      full: Boolean(full),
       durationSec: meta.durationSec,
       clipStartSec: clipStart,
       createdAt: meta.createdAt,
@@ -870,7 +885,7 @@ export class VoiceService {
     };
   }
 
-  async generate(query, key, { signal } = {}) {
+  async generate(query, key, { signal, full = false } = {}) {
     const results = await this.searchBilibili(query, { signal });
     const candidates = rankBilibiliCandidates(results, query, 5);
     if (candidates.length === 0) {
@@ -882,7 +897,7 @@ export class VoiceService {
     try {
       for (const candidate of candidates.slice(0, 3)) {
         try {
-          return await this.generateFromCandidate(candidate, query, key, { workDir, signal });
+          return await this.generateFromCandidate(candidate, query, key, { workDir, signal, full });
         } catch (err) {
           lastError = err;
           if (err?.code === 'ABORT' || err?.code === 'TIMEOUT') throw err;
@@ -900,24 +915,25 @@ export class VoiceService {
     throw new VoiceError('NOT_FOUND', `没有成功生成「${query}」的歌声`);
   }
 
-  async sing(songQuery, { signal } = {}) {
+  async sing(songQuery, { signal, full = false } = {}) {
     const query = normalizeVoiceQuery(songQuery);
     if (!query) throw new VoiceError('EMPTY', '没有提供歌名');
     this.assertAvailable();
     if (!this.outDir) throw new VoiceError('VOICE_UNAVAILABLE', '没有配置语音缓存目录');
-    const key = voiceCacheKey(query, this.maxSeconds, this.cacheVersion);
+    const isFull = Boolean(full);
+    const key = voiceCacheKey(query, isFull ? 'full' : this.maxSeconds, this.cacheVersion);
     const cached = await this.readCache(key);
     if (cached) {
-      this.logger?.info?.(`[voice] 命中缓存 query=${query} key=${key}`);
-      return cached;
+      this.logger?.info?.(`[voice] 命中缓存 query=${query} mode=${isFull ? 'full' : 'clip'} key=${key}`);
+      return { ...cached, full: isFull };
     }
     return this.lock.run('voice-generation', async () => {
       const again = await this.readCache(key);
-      if (again) return again;
-      this.logger?.info?.(`[voice] 开始生成翻唱 query=${query} key=${key}`);
-      const result = await this.generate(query, key, { signal });
+      if (again) return { ...again, full: isFull };
+      this.logger?.info?.(`[voice] 开始生成翻唱 query=${query} mode=${isFull ? 'full' : 'clip'} key=${key}`);
+      const result = await this.generate(query, key, { signal, full: isFull });
       this.logger?.info?.(
-        `[voice] 翻唱已生成 query=${query} bvid=${result.bvid} duration=${result.durationSec}s cached=${result.cached}`,
+        `[voice] 翻唱已生成 query=${query} mode=${isFull ? 'full' : 'clip'} bvid=${result.bvid} duration=${result.durationSec}s cached=${result.cached}`,
       );
       return result;
     });

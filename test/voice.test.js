@@ -402,3 +402,104 @@ test('VoiceService.sing 无结果/环境缺失/换声失败返回明确错误码
     (err) => err instanceof VoiceError && err.code === 'NOT_FOUND',
   );
 });
+
+test('VoiceService.sing 全曲模式：整首不截断、缓存与片段独立、再次点歌命中缓存', async () => {
+  let playurlCalls = 0;
+  let encodeCalls = 0;
+  let prepareCalls = 0;
+  let jobCalls = 0;
+  const prepareArgs = [];
+  const jobHistory = [];
+  const fetchImpl = async (url) => {
+    const href = String(url);
+    if (href.includes('/x/web-interface/view')) {
+      return jsonResponse({
+        code: 0,
+        data: {
+          bvid: 'BV1full',
+          cid: 888,
+          title: '雨爱 完整版',
+          duration: 263,
+          owner: { name: '音乐小铁匠' },
+        },
+      });
+    }
+    if (href.includes('/x/player/playurl')) {
+      playurlCalls += 1;
+      return jsonResponse({
+        code: 0,
+        data: { dash: { audio: [{ bandwidth: 192000, baseUrl: 'https://cdn.example/full.m4s' }] } },
+      });
+    }
+    if (href === 'https://cdn.example/full.m4s') return audioResponse('full-song-audio');
+    throw new Error(`unexpected fetch ${url}`);
+  };
+  const { service } = makeService({ fetchImpl });
+  service.searchBilibili = async () => [
+    { type: 'video', bvid: 'BV1full', title: '雨爱 完整版', duration: '4:23', play: 10000, author: '音乐小铁匠' },
+  ];
+  service.prepareAudio = async (_source, outputWav, startSec, windowSec) => {
+    prepareCalls += 1;
+    prepareArgs.push({ startSec, windowSec });
+    fs.writeFileSync(outputWav, Buffer.alloc(2048, 1));
+  };
+  service.runPythonJob = async (job) => {
+    jobCalls += 1;
+    jobHistory.push({ ...job });
+    fs.writeFileSync(job.outputPath, Buffer.alloc(2048, 2));
+    return {
+      id: 'stub',
+      ok: true,
+      durationSec: job.full ? 261.98 : 44.98,
+      vocalStartSec: 0,
+      timings: { rvcSec: 10 },
+    };
+  };
+  service.encodeSilkFromWav = async (_wavPath, silkPath) => {
+    encodeCalls += 1;
+    fs.mkdirSync(path.dirname(silkPath), { recursive: true });
+    fs.writeFileSync(silkPath, Buffer.alloc(2048, 3));
+    return { bytes: 2048, durationSec: 261.98 };
+  };
+
+  const full = await service.sing('雨爱', { full: true });
+  assert.equal(full.full, true);
+  assert.equal(full.durationSec, 261.98);
+  assert.equal(full.clipStartSec, 0);
+  assert.equal(full.cached, false);
+  assert.deepEqual(prepareArgs.at(-1), { startSec: 0, windowSec: 0 });
+  assert.equal(jobHistory.at(-1).full, true);
+  assert.equal(jobHistory.at(-1).maxSeconds, 45);
+  const fullMeta = JSON.parse(fs.readFileSync(full.path.replace(/\.silk$/, '.json'), 'utf8'));
+  assert.equal(fullMeta.full, true);
+  assert.equal(fullMeta.clipWindowSec, 0);
+  assert.equal(fullMeta.durationSec, 261.98);
+
+  // 同曲片段版走独立缓存键，仍按原 45 秒逻辑生成
+  const clip = await service.sing('雨爱');
+  assert.equal(clip.full, false);
+  assert.notEqual(clip.path, full.path);
+  assert.equal(clip.durationSec, 44.98);
+  assert.deepEqual(prepareArgs.at(-1), { startSec: 53, windowSec: 55 });
+  assert.equal(jobHistory.at(-1).full, false);
+  assert.equal(jobHistory.at(-1).maxSeconds, 45);
+  assert.equal(encodeCalls, 2);
+  assert.equal(prepareCalls, 2);
+  assert.equal(jobCalls, 2);
+  assert.equal(playurlCalls, 2);
+
+  // 全曲第二次点歌直接命中缓存，不再下载/推理
+  const again = await service.sing('雨爱', { full: true });
+  assert.equal(again.cached, true);
+  assert.equal(again.full, true);
+  assert.equal(again.path, full.path);
+  assert.equal(again.durationSec, 261.98);
+  assert.equal(encodeCalls, 2);
+  assert.equal(prepareCalls, 2);
+  assert.equal(jobCalls, 2);
+  assert.equal(playurlCalls, 2);
+  assert.notEqual(
+    voiceCacheKey('雨爱', 'full', 'v1'),
+    voiceCacheKey('雨爱', 45, 'v1'),
+  );
+});

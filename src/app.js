@@ -75,6 +75,7 @@ export function createCoreServices({ config, logger }) {
         device: config.voice.device,
         maxSeconds: config.voice.maxSeconds,
         timeoutMs: config.voice.timeoutMs,
+        fullTimeoutMs: config.voice.fullTimeoutMs,
         ffmpegPath: config.voice.ffmpegPath,
       })
     : null;

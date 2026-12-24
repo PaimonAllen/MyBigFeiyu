@@ -4,9 +4,10 @@
 协议：从 stdin 逐行读取 JSON 任务，把结果逐行写回 **原始 stdout**；第三方库打印的
 日志全部重定向到 stderr，避免污染协议。
     -> {"id": "...", "inputPath": "...", "outputPath": "...", "maxSeconds": 45}
+       full=true 时忽略 maxSeconds，处理整首完整音频（不截断、不挑选副歌窗口）。
     <- {"id": "...", "ok": true, ...} / {"id": "...", "ok": false, "error": "..."}
 
-处理流程：HTDemucs 分离人声/伴奏 -> 选取人声能量最高的一段 -> RVC v2 换声为大肥鱼
+处理流程：HTDemucs 分离人声/伴奏 -> 选取人声能量最高的一段（或全曲完整版）-> RVC v2 换声为大肥鱼
 音色 -> 对齐音量并混回伴奏，输出 WAV（采样率随模型，通常 40kHz 单声道）。
 
 权重来源：FeiyuVoice-RVC（https://huggingface.co/Esmerubphire/FeiyuVoice-RVC）
@@ -102,8 +103,8 @@ class SingingWorker:
         self.rvc_sr = int(self.rvc.vc.tgt_sr)
         log(f"RVC 模型已加载 {os.path.basename(model_path)} ({self.rvc_sr}Hz, {time.time() - t1:.1f}s)")
 
-    def _read_audio(self, input_path: str, max_seconds: float):
-        """读取并统一为 44.1kHz 双声道 float32；只保留候选窗口（多留 10 秒给人声挑选）。"""
+    def _read_audio(self, input_path: str, max_seconds: float, full: bool = False):
+        """读取并统一为 44.1kHz 双声道 float32；片段模式只保留候选窗口（多留 10 秒）。"""
         np, sf, soxr = self.np, self.sf, self.soxr
         wav, sr = sf.read(input_path, dtype="float32", always_2d=True)
         if wav.shape[0] == 0:
@@ -115,8 +116,8 @@ class SingingWorker:
         if sr != self.demucs_sr:
             wav = soxr.resample(wav, sr, self.demucs_sr, quality="HQ").astype(np.float32)
             sr = self.demucs_sr
-        if max_seconds > 0:
-            # 最多多留 10 秒，供挑选人声最饱满的一段
+        if not full and max_seconds > 0:
+            # 片段模式：最多多留 10 秒，供挑选人声最饱满的一段
             limit = int((max_seconds + 10.0) * sr)
             if len(wav) > limit:
                 wav = wav[:limit]
@@ -166,17 +167,20 @@ class SingingWorker:
         best_start = int(starts_arr[int(np.argmax(energies))])
         return best_start, min(total, best_start + max_samples)
 
-    def sing(self, input_path: str, output_path: str, max_seconds: float):
+    def sing(self, input_path: str, output_path: str, max_seconds: float, full: bool = False):
         np, sf, torch = self.np, self.sf, self.torch
         timings = {}
         t_start = time.time()
 
-        wav, sr = self._read_audio(input_path, max_seconds)
+        wav, sr = self._read_audio(input_path, max_seconds, full=full)
         t0 = time.time()
         vocals, accompaniment = self._separate(wav)
         timings["demucsSec"] = round(time.time() - t0, 2)
 
-        start, end = self._pick_window(vocals, sr, max_seconds)
+        if full:
+            start, end = 0, int(vocals.shape[1])
+        else:
+            start, end = self._pick_window(vocals, sr, max_seconds)
         vocals_seg = vocals[:, start:end].contiguous()
         accompaniment_seg = accompaniment[:, start:end].contiguous()
         if vocals_seg.shape[1] < int(3 * sr):
@@ -282,10 +286,11 @@ def main():
             output_path = str(job["outputPath"])
             max_seconds = float(job.get("maxSeconds") or 45)
             max_seconds = min(60.0, max(5.0, max_seconds))
+            full = bool(job.get("full"))
             if not os.path.isfile(input_path):
                 raise FileNotFoundError(f"输入文件不存在：{input_path}")
             Path(output_path).parent.mkdir(parents=True, exist_ok=True)
-            result = worker.sing(input_path, output_path, max_seconds)
+            result = worker.sing(input_path, output_path, max_seconds, full=full)
             send(protocol, {"id": job_id, "ok": True, **result})
         except Exception as exc:
             log(f"任务 {job_id} 失败：{exc}")

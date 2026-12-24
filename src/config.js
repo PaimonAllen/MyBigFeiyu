@@ -262,6 +262,7 @@ export function loadConfig({ env = process.env, rootDir = ROOT_DIR } = {}) {
       device: str(env, 'VOICE_DEVICE', 'cuda:0') || 'cuda:0',
       maxSeconds: int(env, 'VOICE_MAX_SECONDS', 45, { min: 10, max: 60 }),
       timeoutMs: int(env, 'VOICE_TIMEOUT_MS', 240000, { min: 15000, max: 600000 }),
+      fullTimeoutMs: int(env, 'VOICE_FULL_TIMEOUT_MS', 420000, { min: 30000, max: 1200000 }),
       ffmpegPath: str(env, 'VOICE_FFMPEG', 'ffmpeg') || 'ffmpeg',
     },
   };

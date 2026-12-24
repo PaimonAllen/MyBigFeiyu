@@ -2146,3 +2146,110 @@ test('指令菜单与状态展示 /唱歌 与翻唱语音', async () => {
   const status = await brain.handle(c2cEvent('/status'));
   assert.match(status.reply, /翻唱语音：开/);
 });
+
+test('指令：/唱歌全曲 解析与别名（含无空格、/唱歌 全曲 写法）', () => {
+  assert.deepEqual(parseCommand('/唱歌全曲 雨爱 杨丞琳'), { name: 'singfull', rest: '雨爱 杨丞琳' });
+  assert.deepEqual(parseCommand('/唱歌全曲雨爱'), { name: 'singfull', rest: '雨爱' });
+  assert.deepEqual(parseCommand('/唱歌全曲：雨爱'), { name: 'singfull', rest: '雨爱' });
+  assert.deepEqual(parseCommand('/唱歌完整版 晴天'), { name: 'singfull', rest: '晴天' });
+  assert.deepEqual(parseCommand('/singfull 后来'), { name: 'singfull', rest: '后来' });
+  assert.deepEqual(parseCommand('/唱歌 全曲 雨爱'), { name: 'sing', rest: '全曲 雨爱' });
+  assert.deepEqual(parseCommand('/唱歌'), { name: 'sing', rest: '' });
+});
+
+test('指令：/唱歌全曲 无歌名给完整版用法，不调用语音服务', async () => {
+  let calls = 0;
+  const voice = {
+    async sing() {
+      calls += 1;
+      return { path: '/tmp/x.silk' };
+    },
+  };
+  const { brain } = makeBrain({ voice });
+  const usage = await brain.handle(groupEvent('/唱歌全曲'));
+  assert.equal(usage.meta.command, 'singfull');
+  assert.equal(usage.meta.full, true);
+  assert.equal(usage.meta.usage, true);
+  assert.match(usage.reply, /用法：\/唱歌全曲 歌名/);
+  assert.match(usage.reply, /整首完整版/);
+  assert.equal(usage.voice, undefined);
+  assert.equal(calls, 0);
+});
+
+test('指令：/唱歌全曲 调用语音服务 full=true，返回完整版文案与时长', async () => {
+  const requests = [];
+  const voice = {
+    async sing(song, options) {
+      requests.push({ song, full: options?.full, hasSignal: Boolean(options?.signal) });
+      return {
+        path: 'C:/data/voice/cache/full.silk',
+        title: '雨爱 完整版',
+        artist: '音乐小铁匠',
+        bvid: 'BV1full',
+        durationSec: 261.98,
+        full: true,
+        cached: true,
+      };
+    },
+  };
+  const { brain } = makeBrain({ voice });
+  const result = await brain.handle(c2cEvent('/唱歌全曲  雨爱   杨丞琳 '));
+  assert.equal(requests.length, 1);
+  assert.deepEqual(requests[0], { song: '雨爱 杨丞琳', full: true, hasSignal: false });
+  assert.equal(result.meta.command, 'singfull');
+  assert.equal(result.meta.full, true);
+  assert.equal(result.meta.cached, true);
+  assert.equal(result.meta.durationSec, 262);
+  assert.match(result.reply, /全曲唱好啦/);
+  assert.match(result.reply, /《雨爱 杨丞琳》完整版/);
+  assert.match(result.reply, /约 4 分 22 秒/);
+  assert.match(result.reply, /直接发缓存版/);
+  assert.equal(result.voice.path, 'C:/data/voice/cache/full.silk');
+  assert.equal(result.voice.full, true);
+  assert.equal(result.voice.durationSec, 262);
+  assert.equal(result.voice.name, '大肥鱼全曲翻唱-雨爱 杨丞琳');
+
+  // /唱歌 全曲 歌名 等价走完整版
+  const inlineRequests = [];
+  const inlineBrain = makeBrain({
+    voice: {
+      async sing(song, options) {
+        inlineRequests.push({ song, full: options?.full });
+        return {
+          path: 'C:/data/voice/cache/full2.silk',
+          bvid: 'BV1full',
+          durationSec: 261.98,
+          cached: false,
+        };
+      },
+    },
+  }).brain;
+  const inline = await inlineBrain.handle(c2cEvent('/唱歌 全曲 雨爱'));
+  assert.deepEqual(inlineRequests, [{ song: '雨爱', full: true }]);
+  assert.equal(inline.meta.command, 'singfull');
+  assert.equal(inline.voice.full, true);
+  assert.match(inline.reply, /完整版/);
+  // 原 `/唱歌` 仍保持片段模式
+  const clipBrain = makeBrain({
+    voice: {
+      async sing(song, options) {
+        assert.equal(options.full, false);
+        return { path: 'C:/data/voice/cache/clip.silk', bvid: 'BV1clip', durationSec: 45, cached: false };
+      },
+    },
+  }).brain;
+  const clip = await clipBrain.handle(c2cEvent('/唱歌 雨爱'));
+  assert.equal(clip.meta.command, 'sing');
+  assert.equal(clip.meta.full, false);
+  assert.equal(clip.voice.full, false);
+  assert.match(clip.reply, /唱好啦/);
+});
+
+test('指令菜单与状态展示 /唱歌全曲 完整版', async () => {
+  const { brain } = makeBrain({ voice: { async sing() { return {}; } } });
+  const menu = await brain.handle(c2cEvent('/菜单'));
+  assert.match(menu.reply, /\/唱歌全曲 <歌名>/);
+  assert.match(menu.reply, /整首完整版/);
+  const status = await brain.handle(c2cEvent('/status'));
+  assert.match(status.reply, /\/唱歌全曲 整首完整版/);
+});
