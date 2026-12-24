@@ -19,7 +19,7 @@
 |---|---|
 | QQ 官方通道 | WebSocket（默认，本机即可无需公网）或 Webhook；SDK 负责 access_token、心跳、断线重连、事件去重 |
 | 模型 | OpenCode Zen / Go / Console inference 或任意 OpenAI 兼容 `/chat/completions` 网关；默认 `deepseek-v4.1-flash`，可改任意模型 |
-| 人设 | 默认 `bot/persona/dafeiyu.md` 蓝色大肥鱼「鱼鱼」；内置可选 `bot/persona/hachimi.md`「哈基米（Gemini 拟人态 · 紫猫猫娘）」等，`bot/persona/` 下新增 `*.md` 会自动成为可切换人设；文件可热改；`/修改人设` 全局切换并持久化，**连同默认表情包与本地形象头像一起切换**；系统提示会锁定当前人设身份/自称，旧人设自称或聊天语境不会再抢走默认表情套组，不清空记忆 |
+| 人设 | 默认 `bot/persona/dafeiyu.md` 蓝色大肥鱼「鱼鱼」；内置可选 `bot/persona/hachimi.md`「哈基米（Gemini 拟人态 · 紫猫猫娘）」与 `bot/persona/niren.md`「拟人（群友口吻）」等，`bot/persona/` 下新增 `*.md` 会自动成为可切换人设；`/修改人设`（别名 `/切换人设`）支持**按群分别切换**：私聊切换全局默认并同步默认表情包/本地头像，群内切换只写入本群会话的 `personaId`（`/切换人设 跟随全局` 清除本群覆盖）；「拟人」模式按每个群每小时学习的群友说话风格画像（`speechStyle`）模仿本群口吻，不串群；系统提示会锁定当前人设并保留人设间隔离，不清空记忆 |
 | 头像与角色素材 | `bot/assets/avatar.png`（640×640 可爱大肥鱼头像）；`bot/assets/personas/hachimi/avatar.png`（640×640 哈基米紫猫猫娘头像）；`bot/assets/big-blue-fish/` 常服/冬装立绘、图标、预览图、动作清单；**社区现成开源 Blender 3D 模型** `bot/assets/big-blue-fish/3d/LittleWhale_V39.blend`（AconHol/little-whale-3d V39：1,706 个可编辑网格、约 114 万面、159 根骨骼、24 个 NPR 材质、16 条动作、女仆装+冬装双季节换装；需 **Blender 5.2 LTS**，约 79.4MB 已 gitignore，运行 `node scripts/fetch-little-whale-3d.mjs` 下载校验；**CC BY-NC-SA 4.0 仅限非商业**，详见 [`bot/assets/big-blue-fish/3d/README.md`](bot/assets/big-blue-fish/3d/README.md)）；完整 440 段 WebM 动作约 943MB，按需用脚本下载 |
 | 大肥鱼表情包 | 本地收集 **322 张**大肥鱼 GIF 表情（286 张单人 + 36 张与 GPT娘双人，约 388MB，由 `node scripts/fetch-nekowhale-stickers.mjs` 下载，不随 Git 提交）；带情绪/标签/场景知识库，模型回复时可自动配一张合适的表情包（通过 QQ 官方富媒体图片消息发送） |
 | 电棍表情包 | 本地收集 **33 张**主播「电棍」（Otto / 稳健棍 / 吉吉国王）表情包（6 张 GIF 动图 + 27 张梗图，约 4.9MB，媒体本地保存不随 Git 提交）；`/表情 电棍 [关键词]`、`/表情 Otto [关键词]` 或标记里明确写 `[表情:电棍 关键词]` 时触发；普通聊天提到电棍或当前人设是哈基米时不会抢走默认套组 |
@@ -30,8 +30,8 @@
 | 瑞了么（瑞幸联动）表情包 | 本地收集 **87 张**「瑞了么」大眼凝视/卖萌角色特写表情（JPG，高 720px，约 12.5MB，按出场顺序编号 `rlm-001`~`rlm-087`；逐帧提取自 B 站视频 [BV1TYycz1Eq3《瑞了吗？请你喝！大家一起瑞幸联动表情包合集！》](https://www.bilibili.com/video/BV1TYycz1Eq3/)，UP 主 可莉小朋友；视频简介标注 Sandrone 原图/变体灵感来自 X @SavedClickGI，标题灵感来自 `BV1Kz4y1V7VA`；角色/素材版权归米哈游、瑞幸咖啡、UP 主及原作者等权利人所有，仅限个人非商业本地使用，媒体保存在 `bot/assets/stickers/ruileme/media/` 不随 Git 提交）；新增 `/瑞了么 [N张] [关键词]` 指令（别名 `/瑞了吗`、`/瑞幸`、`/ruileme`），随机发一张或批量发原图，也可 `/表情 瑞了么 [关键词]`、`/表情N张 瑞了么`、`[表情:瑞了么 关键词]` 触发 |
 | 记忆 | 每个私聊用户 / 每个群独立 JSON 会话；上下文超限自动让模型压缩为长期摘要；重启后保留 |
 | 本地聊天归档 | 所有放行会话的入站消息与鱼鱼回复追加保存到 `data/chatlogs/chat-YYYY-MM-DD.jsonl`（北京时间按天分文件，不参与上下文裁剪） |
-| 每小时记忆分析 | 后台定时读取上次分析后的新归档，按会话更新长期摘要与「相处经验笔记」；启动时若距上次已满一小时会自动补跑 |
-| 学习式自我改进 | 分析器从聊天里总结相处偏好（称呼/语气/长短/话题/雷区）写入经验笔记，之后对话作为软性参考注入；主人可用 `/learn` 手动教、`/lessons` 查看 |
+| 每小时记忆分析 | 后台定时读取上次分析后的新归档，按会话更新长期摘要、相处经验笔记，以及每个群独立的「群友说话风格画像」；启动时若距上次已满一小时会自动补跑 |
+| 学习式自我改进 | 分析器从聊天里总结相处偏好（称呼/语气/长短/话题/雷区）写入经验笔记，并为每个群持续总结可模仿的群友集体口吻（句长、语气词、emoji、梗、接梗节奏）；之后对话作为软性参考注入；主人可用 `/learn` 手动教、`/lessons` 查看 |
 | 群聊触发 | @ 必回；消息包含称呼（默认「大肥鱼 / 肥鱼」）必回；其余可配置 `QQ_GROUP_CHIME_MODE=random` 或 `llm` 自动接话 |
 | 防刷屏 | 自动接话有概率、冷却时间、每 3 小时上限、最短长度、判断间隔；支持回复分片与长度上限 |
 | 被动回复规则 | 自动跟踪每条消息最多 4 次被动回复；超限/过期自动降级为主动消息；群/私聊都安全 |
@@ -40,7 +40,7 @@
 | 图图（高清壁纸搜索） | `/图图 关键词`（也支持 `/tutu`、`/找图`、`/壁纸`）联网搜索并推送一张**清晰壁纸图**：优先 **Wallhaven**（SFW；中文标签先映射为英文 tag，如 `星空→starry sky`、`赛博朋克→cyberpunk`、`猫娘→catgirl`、`原神→Genshin Impact`；未收录的中文角色/作品名会联网查 **萌娘百科（优先，二次元为主）** 与 **维基百科**，两站条目交叉校验后再取英文名/日文罗马字（带 24 小时缓存）；关键词里的中文词还会识别 **Pixiv 画师名**（通过必应中文网页搜索核实精确画师账号，如 `鬼针草`），命中后直接取该画师 SFW 高清作品并按关键词里的其它标签筛选（如 `鬼针草 猫娘` 找画师鬼针草笔下带猫耳/猫娘标签的作品，不再误回同名植物图）；支持 `/图图N张 关键词`（也支持 `/图图 N张 关键词`、`/找图N张`、`/壁纸N张`、`/tutuN张`，N=1~10）一次发送多张不同图片（循环检索并避开本次已选图，逐张原图发送）；遇到消歧义词会用关键词里的上下文（如 `原神 哥伦比亚`）定位到「哥伦比娅 / Columbina」再搜索，而不是误用国家 Colombia；译名用于 Wallhaven 搜索并补充百度/必应英文查询变体；仍查不到译名/无法定位才跳过 Wallhaven 避免标签错配）；无结果/下载失败回退**百度图片**（多次查询变体、多页、宽松 JSON 修复、按标题过滤不相关图）与**必应图片搜索**（strict + 无过滤多次回退）；清晰度优先 1080P+，找不到时接受 **720P 清晰图（≥1280×720）**，拒绝缩略图，≤15MB，按文件头解析真实分辨率后通过 QQ 官方富媒体接口发出；**每次检索成功都会保存图片与 `data/image-search/history.json` 检索记录，后续优先避开已发过的图（URL/SHA-256）防止重复**，候选耗尽时才优先复用历史中成功下载过的最久未用图；回复带来源页面链接。**模糊匹配强化**：萌娘百科/维基百科精确条目缺失时会用两站 `list=search` 搜索候选补全译名；日文假名/英文/中文画师名（如 `せんちゃ`、`Mika Pikazo`、`鬼针草`）会先经 Pixiv 公开作品搜索 + 资料页精确校验，确认画师后优先返回该画师 SFW 作品；二次元角色/作品在 Wallhaven 无结果时先走 Pixiv 公开标签搜索再回退百度/必应（如 `/图图 せんちゃ`、`/图图10张 せんちゃ` 会得到画师 せんちゃ 的 Pixiv 作品） |
 | 翻唱语音（/唱歌、/唱歌全曲） | `/唱歌 <歌名> [歌手]`（别名 `/点歌`、`/翻唱`、`/sing`）翻唱约 45 秒副歌；`/唱歌全曲 <歌名> [歌手]`（别名 `/唱歌完整版`、`/唱歌整首`、`/singfull`，也支持 `/唱歌 全曲 歌名`、`/唱歌全曲歌名`）翻唱**整首完整版不截断**（实测《雨爱》全曲 4 分 22 秒约 32 秒生成，约 1.1MB SILK）。流程：按歌名用 B 站 WBI 搜索原曲音频（自动避开伴奏/翻唱/AI 版/切片）→ 片段模式截取约 20% 处候选段/全曲模式保留整首 → **HTDemucs** 分离人声/伴奏 → 片段选人声能量最高副歌段/全曲用完整人声 → **RVC v2** 换成大肥鱼声线（FeiyuVoice-RVC v2，RMVPE、pitch 0、index 0.3、protect 0.33）→ 对齐音量混回伴奏 → 用 ffmpeg + `silk-wasm` 编码为 24kHz SILK，通过 QQ 官方语音消息发出；片段与全曲使用独立缓存键，同曲后续直接命中 `data/voice/cache/` 缓存秒发；模型权重/缓存均 gitignore，仅限个人非商业使用（详见 [`bot/assets/voice/ATTRIBUTION.md`](bot/assets/voice/ATTRIBUTION.md)） |
 | 地震速报（/地震速报） | `/地震速报`（也支持 `/地震`、`/地震信息`、`/earthquake`、`/quake`）实时拉取 **USGS 过去 24 小时全球地震**数据，按北京时间统计总数、M2.5+/M4.5+/M6+ 次数、最大震级与 TOP5 地震（地点/震级/深度/时间）；使用 **sharp** 在本地绘制 `1200×760` 地震速报图（Natural Earth 世界陆地轮廓 + 震中分布气泡图 + 逐小时地震次数柱状图 + 统计面板）并推送图片与文字摘要；USGS 数据做 2 分钟缓存，绘图保存到 `data/earthquake/`（自动清理旧图，不随 Git 提交） |
-| 指令 | `/id` `/help` `/菜单` `/ping` `/status` `/reset` `/learn` `/lessons` `/表情 [N张] [关键词]` `/瑞了么 [N张] [关键词]` `/贴吧笑话 [主题]` `/今日新闻` `/今日核爆 [关键词]` `/天气 [城市名]` `/图图 [关键词]` `/唱歌 [歌名]` `/唱歌全曲 [歌名]` `/地震速报` `/修改人设 [人设名]` `/频率 [档位]` |
+| 指令 | `/id` `/help` `/菜单` `/ping` `/status` `/reset` `/learn` `/lessons` `/表情 [N张] [关键词]` `/瑞了么 [N张] [关键词]` `/贴吧笑话 [主题]` `/今日新闻` `/今日核爆 [关键词]` `/天气 [城市名]` `/图图 [关键词]` `/唱歌 [歌名]` `/唱歌全曲 [歌名]` `/地震速报` `/修改人设 [人设名]`（`/切换人设`） `/频率 [档位]` |
 | 本地工具 | `npm run doctor`（体检 + `--online` 真连测试）；`npm run chat`（终端里直接和大肥鱼聊天，不需要 QQ 凭证）；`node scripts/fetch-nekowhale-stickers.mjs`（下载大肥鱼表情包） |
 | 安全 | 私聊/群聊白名单（默认关闭陌生人）；日志密钥脱敏；`.env` / `data/` / `logs/` / 大体积素材全部 gitignore |
 
@@ -164,6 +164,7 @@ npm start
 | `MEMORY_ANALYSIS_MIN_MESSAGES` | `2` | 一个会话在分析窗口内至少多少条记录才调用模型 |
 | `SELF_IMPROVEMENT_ENABLED` | `true` | 学习式自我改进：分析维护经验笔记并注入对话；关闭后 `/learn` 不可用且不注入 |
 | `LESSONS_MAX_ITEMS` / `LESSONS_MAX_CHARS` | `8` / `80` | 每个会话经验笔记的最大条数与单条字数上限 |
+| `SPEECH_STYLE_MAX_CHARS` | `600` | 每个群独立学习的「群友说话风格画像」最大字数（供 `/切换人设 拟人` 模仿群友口吻；私聊不学习） |
 | `STICKER_ENABLED` / `STICKER_DIR` | `true` / `bot/assets/stickers` | 是否启用本地表情包，以及根目录（自动扫描各套组子目录的 `catalog.json`：`nekowhale/`、`otto/`、`kaguya/`；也可直接指向单个套组目录） |
 | `STICKER_MAX_RECENT` | `8` | 每个会话记住最近用过的表情数量，避免连续重复 |
 | `VOICE_ENABLED` | `true` | 是否启用 `/唱歌` 翻唱语音；关闭后指令提示功能未开启 |
@@ -202,7 +203,7 @@ npm start
 | `/唱歌 <歌名> [歌手]`（别名 `/点歌`、`/翻唱`、`/sing`） | 用大肥鱼声线翻唱约 45 秒（可在 `.env` 用 `VOICE_MAX_SECONDS` 设 10~60 秒）：如 `/唱歌 雨爱 杨丞琳`、`/唱歌 晴天 周杰伦`。流程：B 站搜索原曲（WBI 签名+指纹 Cookie，过滤伴奏/翻唱/AI 版/切片/短片段）→ 下载音频 → 从约 20% 处截取候选段 → HTDemucs 分离人声/伴奏 → 选取人声能量最高片段 → RVC v2 换成 FeiyuVoice 大肥鱼音色 → 对齐音量混回伴奏 → `silk-wasm` 编码为 24kHz SILK → QQ 官方语音富媒体消息发送（同样支持被动回复/降级主动）。首次生成约 15~30 秒（工作进程常驻，模型热加载），同曲再次点歌直接命中 `data/voice/cache/` 缓存秒发；失败/找不到时给友好提示。仅限个人非商业娱乐二创，模型与原始声源署名见 [`bot/assets/voice/ATTRIBUTION.md`](bot/assets/voice/ATTRIBUTION.md) | 放行的会话 |
 | `/唱歌全曲 <歌名> [歌手]`（别名 `/唱歌完整版`、`/唱歌整首`、`/singfull`；也支持 `/唱歌 全曲 歌名`、`/唱歌全曲歌名`） | 用大肥鱼声线翻唱**整首完整版**（不裁剪、不挑副歌）：如 `/唱歌全曲 雨爱 杨丞琳`、`/唱歌 全曲 晴天 周杰伦`。保留原曲前奏/主歌/副歌/尾奏完整时长；流程同 `/唱歌`，但整首送去 HTDemucs 分离与 RVC 换声。首次生成约 30~90 秒（4 分半钟歌曲实测约 32 秒，SILK 约 1.1MB），超时默认 7 分钟（`VOICE_FULL_TIMEOUT_MS`）；全曲缓存与 45 秒片段缓存独立，重复点同曲直接秒发。仅限个人非商业娱乐二创，模型与原始声源署名见 [`bot/assets/voice/ATTRIBUTION.md`](bot/assets/voice/ATTRIBUTION.md) | 放行的会话 |
 | `/地震速报`（或 `/地震`、`/地震信息`、`/earthquake`、`/quake`） | 获取过去 24 小时全球地震信息并绘图推送：实时请求 USGS `all_day.geojson`（过滤 24 小时内有效事件），文字摘要含总数、M2.5+/M4.5+/M6+ 次数、海啸提示、最大震级与主要 M4.5+ 地震（地点/北京时间/深度）；同时生成一张 `1200×760` PNG 速报图（Natural Earth 世界陆地轮廓 + 震中分布气泡（按震级着色/放大）+ 24 小时逐小时地震次数柱状图 + 最大震级/TOP5/图例统计面板），通过 QQ 官方富媒体接口发出；数据缓存 2 分钟，速报图保存在 `data/earthquake/`（最多保留 30 张/24 小时，不随 Git 提交） | 放行的会话 |
-| `/修改人设 [人设名]`（或 `/人设`、`/persona`） | 查看/切换机器人全局人设：`/修改人设` 查看当前人设、默认表情包与可选列表；`/修改人设 默认` 还原为大肥鱼；`/修改人设 哈基米`（也支持 `hachimi` 等别名）切换为「哈基米（Gemini 拟人态 · 紫猫猫娘）」；`bot/persona/` 下新增 `*.md`（frontmatter 可带 `name`/`aliases`/`default_stickers`/`avatar`）会自动出现在列表。**切换人设会同时切换默认表情包（大肥鱼↔哈基米）与本地形象头像**（复制到 `data/active-avatar.png`），只影响之后的对话，不清空会话记忆、聊天归档、经验笔记或群活跃度；选择结果保存在 `data/persona-state.json`，重启不丢。注：QQ 官方机器人 API **不能**自动修改 QQ 资料头像/昵称，实际 QQ 头像需自行在开放平台手动上传对应图片 | 查看：放行的会话；修改：仅主人 |
+| `/修改人设 [人设名]`（别名 `/切换人设`、`/人设`、`/persona`） | 查看/切换人设（**按群分别切换**）：`/修改人设` 查看当前人设、默认表情包与可选列表；私聊里切换会修改**全局默认人设**（未单独设置的群跟随全局），并同步默认表情包与本地形象头像；在群里切换**只影响本群**（写入该群会话 `personaId`），不会改动私聊/其他群。示例：`/修改人设 默认` 还原大肥鱼；`/修改人设 哈基米`（也支持 `hachimi` 等别名）切换为「哈基米（Gemini 拟人态 · 紫猫猫娘）」；`/切换人设 拟人`（别名 `拟人化`/`niren` 等）切换为「拟人（群友口吻）」——按本群每小时持续学习的群友说话风格画像（句长/语气词/emoji/梗/接梗节奏）模仿本群集体口吻，不冒充具体群友、不串群，私聊只保持自然口语；群内 `/切换人设 跟随全局`（或 `/修改人设 默认`/`清除`/`reset`）清除本群单独设置、恢复跟随全局默认。切换人设不会清空会话记忆、聊天归档、经验笔记、群友口吻画像或群活跃度；全局默认选择持久化在 `data/persona-state.json`，本群覆盖随群会话持久化。`bot/persona/` 下新增 `*.md`（frontmatter 可带 `name`/`aliases`/`default_stickers`/`avatar`/`style_mode`）会自动出现在列表。注：QQ 官方机器人 API **不能**自动修改 QQ 资料头像/昵称，实际 QQ 头像需自行在开放平台手动上传对应图片 | 查看：放行的会话；修改：仅主人 |
 | `/频率 [档位]` | 查看/设置本群大肥鱼活跃度六档：`1 安静`（不自动接话）、`2 极低`（冷却90s·4次/3小时·判断40s·最短4字，频率约为低档一半）、`3 低`（45s·8次/3小时·20s·4字）、`4 中`（25s·15次/3小时·12s·3字）、`5 高`（15s·25次/3小时·6s·2字）、`6 拉满`（6s·50次/3小时·3s·1字）；支持数字/中文档位名/别名（如 `/频率 极低`、`/频率 6`、`/频率 高`、`/频率 拉满`、`/频率 话痨`）；`/频率 默认` 恢复跟随 `.env` 全局配置。旧版五档会话（原 2 低 / 3 中 / 4 高 / 5 拉满）会自动迁移为新版 3 低 / 4 中 / 5 高 / 6 拉满，保持原实际频率不变。**只调节不 @ 时的自动接话**：@、叫名字、斜线指令始终不受频率限制，也不影响聊天归档和每小时记忆分析；设置按群保存在会话文件里，重启不丢，`/reset` 不清活跃度 | 查看：放行的会话；修改：所有群成员（群内任何人都可以调节本群活跃度档位） |
 
 > 批量表情说明：QQ 官方 Bot API 的富媒体消息（`msg_type=7`）一条消息只能带一个 `media.file_info`，官方协议不支持在同一气泡里放多张独立原图（第三方个人号协议端的多图合并能力不可用）。因此 `/表情10张` 只能采用「同一次指令触发逐张发送 10 条原图消息」的方式，保证每张都是原图、可单独保存；若需要严格一条消息，只能发单张表情。
@@ -222,13 +223,13 @@ npm run analyze-memory -- --hours 1
 ## 数据与隐私
 
 - `.env`：只放本机，已被 `.gitignore` 排除；`doctor` / 日志都会对密钥脱敏。
-- `data/sessions/`：每个私聊用户 / 每个群一个 JSON 文件，保存最近上下文、摘要与经验笔记；删除某个文件即可清空对应记忆（或发 `/reset`）。
+- `data/sessions/`：每个私聊用户 / 每个群一个 JSON 文件，保存最近上下文、摘要、经验笔记、群友说话风格画像（`speechStyle`）与本群人设覆盖（`personaId`）；删除某个文件即可清空对应记忆（或发 `/reset`，保留经验/画像/本群人设/活跃度）。
 - `data/chatlogs/chat-YYYY-MM-DD.jsonl`：**本地完整聊天归档**（放行会话的入站消息 + 鱼鱼回复，按北京时间分天，每行一条 JSON）。它不会参与对话上下文裁剪，只用于本地留存和每小时记忆分析；已被 `.gitignore` 排除，不会上传到 Git。注意：入站消息本身会按原流程发给模型（以及 QQ 官方服务器），归档只是多一份本机记录；不想要可在 `.env` 设 `CHAT_ARCHIVE_ENABLED=false`。
 - `data/memory/analysis-state.json`：每小时分析的上次运行时间（游标），删除后会重新分析最近一个周期。
 - `logs/mybigfeiyu.log`：默认只记录元信息（会话、字数、触发方式、耗时等），`LOG_CONTENT=false` 不写聊天正文。
 - 你发送的消息、记忆摘要与经验笔记会发给你配置的 OpenCode 接口（以及 QQ 官方服务器），请按各自隐私政策与群规使用。
-- `data/sessions/` 里的会话文件还会保存最近用过的表情 ID（`recentStickers`，用于避免连续重复）以及群活跃度档位（`activityLevel`）；`/reset` 会清空 `recentStickers`，但保留 `activityLevel` 与经验笔记。
-- `data/persona-state.json`：保存 `/修改人设` 选择的当前人设（如 `hachimi`，默认/大肥鱼为 `null`）以及对应的 `default_stickers`、`avatar`、`name`；`data/active-avatar.png` 是当前人设本地形象头像的副本，供外部脚本/部署同步使用。删除状态文件或发 `/修改人设 默认` 即可还原大肥鱼。人设文件在 `bot/persona/`，可放入新的 `.md` 人设文件并配 frontmatter `aliases` / `default_stickers` / `avatar` 扩展。
+- `data/sessions/` 里的会话文件还会保存最近用过的表情 ID（`recentStickers`）、群活跃度档位（`activityLevel`）、每个群独立学习的群友说话风格画像（`speechStyle` / `speechStyleUpdatedAt`，仅群聊）以及本群人设覆盖（`personaId`）；`/reset` 会清空 `recentStickers`，但保留 `activityLevel`、经验笔记、`speechStyle` 与 `personaId`。
+- `data/persona-state.json`：保存私聊 `/修改人设` 选择的**全局默认人设**（如 `hachimi`、`niren`，默认/大肥鱼为 `null`）以及对应的 `default_stickers`、`avatar`、`name`；`data/active-avatar.png` 是全局默认人设本地形象头像的副本，供外部脚本/部署同步使用。各群在群内 `/切换人设` 的单独选择保存在该群会话的 `personaId` 中，不影响全局默认和其他群；群内 `/切换人设 跟随全局` 清除覆盖。删除状态文件或发 `/修改人设 默认` 可还原全局默认大肥鱼。人设文件在 `bot/persona/`，可放入新的 `.md` 人设文件并配 frontmatter `aliases` / `default_stickers` / `avatar` / `style_mode` 扩展。
 - 表情包分八套：**大肥鱼单人 286 张**（默认人设大肥鱼的默认套组）、**哈基米 188 张**（默认人设哈基米的默认套组；166 GIF + 22 PNG）、**瑞了么 87 张**（瑞幸联动大眼表情包合集，`/瑞了么` 指令或关键词显式触发）、**维维（张维为 / VV）433 张**（关键词明确提到 `维维`/`VV`/`维为`/`张维为`/`张维维` 时启用）、**奶龙/奶蛙 1494 张**（关键词明确提到 `奶龙`/`乃龙`/`奶蛙`/`小奶龙`/`naiwa`/`nailong` 时启用）、**大肥鱼和 GPT娘双人 36 张**（关键词明确提到 `GPT娘`/`GPT`/`ChatGPT`/`OpenAI`/`白龙`/`双人` 时启用）、**电棍（Otto）33 张**（关键词明确提到 `电棍`/`Otto`/`稳健棍`/`吉吉国王`/`侯国玉` 等时启用）、**超时空辉夜姬 617 张**（关键词明确提到 `超时空辉夜姬`/`辉夜姬`/`超かぐや姫`/`かぐや`/`kaguya` 时启用）。普通关键词只从当前人设默认套组挑；聊天语境/旧人设自称不会抢走当前默认套组；大肥鱼两套由脚本下载；只补双人套组可运行 `node scripts/fetch-nekowhale-stickers.mjs --pack "大肥鱼和GPT娘"`。
 - `data/voice/`：`/唱歌` 生成的 SILK 语音缓存（`cache/<hash>.silk` + 来源/时长元数据 JSON）与临时工作目录（自动清理）；已被 `.gitignore` 排除。模型权重放在同样被 gitignore 的 `bot/assets/voice/models/`，不随仓库分发。
 - 表情包素材分别从 `bot/assets/stickers/nekowhale/gif/`、`bot/assets/stickers/hachimi/media/`、`bot/assets/stickers/weiwei/media/`、`bot/assets/stickers/nailong/media/`、`bot/assets/stickers/otto/media/` 与 `bot/assets/stickers/kaguya/media/` 读取（均被 `.gitignore` 忽略，仅在机器人本机使用）。大肥鱼素材请遵守作者的非商业分享许可（详见 [`bot/assets/stickers/nekowhale/ATTRIBUTION.md`](bot/assets/stickers/nekowhale/ATTRIBUTION.md)）；哈基米素材角色原设归 ZipZipPipe，动态/静态表情分别来自 YuAiXi0914 与 Pixel-fish-123（CC BY-NC-SA 4.0），详见 [`bot/assets/stickers/hachimi/ATTRIBUTION.md`](bot/assets/stickers/hachimi/ATTRIBUTION.md)；维维/VV 素材来自 VVQuest 与 MemeMeow 去重合并，节目截图与二创版权归原权利人所有，仅限个人非商业本地使用，详见 [`bot/assets/stickers/weiwei/ATTRIBUTION.md`](bot/assets/stickers/weiwei/ATTRIBUTION.md)；奶龙/奶蛙素材来自 NaiwaHub 社区档案与 NaiWa-Wallpaper，角色版权归原权利人所有，仅限个人非商业本地使用，详见 [`bot/assets/stickers/nailong/ATTRIBUTION.md`](bot/assets/stickers/nailong/ATTRIBUTION.md)；电棍素材见 [`bot/assets/stickers/otto/ATTRIBUTION.md`](bot/assets/stickers/otto/ATTRIBUTION.md)；超时空辉夜姬素材整理自 B 站公开合集，版权归电影制作委员会/原作者所有，详见 [`bot/assets/stickers/kaguya/ATTRIBUTION.md`](bot/assets/stickers/kaguya/ATTRIBUTION.md)。
@@ -240,8 +241,8 @@ npm run analyze-memory -- --hours 1
 
 参考 [Bai-Cute/big-blue-fish-desktop-pet](https://github.com/Bai-Cute/big-blue-fish-desktop-pet) 搬入并整理：
 
-- **人设**：`bot/persona/dafeiyu.md` 已切换为完整的「蓝色大肥鱼 / 鱼鱼」人设（阳光活泼的小鲸鱼娘女仆，自称鱼鱼，对主人称主人；完整保留全部语气演示与问候，并按 QQ 纯文本场景补齐能力边界、记忆诚实、群聊隐私、静默与自动接话）。
-- **头像**：`bot/assets/avatar.png`（640×640，浅蓝渐变+气泡背景，鱼鱼头肩特写）；哈基米人设形象头像为 `bot/assets/personas/hachimi/avatar.png`（640×640，浅紫星夜背景，紫猫猫娘坐姿衍生立绘，CC BY-NC-SA 4.0，详见 [`bot/assets/personas/hachimi/NOTICE.md`](bot/assets/personas/hachimi/NOTICE.md)）。`/修改人设` 会自动切换本地形象并同步到 `data/active-avatar.png`；但 QQ 官方机器人程序**不能**通过消息 API 改 QQ 资料头像，请到 **QQ 开放平台机器人管理端 → 机器人资料 → 头像** 手动上传对应图片。
+- **人设**：`bot/persona/dafeiyu.md` 已切换为完整的「蓝色大肥鱼 / 鱼鱼」人设（阳光活泼的小鲸鱼娘女仆，自称鱼鱼，对主人称主人；完整保留全部语气演示与问候，并按 QQ 纯文本场景补齐能力边界、记忆诚实、群聊隐私、静默与自动接话）。另有内置 `bot/persona/niren.md`「拟人（群友口吻）」：在群里 `/切换人设 拟人` 后按本群持续学习的群友集体口吻回复；人设切换按群分别保存，`/切换人设 跟随全局` 恢复跟随全局默认。
+- **头像**：`bot/assets/avatar.png`（640×640，浅蓝渐变+气泡背景，鱼鱼头肩特写）；哈基米人设形象头像为 `bot/assets/personas/hachimi/avatar.png`（640×640，浅紫星夜背景，紫猫猫娘坐姿衍生立绘，CC BY-NC-SA 4.0，详见 [`bot/assets/personas/hachimi/NOTICE.md`](bot/assets/personas/hachimi/NOTICE.md)）。私聊 `/修改人设` 切换全局默认人设时自动切换本地形象并同步到 `data/active-avatar.png`（群内单独切换不改全局头像）；但 QQ 官方机器人程序**不能**通过消息 API 改 QQ 资料头像，请到 **QQ 开放平台机器人管理端 → 机器人资料 → 头像** 手动上传对应图片。
 - **角色素材**：`bot/assets/big-blue-fish/` 内含常服 `regular.png`、冬装 `winter.png`、`icon.ico`、`animations.json`、上游展示图 `docs/`、人设原文 `source/` 与许可 `licenses/`。
 - **完整动作包**：上游「建模」实际为 2 套立绘 + 4 套共 440 段 WebM 动作，约 **943 MB**。为避免把 Git 仓库撑到 1GB，默认不提交视频；运行以下脚本按需下载（支持续传/筛选）：
 
@@ -327,6 +328,7 @@ MyBigFeiyu/
 ├── bot/
 │   ├── persona/dafeiyu.md       蓝色大肥鱼（鱼鱼）人设（默认；改编自 Bai-Cute 桌宠，MITNC-1.0）
 │   ├── persona/hachimi.md       哈基米（Gemini 拟人态）人设（/修改人设 哈基米 切换）
+│   ├── persona/niren.md         拟人（群友口吻）人设（/切换人设 拟人；按群学习 speechStyle 模仿本群口吻）
 │   ├── persona/NOTICE.md        人设来源、署名与许可
 │   ├── assets/avatar.png        可爱大肥鱼头像（640×640，由上游 regular.png 去底合成）
 │   ├── assets/personas/hachimi/ 哈基米紫猫猫娘头像（640×640）、NOTICE.md（CC BY-NC-SA 4.0 署名链）

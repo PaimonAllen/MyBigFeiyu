@@ -1345,6 +1345,133 @@ test('人设联动：切换哈基米时默认表情包与本地头像一起切�
   assert.equal(restored.sticker.pack, '大肥鱼');
 });
 
+test('人设按群切换与拟人模式：本群模仿口吻、其他群/私聊隔离、跟随全局可恢复', async () => {
+  const { PersonaStore } = await import('../src/persona.js');
+  const root = makeTempDir();
+  fs.writeFileSync(
+    path.join(root, 'hachimi.md'),
+    '---\nname: 哈基米（Gemini 拟人态）\nversion: test\nself_name: 本哈基米\naliases: 哈基米,hachimi\ndefault_stickers: 哈基米\n---\n\n# Role: 哈基米\n\n你是 Gemini 拟人化的星辰猫耳少女“哈基米”，软萌黏人又傲娇。\n',
+    'utf8',
+  );
+  fs.writeFileSync(
+    path.join(root, 'niren.md'),
+    '---\nname: 拟人（群友口吻）\nversion: test\nself_name: 我\naliases: 拟人,拟人化,niren\nstyle_mode: mimic_group\ndefault_stickers: 大肥鱼\n---\n\n# Role: 拟人（群友口吻）\n\n你是当前群里的拟人模式，按本群群友的集体口吻自然回复，不冒充具体群友。\n',
+    'utf8',
+  );
+  const fake = new FakeLLM('好的。');
+  const { brain, sessions, config } = makeBrain({
+    llm: fake,
+    rootDir: root,
+    env: { QQ_GROUP_ALLOWLIST: 'group-1,group-2' },
+  });
+
+  // 未单独设置时，群跟随全局默认人设
+  await brain.handle(groupEvent('大肥鱼 在吗', { conversationId: 'group-2' }));
+  assert.match(fake.chatCalls().at(-1).messages[0].content, /测试用的大肥鱼/);
+
+  // 普通群友不能切人设
+  const denied = await brain.handle(
+    groupEvent('/切换人设 拟人', {
+      conversationId: 'group-1',
+      senderId: 'member-2',
+      senderName: '小红',
+      senderRole: 'member',
+    }),
+  );
+  assert.match(denied.reply, /只有主人/);
+  assert.equal(denied.meta.denied, true);
+
+  // 主人在 group-1 切到拟人：只写本群 session.personaId
+  const setG1 = await brain.handle(
+    groupEvent('/切换人设 拟人', {
+      conversationId: 'group-1',
+      senderId: 'owner-1',
+      senderName: '主人',
+      senderRole: 'owner',
+    }),
+  );
+  assert.equal(setG1.meta.command, 'persona');
+  assert.equal(setG1.meta.persona, 'niren');
+  assert.equal(setG1.meta.groupOverride, true);
+  assert.match(setG1.reply, /本群人设已切换为「拟人（群友口吻）」/);
+  assert.equal((await sessions.load('group', 'group-1')).personaId, 'niren');
+  assert.equal((await sessions.load('group', 'group-2')).personaId, null);
+
+  // 预置本群风格画像，拟人模式下注入 prompt；其他群不带
+  const g1Session = await sessions.load('group', 'group-1');
+  g1Session.speechStyle = '群友爱用短句反问、接梗「绷不住了」，吐槽后常带狗头。';
+  g1Session.speechStyleUpdatedAt = '2026-12-24T00:00:00.000Z';
+  await sessions.save(g1Session);
+  await brain.handle(groupEvent('大肥鱼 今天真离谱', { conversationId: 'group-1' }));
+  const nirenSystem = fake.chatCalls().at(-1).messages[0].content;
+  assert.match(nirenSystem, /拟人模式，按本群群友的集体口吻/);
+  assert.match(nirenSystem, /拟人 · 群友口吻/);
+  assert.match(nirenSystem, /群友爱用短句反问/);
+  assert.match(nirenSystem, /不冒充具体群友/);
+  await brain.handle(groupEvent('大肥鱼 今天吃什么', { conversationId: 'group-2' }));
+  const g2System = fake.chatCalls().at(-1).messages[0].content;
+  assert.match(g2System, /测试用的大肥鱼/);
+  assert.doesNotMatch(g2System, /拟人模式，按本群群友/);
+  assert.doesNotMatch(g2System, /群友爱用短句反问/);
+
+  // 私聊切换全局默认后：显式设置的 group-1 保持拟人；group-2 跟随全局
+  const dmSet = await brain.handle(c2cEvent('/修改人设 哈基米'));
+  assert.match(dmSet.reply, /已切换为「哈基米（Gemini 拟人态）」/);
+  await brain.handle(groupEvent('大肥鱼 你好', { conversationId: 'group-1' }));
+  assert.match(fake.chatCalls().at(-1).messages[0].content, /拟人模式，按本群群友/);
+  await brain.handle(groupEvent('大肥鱼 你好', { conversationId: 'group-2' }));
+  assert.match(fake.chatCalls().at(-1).messages[0].content, /星辰猫耳少女/);
+
+  // 群内查看：显示本群、全局默认与拟人说明；状态显示风格画像
+  const listG1 = await brain.handle(
+    groupEvent('/切换人设', { conversationId: 'group-1', senderId: 'owner-1', senderName: '主人' }),
+  );
+  assert.match(listG1.reply, /本群当前：拟人（群友口吻）/);
+  assert.match(listG1.reply, /本群单独设置/);
+  assert.match(listG1.reply, /全局默认人设：哈基米（Gemini 拟人态）/);
+  assert.match(listG1.reply, /\/切换人设 跟随全局/);
+  const statusG1 = await brain.handle(
+    groupEvent('/status', { conversationId: 'group-1', senderId: 'owner-1', senderName: '主人' }),
+  );
+  assert.match(statusG1.reply, /人设：拟人（群友口吻）/);
+  assert.match(statusG1.reply, /本群单独设置/);
+  assert.match(statusG1.reply, /本群说话风格画像：\d+ 字/);
+
+  // 拟人模式下私聊不注入群聊风格，只给私聊自然口语提示
+  await brain.handle(c2cEvent('在吗'));
+  const dmSystem = fake.chatCalls().at(-1).messages[0].content;
+  assert.doesNotMatch(dmSystem, /群友爱用短句反问/);
+  assert.doesNotMatch(dmSystem, /群友说话风格画像（程序/);
+
+  // 清除本群覆盖，恢复跟随全局默认（此时全局是哈基米）
+  const inherit = await brain.handle(
+    groupEvent('/切换人设 跟随全局', {
+      conversationId: 'group-1',
+      senderId: 'owner-1',
+      senderName: '主人',
+    }),
+  );
+  assert.match(inherit.reply, /恢复跟随全局默认人设「哈基米（Gemini 拟人态）」/);
+  assert.equal(inherit.meta.inherited, true);
+  assert.equal((await sessions.load('group', 'group-1')).personaId, null);
+  await brain.handle(groupEvent('大肥鱼 还在吗', { conversationId: 'group-1' }));
+  assert.match(fake.chatCalls().at(-1).messages[0].content, /星辰猫耳少女/);
+
+  // 群里显式切回大肥鱼也可以（只影响本群，不改全局）
+  const explicitDefault = await brain.handle(
+    groupEvent('/切换人设 大肥鱼', {
+      conversationId: 'group-2',
+      senderId: 'owner-1',
+      senderName: '主人',
+    }),
+  );
+  assert.equal(explicitDefault.meta.persona, 'persona');
+  assert.equal((await sessions.load('group', 'group-2')).personaId, 'persona');
+  assert.equal((await new PersonaStore(config.personaFile, null, {
+    stateFile: path.join(config.dataDir, 'persona-state.json'),
+  }).get()).presetId, 'hachimi');
+});
+
 test('指令：/瑞了么 从瑞了么套组随机发图，支持别名、关键词与批量原图', async () => {
   {
     const { brain } = makeBrain({ llm: new FakeLLM('x'), stickers: makeTestStickers() });

@@ -19,6 +19,9 @@ test('SessionStore 持久化并跨实例恢复会话', async () => {
   session.summaryUpdatedAt = '2026-12-21T00:00:00.000Z';
   session.lastBotAt = 123;
   session.chimeTimes = [100, 200];
+  session.speechStyle = '群友爱用短句和反问';
+  session.speechStyleUpdatedAt = '2026-12-24T00:00:00.000Z';
+  session.personaId = 'niren';
   await store.save(session);
 
   const file = store.filePath('c2c', 'user-A');
@@ -32,6 +35,9 @@ test('SessionStore 持久化并跨实例恢复会话', async () => {
   assert.equal(loaded.messages[0].content, '[主人] 你好');
   assert.deepEqual(loaded.chimeTimes, [100, 200]);
   assert.equal(loaded.lastBotAt, 123);
+  assert.equal(loaded.speechStyle, '群友爱用短句和反问');
+  assert.equal(loaded.speechStyleUpdatedAt, '2026-12-24T00:00:00.000Z');
+  assert.equal(loaded.personaId, 'niren');
 });
 
 test('SessionStore 按 scope + targetId 隔离会话', async () => {
@@ -68,15 +74,23 @@ test('SessionStore reset 清空上下文并保留档案', async () => {
   session.summary = '摘要';
   session.chimeTimes = [1, 2];
   session.stats = { replies: 3 };
+  session.lessons = ['保留经验'];
+  session.speechStyle = '保留风格';
+  session.personaId = 'niren';
   await store.save(session);
   await store.reset(session);
   assert.deepEqual(session.messages, []);
   assert.equal(session.summary, '');
   assert.deepEqual(session.chimeTimes, []);
   assert.deepEqual(session.stats, {});
+  assert.deepEqual(session.lessons, ['保留经验']);
+  assert.equal(session.speechStyle, '保留风格');
+  assert.equal(session.personaId, 'niren');
   const reloaded = await new SessionStore({ dataDir: dir }).load('group', 'g1');
   assert.deepEqual(reloaded.messages, []);
   assert.equal(reloaded.summary, '');
+  assert.equal(reloaded.speechStyle, '保留风格');
+  assert.equal(reloaded.personaId, 'niren');
 });
 
 test('SessionStore load 会过滤非法消息并规范化字段', async () => {
@@ -96,6 +110,9 @@ test('SessionStore load 会过滤非法消息并规范化字段', async () => {
       chimeTimes: [1, 'x', null, 2],
       lastBotAt: 'oops',
       stats: ['not-object'],
+      speechStyle: 123,
+      speechStyleUpdatedAt: 5,
+      personaId: 42,
     }),
     'utf8',
   );
@@ -105,6 +122,9 @@ test('SessionStore load 会过滤非法消息并规范化字段', async () => {
   assert.deepEqual(loaded.chimeTimes, [1, 2]);
   assert.equal(loaded.lastBotAt, 0);
   assert.deepEqual(loaded.stats, {});
+  assert.equal(loaded.speechStyle, '');
+  assert.equal(loaded.speechStyleUpdatedAt, null);
+  assert.equal(loaded.personaId, null);
 });
 
 test('SessionStore 旧版 5 档 activityLevel 自动迁移到 6 档且不重复迁移', async () => {

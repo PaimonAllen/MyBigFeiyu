@@ -253,16 +253,10 @@ export class PersonaStore {
     return this.defaultPreset();
   }
 
-  async get() {
-    const preset = await this.resolveActivePreset();
+  async personaFromPreset(preset) {
     const persona = await this.loadPersonaFile(preset.filePath);
     const defaultStickers = preset.defaultStickers || persona.meta?.default_stickers || null;
     const avatar = preset.avatar || persona.meta?.avatar || null;
-    if (this.avatarSyncedTo !== avatar) {
-      await this.syncActiveAvatar(avatar);
-      if (avatar) this.avatarSyncedTo = avatar;
-    }
-    this.filePath = preset.filePath;
     return {
       ...persona,
       presetId: preset.id,
@@ -274,23 +268,55 @@ export class PersonaStore {
     };
   }
 
-  /** 切换当前人设；query 可为人设 id / 文件名 / frontmatter name / aliases / “默认” 等；未知返回 null */
-  async setActive(query) {
+  async getById(presetId) {
+    const wanted = this.normalizeKey(presetId);
+    if (!wanted) return null;
+    const presets = await this.listPresets();
+    const preset = presets.find((item) => this.normalizeKey(item.id) === wanted);
+    if (!preset) return null;
+    return this.personaFromPreset(preset);
+  }
+
+  async get(presetId = null) {
+    if (presetId) {
+      const scoped = await this.getById(presetId);
+      if (scoped) return scoped;
+      this.logger?.warn?.(`[persona] 会话指定的人设「${presetId}」不存在，回退全局默认人设`);
+    }
+    const preset = await this.resolveActivePreset();
+    const resolved = await this.personaFromPreset(preset);
+    const avatar = resolved.avatar;
+    if (this.avatarSyncedTo !== avatar) {
+      await this.syncActiveAvatar(avatar);
+      this.avatarSyncedTo = avatar || null;
+    }
+    this.filePath = preset.filePath;
+    return resolved;
+  }
+
+  /** 按 query 解析人设但不改变当前全局选择；未知返回 null */
+  async resolvePreset(query) {
     const presets = await this.listPresets();
     const preset = this.matchPreset(presets, query);
     if (!preset) return null;
-    const persona = await this.loadPersonaFile(preset.filePath);
-    const defaultStickers = preset.defaultStickers || persona.meta?.default_stickers || null;
-    const avatar = preset.avatar || persona.meta?.avatar || null;
+    const persona = await this.personaFromPreset(preset);
+    return {
+      preset: { ...preset, defaultStickers: persona.defaultStickers, avatar: persona.avatar },
+      persona,
+    };
+  }
+
+  /** 切换当前全局默认人设；query 可为人设 id / 文件名 / frontmatter name / aliases / “默认” 等；未知返回 null */
+  async setActive(query) {
+    const result = await this.resolvePreset(query);
+    if (!result) return null;
+    const { preset, persona } = result;
     this.stateLoaded = true;
     this.activeId = preset.isDefault ? null : preset.id;
     this.filePath = preset.filePath;
-    await this.saveState({ name: preset.name, defaultStickers, avatar });
-    await this.syncActiveAvatar(avatar);
-    this.avatarSyncedTo = avatar || null;
-    return {
-      preset: { ...preset, defaultStickers, avatar },
-      persona: { ...persona, defaultStickers, avatar },
-    };
+    await this.saveState({ name: preset.name, defaultStickers: persona.defaultStickers, avatar: persona.avatar });
+    await this.syncActiveAvatar(persona.avatar);
+    this.avatarSyncedTo = persona.avatar || null;
+    return result;
   }
 }

@@ -87,11 +87,24 @@ test('parseAnalysisPayload 解析 JSON、代码块与文本兜底', () => {
   assert.equal(fenced.parsed, true);
   assert.equal(fenced.summary, 'fenced');
   assert.deepEqual(fenced.lessons, []);
+  assert.equal(fenced.speechStyle, null);
+
+  const styled = parseAnalysisPayload(
+    JSON.stringify({ summary: '摘要', lessons: [], speechStyle: '  群友爱用短句「绷不住了」  ' }),
+    { maxSpeechStyleChars: 30 },
+  );
+  assert.equal(styled.speechStyle, '群友爱用短句「绷不住了」');
+  const trimmedStyle = parseAnalysisPayload(
+    JSON.stringify({ summary: '摘要', speechStyle: 'a'.repeat(40) }),
+    { maxSpeechStyleChars: 10 },
+  );
+  assert.ok(trimmedStyle.speechStyle.length <= 10);
 
   const fallback = parseAnalysisPayload('普通文本摘要', { maxSummaryChars: 4 });
   assert.equal(fallback.parsed, false);
   assert.equal(fallback.summary, '普通文…');
   assert.equal(fallback.lessons, null);
+  assert.equal(fallback.speechStyle, null);
   assert.equal(parseAnalysisPayload('   ').summary, '');
 });
 
@@ -252,4 +265,77 @@ test('分析失败保留旧摘要；非 JSON 响应退化为文本摘要；关�
   assert.equal(after.summary, '摘要X');
   assert.deepEqual(after.lessons, ['旧经验']);
   assert.match(ctx2.llm.callsFor('hourly-memory')[0].messages[0].content, /lessons 固定返回空数组/);
+});
+
+test('MemoryAnalyzer 按群持续学习群友说话风格画像，私聊不学习且关闭自我改进时保留旧画像', async () => {
+  const ctx = setup({
+    env: { SPEECH_STYLE_MAX_CHARS: '120' },
+    handler: (messages) => {
+      const userContent = messages[1].content;
+      if (userContent.includes('【会话类型】QQ 群聊')) {
+        return {
+          text: JSON.stringify({
+            summary: '群摘要',
+            lessons: ['群经验'],
+            speechStyle: '  群友爱用短句、反问和「绷不住了」，吐槽后常接狗头。  ',
+          }),
+          model: 'm',
+          usage: null,
+        };
+      }
+      return {
+        text: JSON.stringify({ summary: '私聊摘要', lessons: ['私聊经验'], speechStyle: '私聊不该写入' }),
+        model: 'm',
+        usage: null,
+      };
+    },
+  });
+  const old = await ctx.sessions.load('group', 'g-style');
+  old.speechStyle = '旧群风格：大家说话偏长。';
+  await ctx.sessions.save(old);
+  const t = ctx.now;
+  await ctx.archive.append(rec(t - 9000, 'user', 'g-style', '这操作真绷不住了[狗头]'));
+  await ctx.archive.append(rec(t - 8000, 'user', 'g-style', '我也觉得离谱'));
+  const dmExtra = { scope: 'c2c', senderName: '主人', senderRole: null, isOwner: true, senderLabel: '[主人]' };
+  await ctx.archive.append(rec(t - 7000, 'user', 'dm-style', '私聊你好', dmExtra));
+  await ctx.archive.append(rec(t - 6000, 'user', 'dm-style', '在吗', dmExtra));
+
+  const stats = await ctx.analyzer.runOnce({ sinceMs: t - 20_000, untilMs: t });
+  assert.equal(stats.updated, 2);
+  const calls = ctx.llm.callsFor('hourly-memory');
+  const groupCall = calls.find((c) => c.messages[1].content.includes('这操作真绷不住了'));
+  assert.ok(groupCall, '群聊应被分析');
+  assert.match(groupCall.messages[0].content, /群友说话风格画像/);
+  assert.match(groupCall.messages[0].content, /speechStyle/);
+  assert.match(groupCall.messages[1].content, /【已有群友说话风格画像】\n旧群风格：大家说话偏长。/);
+  const privateCall = calls.find((c) => c.messages[1].content.includes('私聊你好'));
+  assert.ok(privateCall, '私聊也应更新摘要');
+  assert.match(privateCall.messages[0].content, /私聊不需要群友口吻画像/);
+
+  const store2 = new SessionStore({ dataDir: ctx.config.dataDir });
+  const groupSession = await store2.load('group', 'g-style');
+  assert.equal(groupSession.speechStyle, '群友爱用短句、反问和「绷不住了」，吐槽后常接狗头。');
+  assert.ok(groupSession.speechStyleUpdatedAt);
+  const privateSession = await store2.load('c2c', 'dm-style');
+  assert.equal(privateSession.speechStyle, '');
+
+  const ctxOff = setup({
+    env: { SELF_IMPROVEMENT_ENABLED: 'false' },
+    handler: () => ({
+      text: JSON.stringify({ summary: '摘要Y', lessons: ['不应写入'], speechStyle: '不应覆盖旧画像' }),
+      model: 'm',
+      usage: null,
+    }),
+  });
+  const offOld = await ctxOff.sessions.load('group', 'g-off');
+  offOld.speechStyle = '保留旧画像';
+  await ctxOff.sessions.save(offOld);
+  const t2 = ctxOff.now;
+  await ctxOff.archive.append(rec(t2 - 3000, 'user', 'g-off', '消息1'));
+  await ctxOff.archive.append(rec(t2 - 2000, 'user', 'g-off', '消息2'));
+  await ctxOff.analyzer.runOnce({ sinceMs: t2 - 10_000, untilMs: t2 });
+  const offAfter = await new SessionStore({ dataDir: ctxOff.config.dataDir }).load('group', 'g-off');
+  assert.equal(offAfter.speechStyle, '保留旧画像');
+  assert.equal(offAfter.speechStyleUpdatedAt, null);
+  assert.match(ctxOff.llm.callsFor('hourly-memory')[0].messages[0].content, /speechStyle 固定返回空字符串/);
 });

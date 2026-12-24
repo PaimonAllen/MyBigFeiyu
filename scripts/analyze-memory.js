@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * 手动立即分析最近 N 小时的聊天归档，更新各会话摘要与经验笔记。
+ * 手动立即分析最近 N 小时的聊天归档，更新各会话摘要、经验笔记与群友说话风格画像。
  * 用法：node scripts/analyze-memory.js [--hours 1]
  * 不改动定时分析器的 lastRunAt 状态（persistState=false），定时器仍会按自己的周期运行。
  */

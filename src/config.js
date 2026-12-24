@@ -236,6 +236,7 @@ export function loadConfig({ env = process.env, rootDir = ROOT_DIR } = {}) {
     selfImprovementEnabled: bool(env, 'SELF_IMPROVEMENT_ENABLED', true),
     lessonsMaxItems: int(env, 'LESSONS_MAX_ITEMS', 8, { min: 1, max: 50 }),
     lessonsMaxChars: int(env, 'LESSONS_MAX_CHARS', 80, { min: 10, max: 500 }),
+    speechStyleMaxChars: int(env, 'SPEECH_STYLE_MAX_CHARS', 600, { min: 100, max: 3000 }),
     stickerEnabled: bool(env, 'STICKER_ENABLED', true),
     stickerDir: path.resolve(
       rootDir,

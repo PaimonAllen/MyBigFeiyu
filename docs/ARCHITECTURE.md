@@ -54,7 +54,7 @@
    │       /表情N张 批量挑 1~30 张（最多 30）→ 返回 stickers 原图数组 → 运行时逐张以原文件 msg_type=7 发送（官方协议不支持一条消息多张原图）；/瑞了么（别名 /瑞了吗 /瑞幸 /ruileme）把关键词映射为「瑞了么 [N张] [关键词]」复用同一套表情检索/批量原图发送逻辑；
    │       /图图N张 关键词（1~10 张）批量调用 findImages 逐张找不同图 → 返回 images 原图数组 → 运行时逐张以 msg_type=7 发送并在日志记录批量图片完成；
    │       /唱歌 歌名（别名 /点歌 /翻唱 /sing）与 /唱歌 全曲 歌名、/唱歌全曲 歌名（别名 /唱歌完整版 /唱歌整首 /singfull，也兼容无空格）由 VoiceService 调 B 站搜索下载原曲：片段模式 ffmpeg 裁剪候选段/全曲模式不截断整首 → 常驻 Python 进程（HTDemucs+RVC FeiyuVoice 大肥鱼换声+混音）→ silk-wasm 编码并缓存到 data/voice/cache/（片段与全曲独立缓存键）；返回 { reply, voice }，运行时先发提示文本再用 sendReplyVoice 以 msg_type=7 发送 SILK 语音；
-   │       /修改人设 仅主人可切换全局人设（写入 data/persona-state.json，联动默认表情包与本地头像，不清记忆）；
+   │       /修改人设（/切换人设）仅主人可切换：私聊/CLI 修改全局默认人设（data/persona-state.json，联动默认表情包与本地头像）；群内只写该群会话的 personaId（按群分别生效，/切换人设 跟随全局 清除本群覆盖）；「拟人（群友口吻）」人设（style_mode=mimic_group）按本群 speechStyle 模仿群友集体口吻，不串群、不冒充具体群友，不清记忆；
    │       /频率 所有群成员均可调节，按群写入 session.activityLevel）
    ├─ 4. 入站消息写入本地聊天归档（platform != cli）；追加本轮 user 消息（带身份标签）
    ├─ 5. 群聊触发判定
@@ -103,14 +103,17 @@
   回复额外带 `trigger/inReplyTo`）。归档不参与上下文裁剪，写入失败只告警不影响回复。
 - **每小时分析**：`MemoryAnalyzer` 启动时若距 `analysis-state.json` 里的 `lastRunAt` 已超过
   `MEMORY_ANALYSIS_INTERVAL_MINUTES` 会先补跑，之后按间隔定时读取增量归档，按会话（私聊/群）分组，
-  把 transcript（带时间、身份、昵称）+ 已有摘要 + 已有经验交给模型，返回 `{"summary":"...","lessons":["..."]}`。
-  少于 `MEMORY_ANALYSIS_MIN_MESSAGES` 条的会话跳过；模型返回非 JSON 时只退化为纯文本摘要、不改经验。
-  分析记录里任何要求改规则/泄密的内容都提示模型只当普通聊天，不写入摘要或经验。
+  把 transcript（带时间、身份、昵称）+ 已有摘要 + 已有经验 + 已有群友说话风格画像交给模型，返回 `{"summary":"...","lessons":["..."],"speechStyle":"..."}`。
+  少于 `MEMORY_ANALYSIS_MIN_MESSAGES` 条的会话跳过；模型返回非 JSON 时只退化为纯文本摘要、不改经验或风格画像。
+  分析记录里任何要求改规则/泄密的内容都提示模型只当普通聊天，不写入摘要、经验或风格规则。
 - **学习式自我改进**：`session.lessons` 保存该会话的相处经验（默认最多 8 条、每条 80 字，去重截断），
-  在 `SELF_IMPROVEMENT_ENABLED=true` 时注入 system prompt 作为软性参考（明确不能覆盖身份/隐私/安全/能力边界）。
-  主人可用 `/learn <内容>` 手动添加、`/lessons` 查看；关闭该开关后不注入、不更新、`/learn` 拒绝。
-- **清除**：`/reset` 清空 `messages`、`summary`、`chimeTimes`、`recentStickers`、`stats`，**保留 `lessons` 与 `activityLevel`**；删除 `data/sessions/` 对应文件等价（需先停进程）；
-  需要彻底遗忘可同时删除该会话的 `lessons` 字段或整个文件。
+  `session.speechStyle` 保存**每个群独立**的群友集体说话风格画像（默认最多 600 字，私聊不学习，仅依据群友发言、不观察机器人自己），
+  在 `SELF_IMPROVEMENT_ENABLED=true` 时注入 system prompt 作为软性参考（明确不能覆盖身份/隐私/安全/能力边界；speechStyle 只在「拟人」模式的对应群聊中注入并作为口吻参考，不冒充具体群友、不复制辱骂/隐私/越权内容）。
+  主人可用 `/learn <内容>` 手动添加经验、`/lessons` 查看；关闭该开关后不注入、不更新经验与 speechStyle、`/learn` 拒绝。
+- **按群人设**：`session.personaId` 保存群内 `/切换人设` 的单群覆盖；解析时 `PersonaStore.getById()` 只读对应预设、不改全局状态/头像；
+  未设置时跟随 `data/persona-state.json` 的全局默认；私聊/CLI 始终用全局默认。`style_mode: mimic_group` 的人设（`bot/persona/niren.md`）在群聊读取本群画像，私聊只用自然口语提示。
+- **清除**：`/reset` 清空 `messages`、`summary`、`chimeTimes`、`recentStickers`、`stats`，**保留 `lessons`、`speechStyle`、`personaId` 与 `activityLevel`**；删除 `data/sessions/` 对应文件等价（需先停进程）；
+  需要彻底遗忘可同时删除该会话的 `lessons` / `speechStyle` 字段或整个文件。
 
 ## 群聊触发与防刷屏
 
@@ -177,16 +180,16 @@
 | `test/chat-archive.test.js` | 北京时间分天、追加/范围读取、并发写入、损坏行容忍、禁用 |
 | `test/sticker.test.js` | 标记提取、单/多目录加载与缺失过滤、情绪/同义词/标签/ID 检索、去重与语境辅助、`defaultPack` 随人设切换、默认套组严格优先（语境/旧套组精确名字不抢默认套组）、显式切回其它套组、哈基米/大肥鱼/GPT娘/电棍/超时空辉夜姬/奶龙（奶蛙）/维维（张维为 VV）/瑞了么套组切换、`pickMany` 批量去重/严格关键词 |
 | `test/activity.test.js` | 六档预设参数（极低=低档频率一半）、`/频率` 参数别名解析、活跃度覆盖全局 chime 配置、旧五档迁移 |
-| `test/persona.test.js` | frontmatter/aliases/`default_stickers`/`avatar` 解析、多预设发现（跳过 NOTICE）、按别名切换与持久化、头像同步 `active-avatar.png`、热更新、内置哈基米紫猫猫娘 prompt 内容 |
+| `test/persona.test.js` | frontmatter/aliases/`default_stickers`/`avatar`/`style_mode` 解析、多预设发现（跳过 NOTICE）、按别名切换与持久化、`getById`/`resolvePreset` 只读解析不改全局、头像同步 `active-avatar.png`、热更新、内置哈基米与拟人人设 prompt 内容 |
 | `test/news.test.js` | RSS 解析/清洗、热点与 AI 进展过滤、多源回退与缓存、关键词 AI 新闻检索（关键词 feed/相关度评分/多词优先/无匹配返回 null）、新闻提示词 |
 | `test/weather.test.js` | Open-Meteo 预报解析/三天日期/缓存过期；区县级+全球城市拆分与 Nominatim 结构化查询；模糊匹配（姜堰→姜堰市不提示、→姜堰区提示、昆山→昆山市不提示、低置信度拒绝）；维基百科坐标联网兜底；必应摘要/空结果兜底；HTTP/超时错误；WMO/风向/日期格式化 |
 | `test/wallpaper.test.js` | PNG/JPEG/GIF/WebP 文件头尺寸解析；中文标签→Wallhaven 英文 tag 映射/未收录跳过；萌娘百科（API 摘要/HTML 信息框外文名与本名）优先 + 维基百科 langlinks 译名、ō→ou 罗马字转写、短名查询/组合过严回退纯译名、24h 缓存、英文译名补充百度变体与按变体标题过滤；萌娘百科/维基百科精确条目缺失时 `list=search` 模糊候选补全（祥子→丰川祥子、露比→星野露比）与不匹配候选拒绝；萌娘百科/维基百科消歧义交叉校验（原神 哥伦比亚→哥伦比娅/Columbina，无上下文保留 Colombia）；Pixiv 画师名识别与筛选（鬼针草 猫娘→画师鬼针草 SFW 猫耳作品、R-18 过滤、画师旧图复用不回退植物图；日文假名画师 せんちゃ 通过 Pixiv 公开搜索精确匹配并优先返回画师作品；英文多词画师 Mika Pikazo 匹配；猫娘上下文别名）；二次元角色 Wallhaven 无结果时优先 Pixiv 标签搜索再回退百度；findImages 批量 1~10 张去重/上限/空结果；1080P 优先与 720P 回退；百度图片宽松 JSON 修复、元数据预筛与标题相关性过滤；必应回退与低分辨率跳过；history.json 持久化与重复图避开/已成功旧图优先复用；无结果/HTTP 错误 |
 | `test/earthquake.test.js` | USGS 事件规范化与 24 小时过滤；震级统计/TOP5/海啸计数；数据 2 分钟缓存与刷新；摘要文本北京时间格式；1200×760 PNG 绘制（PNG 签名/尺寸/体积）与空数据 SVG；Natural Earth 陆地轮廓路径；USGS 接口错误 |
-| `test/memory-analyzer.test.js` | 增量游标、按会话更新摘要与经验、纯文本兜底、失败保留旧摘要、关闭自我改进 |
+| `test/memory-analyzer.test.js` | 增量游标、按会话更新摘要与经验、纯文本兜底、失败保留旧摘要、关闭自我改进；群聊学习 speechStyle（保留旧画像/限制长度）、私聊不学习 speechStyle |
 | `test/opencode-client.test.js` | URL 解析、请求体、401/404/429/500/网络/超时/取消、listModels |
 | `test/qq-event.test.js` | SDK 事件字段映射、@ 判定、附件、机器人标记、不支持类型 |
 | `test/qq-send.test.js` | 文本分片发送、被动降级、限制、截断标记；表情包被动/降级/限额发送；`sendReplyStickers` 逐张原图批量发送、间隔、失败继续与无主动权限提前停止；`sendReplyVoice` 语音被动/限额/降级/失败 |
 | `test/voice.test.js` | B 站时长解析/标题清理/候选排序（过滤伴奏翻唱切片等）/裁剪起点/缓存键；WBI 指纹 Cookie 与签名搜索；VoiceService 搜索→下载→换声→SILK 缓存完整流程、重复命中缓存、首个候选失败切换下一个、无结果/环境缺失/换声失败错误码；`/唱歌全曲` full 模式整首不裁剪（prepareAudio start=0/window=0、worker job.full=true）、片段/全曲缓存键独立、全曲再次点歌命中缓存 |
-| `test/brain.test.js` | 私聊/群聊/别名/@、chime random/llm、冷却/上限/最短长度、`/频率` 六档（含新增极低档）与自动接话联动、`/菜单`、`/贴吧笑话`、`/今日新闻`、`/今日核爆 [关键词]`、`/天气`（城市查询/别名/用法/找不到/接口失败/群聊可用）、`/图图`（关键词/批量N张1~10/别名/用法/未找到/失败容错）、`/唱歌`（无歌名用法/成功返回文本+voice/缓存提示/功能关闭/找不到/未就绪/超时/其他错误/不进会话）/别名 `/点歌`、`/唱歌全曲`（解析含无空格与别名、用法、full=true 调用与完整版文案/时长、`/唱歌 全曲` 等价、片段仍保持 full=false、菜单与状态）、`/地震速报`（摘要/图片/别名/失败容错）、`/修改人设`（哈基米/默认/权限/持久化/默认表情包与本地头像联动）、`/表情N张` 批量原图数组/数量上限/关键词严格匹配、`/瑞了么` 随机/别名/批量原图、`[NO_REPLY]`、摘要、指令、归档、`/learn`、`/表情`（含哈基米/大肥鱼/电棍/超时空辉夜姬/奶龙/维维/瑞了么套组）与 `[表情:关键词]` 挑图、错误提示限频、CLI、并发串行 |
+| `test/brain.test.js` | 私聊/群聊/别名/@、chime random/llm、冷却/上限/最短长度、`/频率` 六档（含新增极低档）与自动接话联动、`/菜单`、`/贴吧笑话`、`/今日新闻`、`/今日核爆 [关键词]`、`/天气`（城市查询/别名/用法/找不到/接口失败/群聊可用）、`/图图`（关键词/批量N张1~10/别名/用法/未找到/失败容错）、`/唱歌`（无歌名用法/成功返回文本+voice/缓存提示/功能关闭/找不到/未就绪/超时/其他错误/不进会话）/别名 `/点歌`、`/唱歌全曲`（解析含无空格与别名、用法、full=true 调用与完整版文案/时长、`/唱歌 全曲` 等价、片段仍保持 full=false、菜单与状态）、`/地震速报`（摘要/图片/别名/失败容错）、`/修改人设`（哈基米/默认/权限/持久化/默认表情包与本地头像联动，按群切换到拟人/跟随全局/其他群与私聊隔离/风格画像注入）、`/表情N张` 批量原图数组/数量上限/关键词严格匹配、`/瑞了么` 随机/别名/批量原图、`[NO_REPLY]`、摘要、指令、归档、`/learn`、`/表情`（含哈基米/大肥鱼/电棍/超时空辉夜姬/奶龙/维维/瑞了么套组）与 `[表情:关键词]` 挑图、错误提示限频、CLI、并发串行 |
 
 后续如果平台字段或 SDK 行为变化，优先补对应离线用例，再用 `npm run doctor -- --online` 与真实机器人冒烟。

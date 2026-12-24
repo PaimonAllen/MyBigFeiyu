@@ -64,6 +64,19 @@ test('PersonaStore 扫描人设、按别名切换、持久化状态并恢复默�
   assert.equal(active.avatar, 'avatar-default.png');
   assert.equal(fs.readFileSync(path.join(ctx.dir, 'data', 'active-avatar.png'), 'utf8'), 'default-avatar');
 
+  // 按 id/查询解析人设不会改变全局默认与 active-avatar（供按群切换使用）
+  const scoped = await store.getById('hachimi');
+  assert.equal(scoped.presetId, 'hachimi');
+  assert.equal(scoped.defaultStickers, '哈基米');
+  assert.match(scoped.body, /星辰猫耳少女/);
+  const resolved = await store.resolvePreset('哈基米');
+  assert.equal(resolved.preset.id, 'hachimi');
+  assert.equal(resolved.persona.presetId, 'hachimi');
+  assert.equal((await store.get()).presetId, 'dafeiyu');
+  assert.equal(fs.readFileSync(path.join(ctx.dir, 'data', 'active-avatar.png'), 'utf8'), 'default-avatar');
+  assert.equal(await store.getById('不存在'), null);
+  assert.equal(await store.resolvePreset('不存在'), null);
+
   const changed = await store.setActive('哈基米');
   assert.equal(changed.preset.id, 'hachimi');
   assert.equal(changed.persona.name, '哈基米（Gemini 拟人态）');
@@ -138,4 +151,17 @@ test('内置人设文件存在且包含哈基米 prompt 关键内容', () => {
   assert.equal(dafeiyu.meta.avatar, 'bot/assets/avatar.png');
   assert.ok(dafeiyu.body.length > 100);
   assert.ok(fs.existsSync(path.join(root, 'bot', 'assets', 'personas', 'hachimi', 'avatar.png')));
+
+  const niren = parsePersonaDocument(
+    fs.readFileSync(path.join(root, 'bot', 'persona', 'niren.md'), 'utf8'),
+  );
+  assert.equal(niren.name, '拟人（群友口吻）');
+  assert.ok(niren.aliases.includes('拟人'));
+  assert.ok(niren.aliases.includes('niren'));
+  assert.equal(niren.meta.style_mode, 'mimic_group');
+  assert.equal(niren.meta.default_stickers, '大肥鱼');
+  assert.equal(niren.meta.avatar, 'bot/assets/avatar.png');
+  assert.match(niren.body, /不冒充/);
+  assert.match(niren.body, /每个群/);
+  assert.ok(niren.body.length > 100);
 });

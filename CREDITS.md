@@ -217,8 +217,10 @@ MyBigFeiyu 站在开源社区和官方 SDK 的肩膀上。这里列出实际使�
 - `bot/persona/hachimi.md` 为项目使用者提供的自定义角色人设（Gemini 拟人化紫猫猫娘「哈基米」，蓝紫渐变长发、猫耳猫尾、异色瞳、星形发饰、深蓝紫白星辰服饰），通过 `/修改人设 哈基米` 切换；默认人设仍是蓝色大肥鱼（Bai-Cute）。
 - frontmatter 中 `default_stickers: 哈基米`、`avatar: bot/assets/personas/hachimi/avatar.png`，切换人设时默认表情套组与本地形象头像一起切换（同步到 `data/active-avatar.png`），不清空记忆/归档/活跃度；QQ 资料头像仍需在开放平台手动上传。
 - 人设补充的外观描述参考萌娘百科「Gemini娘」与 ZipZipPipe 原设、`StevenYang37/dsh-gemini-cat-theme` 立绘；`bot/persona/hachimi.md` 其余原始提示词由项目使用者提供。
+- **`bot/persona/niren.md`「拟人（群友口吻）」**：本项目原创人设文本，无第三方素材；`style_mode: mimic_group` 触发按群口吻模仿，数据来自本群群友聊天并由 `MemoryAnalyzer` 持续总结为 `speechStyle`（用户可随时 `/reset` 外删除会话文件清除）；不冒充具体群友、不复制隐私/攻击性/违规内容，私聊与不同群之间隔离。
+- **按群切换人设**：群内 `/切换人设`/`/修改人设` 仅修改该群会话的 `personaId`，私聊 `/修改人设` 修改全局默认；`/切换人设 跟随全局` 清除本群覆盖；所有切换仅主人可用。
 
 ## 15. 修改声明
 
 - 本仓库对 MIT / MITNC 项目的引用均保留了版权与许可声明（本文件 + `third_party/licenses/` + `bot/assets/big-blue-fish/licenses/` + 源码头注释）。
-- 我们自己的修改：独立 Node.js 架构、OpenCode 客户端、会话记忆与摘要、群聊触发与自动接话、聊天归档与每小时记忆分析、本地表情包检索与富媒体发送、诊断与 CLI 工具、人设的 QQ 场景改写、头像去底合成等，详见仓库 Git 历史。
+- 我们自己的修改：独立 Node.js 架构、OpenCode 客户端、会话记忆与摘要、群聊触发与自动接话、聊天归档与每小时记忆分析（含按群群友说话风格画像）、本地表情包检索与富媒体发送、按群切换人设与拟人模仿模式、诊断与 CLI 工具、人设的 QQ 场景改写、头像去底合成等，详见仓库 Git 历史。

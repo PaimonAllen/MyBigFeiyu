@@ -18,6 +18,9 @@ function freshSession(scope, targetId) {
     summary: '',
     summaryUpdatedAt: null,
     lessons: [],
+    speechStyle: '',
+    speechStyleUpdatedAt: null,
+    personaId: null,
     recentStickers: [],
     activityLevel: null,
     activityVersion: ACTIVITY_SCHEMA_VERSION,
@@ -48,6 +51,10 @@ function normalizeSession(raw, scope, targetId) {
           .map((item) => item.trim())
           .slice(0, 50)
       : [],
+    speechStyle: typeof raw.speechStyle === 'string' ? raw.speechStyle : '',
+    speechStyleUpdatedAt:
+      typeof raw.speechStyleUpdatedAt === 'string' ? raw.speechStyleUpdatedAt : null,
+    personaId: typeof raw.personaId === 'string' && raw.personaId.trim() ? raw.personaId.trim() : null,
     recentStickers: Array.isArray(raw.recentStickers)
       ? raw.recentStickers.filter((item) => typeof item === 'string' && item.trim()).map((item) => item.trim()).slice(-50)
       : [],
@@ -131,7 +138,7 @@ export class SessionStore {
     }
   }
 
-  // 注意：/reset 只清空对话上下文、摘要、接话节流与统计；lessons（相处经验）与 activityLevel（群活跃度）刻意保留
+  // 注意：/reset 只清空对话上下文、摘要、接话节流与统计；lessons（相处经验）、speechStyle（群友口吻画像）、personaId（本群人设覆盖）与 activityLevel（群活跃度）刻意保留
   async reset(session) {
     session.messages = [];
     session.summary = '';

@@ -19,6 +19,7 @@
 
 ## 大肥鱼形象说明
 
+- 本仓库新增的 `bot/persona/niren.md`「拟人（群友口吻）」人设文本为本项目原创；它不复制任何第三方人设文本，只依据本群群友发言持续学习风格画像并限制不冒充具体群友、不泄露隐私。
 - 「蓝色大肥鱼」来自对 DeepSeek 蓝鲸二创虚拟形象「蓝色大肥鱼」的社区创作，**非官方角色**；与腾讯、深度求索（DeepSeek）无关。
 - 上游感谢的社区项目：DeepSeek / 鲸鱼娘 / 大肥鱼社区梗；早期版本还参考了 whyever77/dafeiyu-astrbot 的 MIT 大肥鱼人格（历史版本保留在 Git 提交中）。
 - 本项目还引用了上游的视觉素材（立绘、图标、预览图、动作清单等），详见 [`bot/assets/big-blue-fish/README.md`](../assets/big-blue-fish/README.md) 与根目录 [`CREDITS.md`](../../CREDITS.md)。
