@@ -34,7 +34,7 @@ MyBigFeiyu 站在开源社区和官方 SDK 的肩膀上。这里列出实际使�
   - **重要**：该许可包含第 2 节「NO CLAUDE EXCLUSION」：Anthropic / Claude 相关主体不属于被许可对象；任何再分发、再许可或衍生作品都必须继续受第 2 节约束。完整原文见 [`third_party/licenses/big-blue-fish-desktop-pet-LICENSE.txt`](third_party/licenses/big-blue-fish-desktop-pet-LICENSE.txt)（并随导入素材放在 `bot/assets/big-blue-fish/licenses/`）。
 - **搬运与改编内容**：
   - **人设**：`bot/persona/dafeiyu.md` 完整保留上游 `docs/CHARACTER_CARD.txt` 的身份、性格、说话感觉、小愿望、10 条语气演示与问候语，并参考 `code/BigBlueFish.Agent/Skills/persona.md`；按 QQ 纯文本机器人改写场景与能力边界，增加记忆诚实、群聊隐私、`[NO_REPLY]` 与自动接话约束。详见 [`bot/persona/NOTICE.md`](bot/persona/NOTICE.md)。
-  - **角色素材（原样搬运，放在 `bot/assets/big-blue-fish/`，未改动原文件）**：
+  - **角色素材（原样搬运，放在 `bot/assets/big-blue-fish/`，未改动原文件；不含 `3d/` 子目录）**：
     - 立绘 `regular.png`（常服）、`winter.png`（冬装）
     - 图标 `icon.ico`
     - 动作清单 `animations.json` 与 `animations-manifest.txt`（440 段 WebM 路径）
@@ -51,6 +51,30 @@ MyBigFeiyu 站在开源社区和官方 SDK 的肩膀上。这里列出实际使�
 ### 大肥鱼形象与社区说明
 
 - 「蓝色大肥鱼 / 大肥鱼」来自对 DeepSeek 蓝鲸的二创虚拟形象社区梗，**非官方角色**；与腾讯、深度求索（DeepSeek）无关，也不代表其认可或背书。
+
+### 大肥鱼 3D 模型：Little Whale V39（AconHol/little-whale-3d）
+
+> 该 3D 模型是**独立于 Bai-Cute 上游**引入的社区现成开源模型，放在 `bot/assets/big-blue-fish/3d/`，**不适用 MITNC-1.0**，而是适用 **CC BY-NC-SA 4.0**。
+
+- **模型**：`LittleWhale_V39.blend`（V39 旗舰精简版，2026-12-21 发布；83,300,541 字节，SHA-256 `a28b6900ddce67633c5da3a48ac4922895766d4f30fbc86c3fe1885faa5a4f44`；本机文件被 `.gitignore` 忽略，不随 Git 分发）
+- **作者 / 维护者**：**AconHol**（GitHub）
+- **仓库 / 发布页**：<https://github.com/AconHol/little-whale-3d> · <https://github.com/AconHol/little-whale-3d/releases/tag/v39>
+- **许可**：**[CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/)**（署名 - 非商业性使用 - 相同方式共享），Copyright (c) 2026 AconHol
+  - 仅限**非商业用途**；修改、再分发须保留署名、采用相同许可，并保留 `bot/assets/big-blue-fish/3d/LICENSE`、`THIRD_PARTY_NOTICES.md` 与模型内置 `CREDITS` 文本块。
+  - 许可原文与完整第三方声明见 [`bot/assets/big-blue-fish/3d/LICENSE`](bot/assets/big-blue-fish/3d/LICENSE) 与 [`bot/assets/big-blue-fish/3d/THIRD_PARTY_NOTICES.md`](bot/assets/big-blue-fish/3d/THIRD_PARTY_NOTICES.md)。
+- **本项目引入内容**：
+  - 模型原始文件：`bot/assets/big-blue-fish/3d/LittleWhale_V39.blend`（**未修改**，本地按需下载；`scripts/fetch-little-whale-3d.mjs` 按 SHA-256 校验）
+  - 作者仓库预览图 4 张（`3d/previews/01_hero_showcase.jpg`、`02_breakdown_4pass.jpg`、`03_dual_season_fullbody.jpg`、`06_winter_snow_props.jpg`，CC BY-NC-SA 4.0）
+  - 许可、校验文件、打开脚本与说明：`3d/LICENSE`、`3d/THIRD_PARTY_NOTICES.md`、`3d/LittleWhale_V39.blend.sha256`、`3d/Open_LittleWhale_3D_Blender52.cmd`、`3d/README.md`
+- **模型规格**：1,706 个独立可编辑网格；1,143,263 面；159 根骨骼（127 主骨 + 32 头发/裙摆/鲸尾物理摆动骨）；24 个 NPR 卡通渲染材质；16 条纯 3D 动作；女仆装（Maid）+ 冬装（Winter）双季节换装；需要 **Blender 5.2 LTS 或更新版本** 打开。
+- **上游角色 / 社区参考署名**：
+  - **原始角色形象**：上善无形（<https://space.bilibili.com/4456176>）
+  - **女仆形象二次设计**：ZipZipPipe（<https://www.pixiv.net/artworks/148186519>、<https://www.bilibili.com/video/BV1tE9XBbErS/>）
+  - **冬装设定**：波波鱼中单（<https://x.com/boboyuzhongdan/status/2127348268816552104>）
+  - **社区 Q 版设定与神态参考**：YunYueSama（<https://github.com/YunYueSama/codex-deepseek-pet>，《大肥鱼项目署名许可 1.0》）
+  - **AI 辅助改编与基础六视图整理**：xiaoweigen（<https://github.com/xiaoweigen/deepseek-dafeiyu-assets>，CC BY-NC-SA 4.0）
+  - 其余工具链/绑定向致谢（Tiby、Tsumiki、KayKit、Blender Rigify、Godot XR Tools、VRMC_springBone 等）见 `THIRD_PARTY_NOTICES.md`。
+- **说明**：该模型为社区非官方二创，与 DeepSeek 官方无任何关联或背书；本项目仅本地个人非商业使用，未修改原模型文件，也未将其重新分发到 Git 仓库。如原作者或权利人要求，会移除相关本地文件与预览。
 
 ## 4. 大肥鱼表情包（322 张 GIF）：Loping151/dsh-nekowhale-stickers
 
@@ -161,7 +185,8 @@ MyBigFeiyu 站在开源社区和官方 SDK 的肩膀上。这里列出实际使�
 |---|---|---|
 | 本仓库自有代码、脚本、文档 | MIT | 根目录 [`LICENSE`](LICENSE)；不覆盖下述第三方素材 |
 | `src/platform/reply-limiter.js` 改编部分、`src/util/text.js` 的 `chunkMarkdownText` | MIT，© 2026 Tencent Connect | 改自 `tencent-connect/dsh-qqbot` |
-| `bot/persona/dafeiyu.md`（当前蓝色大肥鱼人设）、`bot/assets/big-blue-fish/` 导入素材、`bot/assets/avatar.png` 衍生头像 | **MITNC-1.0**（含 NO CLAUDE 第 2 节），© 2026 Bai-Cute | 改编/搬运自 `Bai-Cute/big-blue-fish-desktop-pet`；必须保留完整许可与第 2 节；不得向 Anthropic / Claude 相关主体许可 |
+| `bot/persona/dafeiyu.md`（当前蓝色大肥鱼人设）、`bot/assets/big-blue-fish/` 导入素材（不含 `3d/`）、`bot/assets/avatar.png` 衍生头像 | **MITNC-1.0**（含 NO CLAUDE 第 2 节），© 2026 Bai-Cute | 改编/搬运自 `Bai-Cute/big-blue-fish-desktop-pet`；必须保留完整许可与第 2 节；不得向 Anthropic / Claude 相关主体许可 |
+| `bot/assets/big-blue-fish/3d/`（Little Whale V39 说明、许可、第三方声明、4 张预览图；本地 `LittleWhale_V39.blend` 不随 Git 分发） | **CC BY-NC-SA 4.0**，Copyright (c) 2026 AconHol；仅限非商业使用；原始角色/服装/社区 Q 版设定归各原作者 | 来自 `AconHol/little-whale-3d` Release v39（Blender 5.2 LTS）；再分发/修改须署名、相同方式共享并保留 `LICENSE`/`THIRD_PARTY_NOTICES.md`/模型内 `CREDITS`；`.blend` 用 `scripts/fetch-little-whale-3d.mjs` 按 SHA-256 下载；上游署名链见本节 3 与 `3d/README.md` |
 | 角色动画源（`animations/` 下载内容、资产清单对应动画） | MIT，© 2026 PC2005-cloud | 来自 `PC2005-cloud/dsh-pet`，上游已保留许可 |
 | `bot/assets/stickers/nekowhale/`（表情目录知识数据与下载的 GIF） | 知识数据 CC BY-NC 4.0；GIF 仅限非商业分享并保留署名，作者 可以叫我云大人 / 雾雪（kiriyuki.com） | 整理自 `Loping151/dsh-nekowhale-stickers`；大肥鱼形象基于 ZipZipPipe 与上善无形；不随 Git 分发 GIF 原图 |
 | `bot/assets/stickers/otto/catalog.json` 与本地 `media/`（电棍 Otto 表情包） | 归原作者/权利人所有，仅限个人非商业使用 | 来源含 `CandaceZcc/otto-pet`（视觉素材 CC BY-NC-SA 4.0）、`WorseFive/Clover_Database`（标注 gengtu.net）及公开网络检索；媒体不随 Git 分发 |

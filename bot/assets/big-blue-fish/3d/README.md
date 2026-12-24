@@ -1,66 +1,80 @@
-# 大肥鱼 DaFeiYu · 可编辑 Blender 3D 形象
+# 大肥鱼 3D 形象 · Little Whale V39（社区现成开源模型）
 
-这是根据项目现有「蓝色大肥鱼 / 鱼鱼」人设与参考立绘设计制作的**可编辑 Blender 3D 角色模型**（Q 版三头身比例）。
+本目录使用的是社区公开的**现成 Blender 3D 模型**，不是本项目自行程序化生成的模型。
 
-- **Blender 文件**：[`DaFeiYu.blend`](DaFeiYu.blend)（Blender 5.0 保存，约 2 MB；可编辑网格 + 骨架 + 材质 + 灯光相机）
-- **生成脚本**：[`scripts/blender/build_dafeiyu_3d.py`](../../../../scripts/blender/build_dafeiyu_3d.py)
-- **角色参考**：[`../regular.png`](../regular.png)、[`../../avatar.png`](../../avatar.png)、[`../../../persona/dafeiyu.md`](../../../persona/dafeiyu.md)
-- **制作环境**：Blender 5.0（Cycles / OptiX GPU 渲染），模型文件内已打包参考图，不依赖外部贴图。
+- **模型**：`LittleWhale_V39.blend`（79.44 MB，本地文件，已 gitignore，可用脚本下载）
+- **作者 / 仓库**：**[AconHol/little-whale-3d](https://github.com/AconHol/little-whale-3d)**（发布页：[Release v39](https://github.com/AconHol/little-whale-3d/releases/tag/v39)）
+- **版本**：V39 旗舰精简版（2026-12-21），需要 **Blender 5.2 LTS 或更新版本**；本机便携版位于 `runtime/blender-5.2.3-windows-x64/blender.exe`
+- **许可**：**[CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/)**（署名 - 非商业性使用 - 相同方式共享），详见 [`LICENSE`](LICENSE) 与 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)
+- **校验**：SHA-256 `a28b6900ddce67633c5da3a48ac4922895766d4f30fbc86c3fe1885faa5a4f44`（见 [`LittleWhale_V39.blend.sha256`](LittleWhale_V39.blend.sha256)）
 
-## 效果预览
+> 本项目仅本地下载用于个人非商业 QQ 机器人/桌面展示；未修改原 `.blend` 文件。原模型内置 `CREDITS` 文本块与署名，请保留。社区二创角色与 DeepSeek 官方无关。
 
-| 正面 | 四分之三 | 背面 |
-|---|---|---|
-| ![正面](previews/preview_front.png) | ![四分之三](previews/preview_three_quarter.png) | ![背面](previews/preview_back.png) |
+## 预览（来源：作者仓库 `previews/`，CC BY-NC-SA 4.0）
 
-## 形象设计
+![Little Whale V39 hero](previews/01_hero_showcase.jpg)
 
-- **头部与表情**：圆润 Q 版脸型、白色皮肤；大眼睛采用多层网格（眼白、深蓝外虹膜、渐变蓝青内虹膜、瞳孔、三处高光）；深蓝粗上睫毛与外眼角睫毛、细眉、腮红、小嘴。
-- **头发**：深蓝到浅蓝青渐变（顶点色 `Col` + `MAT_Hair_Gradient`），包含发顶、刘海底子、10 片刘海、两侧长发、后发主体与后发发束、顶部大卷呆毛。
-- **女仆发饰**：白色弧形发带 + 两排蕾丝花边；右侧（角色左侧）浅蓝蝴蝶结与蓝色宝石。
-- **鲸鱼特征**：两侧鲸鳍耳（蓝面 + 白腹）、身后鲸鱼尾巴与分叉尾鳍。
-- **服装**：深蓝长袖女仆连衣裙；白色围裙胸片、腰带、裙片与围裙花边；胸口金扣；领口白领 + 深蓝领结 + 蓝宝石；袖口白色花边；白色长袜与深蓝玛丽珍皮鞋。
-- **围裙徽章**：白围裙中央的蓝色小鲸鱼（白肚皮 + 喷水水花）。
-- **材质**：共 27 个命名材质（`MAT_Skin`、`MAT_Hair_Gradient`、`MAT_Iris_Gradient`、`MAT_Maid_Dress_Navy`、`MAT_Cloth_White`、`MAT_Lace`、`MAT_Gold_Trim`、`MAT_Blue_Gem` 等），无第三方付费插件依赖。
+![双季服装展示](previews/03_dual_season_fullbody.jpg)
 
-## 文件内结构（108 个角色网格对象 + 摄影棚）
+![四通道拆解](previews/02_breakdown_4pass.jpg)
 
-| 集合 | 内容 |
-|---|---|
-| `00_Root_Rig_根骨骼` | `DaFeiYu_Root_角色根` 空物体 + `Rig_DaFeiYu` 骨架（25 根骨骼） |
-| `01_Head_Face_头部` | 头、眼睛各层、睫毛、眉毛、腮红、嘴、鼻子 |
-| `02_Hair_头发` | 发顶、刘海、侧发、后发、发束、呆毛、发带蕾丝、蝴蝶结 |
-| `03_Outfit_服装` | 连衣裙、围裙、花边、鲸鱼徽章、领结宝石、袖子、袖口、手、袜子、鞋 |
-| `04_Tail_Fins_尾巴鱼鳍` | 左右鲸鳍耳（蓝/白）、鲸鱼尾巴、尾鳍 |
-| `05_References_参考图` | 已打包的 `regular.png` / `avatar.png` 参考图（默认隐藏，不参与渲染） |
-| `06_Studio_灯光相机` | 无缝摄影棚地面/背景、四盏面光、正面/左四分之三/右四分之三/背面相机 |
+![冬装玩雪与动作示例](previews/06_winter_snow_props.jpg)
 
-角色真实高度约 2.4 个 Blender 单位（含呆毛），脚底位于 `Z = 0`，面向 `-Y` 方向。
+> 预览图均来自作者仓库 `previews/`（CC BY-NC-SA 4.0）。模型也已在本机用 Blender 5.2.3 LTS 实际打开并以 Cycles 渲染验证，无误。
 
-## 骨架与可编辑性
+## 模型内容
 
-- **骨骼（25 根）**：`Root`、`Hips`、`Spine`、`Chest`、`Neck`、`Head`、`Ahoge`、`Hair_Back`、`Hair_Side_L/R`、`EarFin_L/R`、`UpperArm_L/R`、`Forearm_L/R`、`Hand_L/R`、`Leg_L/R`、`Foot_L/R`、`Tail_01`、`Tail_02`、`Tail_Fin`。
-- 角色网格使用 **Armature 修改器 + 刚性顶点权重** 绑定到对应骨骼，在姿态模式旋转骨骼即可摆姿势（例如抬手臂、摇尾巴、歪头、动呆毛）；所有部件也可单独在编辑模式修改。
-- 主要网格对象独立命名（如 `Head_头部`、`Hair_Cap_发顶`、`Eye_L_IrisGradient`、`Apron_Whale_Body_围裙鲸鱼`、`Tail_Fluke_尾鳍`），可在 Outliner 按集合/名称查找。
-- 材质基础色、金属度、粗糙度、自发光等均可直接在 Shader Editor 调整；头发/眼睛/尾巴使用 `Col` 顶点色渐变属性。
-- 文件内 `README_使用说明` 文本块也包含以上中文说明。
-- 默认打开在 `Cam_ThreeQuarter_四分之三` 相机，集合 `06_Studio_灯光相机` 可整体隐藏后再编辑/导出模型。
+- **1,706 个独立可编辑网格对象**，约 114 万面；全部贴图已打包进 `.blend`，无外部贴图依赖。
+- **159 根骨骼**：127 根主控制骨骼 + 32 根头发/裙摆/鲸尾物理摆动骨（含独立缓存 `海风 | SIM 独立缓存`）。
+- **24 个 NPR 卡通渲染材质**，`Standard` 色彩管理；Cycles GPU 渲染（原工程默认设置）。
+- **双季节换装**：海盐女仆装（Maid）+ 奶油针织冬装（Winter，实体 3D 绞花纹理）；选中主骨架修改自定义属性 `Winter`（False 女仆 / True 冬装）即可切换。
+- **16 条纯 3D 动作**（24 fps）：`000 待机`、`F00 六种表情`、`F01 追视微表情`、`H00 手掌五指`、`R00/R01 原画对照`、`G01-G03`/`WG01-WG03 双季招呼与追光小跳`、`N01-N04 冬装玩雪等`。
+- **25 个预设机位**：`01 参照·正面`、`04 斜前`、`07 肖像·神情`、`09 肖像·侧前`、`13/14 转面 45°`、`17/18 转面正背`、`85 正面全身` 等。
+- 角色脸部、头发、服装、鲸鳍、鲸尾均为分层独立对象，方便继续修形、改材质或绑定。
 
-## 重新生成 / 渲染
+## 如何打开 / 重新下载
+
+### 本机直接打开
+
+双击本目录的 [`Open_LittleWhale_3D_Blender52.cmd`](Open_LittleWhale_3D_Blender52.cmd)，它会用本机 `runtime/blender-5.2.3-windows-x64/blender.exe` 打开模型。
+
+或直接运行：
 
 ```powershell
-# 重新生成 DaFeiYu.blend 并渲染三张预览（约 8 秒；使用 Cycles GPU）
-& "C:\Program Files\Blender Foundation\Blender 5.0\blender.exe" -b --factory-startup `
-  --python scripts\blender\build_dafeiyu_3d.py
-
-# 只生成 .blend、不渲染预览
-& "C:\Program Files\Blender Foundation\Blender 5.0\blender.exe" -b --factory-startup `
-  --python scripts\blender\build_dafeiyu_3d.py -- --no-render
+& "E:\GitHub_SYNC\MyBigFeiyu\runtime\blender-5.2.3-windows-x64\blender.exe" `
+  "E:\GitHub_SYNC\MyBigFeiyu\bot\assets\big-blue-fish\3d\LittleWhale_V39.blend"
 ```
 
-生成脚本同时会把参考图打包进 `.blend`，并默认保存三张 1024×1024 预览图到 `previews/`。
+> ⚠️ 你需要 **Blender 5.2 LTS** 打开此模型。Blender 5.0 虽然能强制读取，但会提示 `File written by newer Blender binary (502.x), expect loss of data!`，不建议使用；不要用旧版保存覆盖 `.blend`。
 
-## 许可与署名
+### 从 GitHub 重新下载
 
-- 该 3D 模型由本项目基于现有大肥鱼角色设定与参考素材原创建模（程序化生成），属于角色二创/衍生呈现，**不是官方模型**，不代表原角色作者或任何第三方背书。
-- 参考立绘与角色设定来自 [Bai-Cute/big-blue-fish-desktop-pet](https://github.com/Bai-Cute/big-blue-fish-desktop-pet)（MIT + NO CLAUDE License / MITNC-1.0，Copyright (c) 2026 Bai-Cute）；相关授权条款与完整署名见 [`../README.md`](../README.md)、[`../../../CREDITS.md`](../../../CREDITS.md) 与 `../licenses/`。使用/再分发本 3D 模型时请遵守仓库及角色素材的许可与署名要求。
+```powershell
+node scripts\fetch-little-whale-3d.mjs
+# 已存在且校验通过时会跳过；强制重新下载：
+node scripts\fetch-little-whale-3d.mjs --force
+```
+
+脚本会下载模型到 `bot/assets/big-blue-fish/3d/LittleWhale_V39.blend` 并校验 SHA-256。
+
+### 编辑提示
+
+- 在 Blender 5.2.3 打开后，切换到 **Animation** 工作区 / Dope Sheet → Action Editor，选择上面任意 Action 播放或修改关键帧。
+- 选中主骨架 `小鱼 | POSE 根 · 换装与表情` → 物体属性 → 自定义属性中修改 `Winter`、`Gaze.X`、`Gaze.Y`、`Expression` 等参数；`ActiveHands` 控制手部露出。
+- 集合按 `01 小鱼 COMMON` / `02 海盐女仆 MAID` / `03 奶油针织 WINTER` 等分层；每个网格都可单独进入编辑模式。
+- 默认相机 `01 参照 · 正面`；按 `0` 进入相机视角，`F12` 渲染。
+- 由于这是 5.2 原生工程，请务必使用 Blender 5.2 LTS 保存，避免版本降级丢失数据。
+
+## 许可、署名与来源（必须保留）
+
+本模型及附带的贴图、绑定、材质、NPR 节点、预览图等按 **CC BY-NC-SA 4.0** 发布，**严禁商业使用**；二次修改/再分发需保留署名、许可与相同方式共享。完整第三方署名与原许可见 [`LICENSE`](LICENSE)、[`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) 及模型内置 `CREDITS` 文本块。
+
+- **3D 模型制作 / 绑定 / 材质 / 动作**：**AconHol**（[GitHub](https://github.com/AconHol/little-whale-3d)，[V39 Release](https://github.com/AconHol/little-whale-3d/releases/tag/v39)），使用 6.3Astra 辅助建模与 Blender 5.2 LTS。
+- **原始角色「溟月」**：**上善无形**（<https://space.bilibili.com/4456176>）。
+- **女仆版二次设计**：**ZipZipPipe**（<https://www.pixiv.net/artworks/148186519>、<https://www.bilibili.com/video/BV1tE9XBbErS/>）。
+- **冬装设定**：**波波鱼中单**（<https://x.com/boboyuzhongdan/status/2127348268816552104>）。
+- **社区 Q 版设定与神态参考**：**YunYueSama**（<https://github.com/YunYueSama/codex-deepseek-pet>，《大肥鱼项目署名许可 1.0》）。
+- **AI 辅助改编与基础六视图整理**：**xiaoweigen**（<https://github.com/xiaoweigen/deepseek-dafeiyu-assets>，CC BY-NC-SA 4.0）。
+- **其他绑定向/工具链致谢**（Tiby、Tsumiki、KayKit、Blender Rigify、Godot XR Tools、VRMC_springBone 等）：见 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)。
+
+> 本模型为社区非官方二创，与 DeepSeek 官方无任何关联或背书；原角色、服装设计、商标等权利归各自权利人所有。如权利人不便，请联系原作者仓库下架。

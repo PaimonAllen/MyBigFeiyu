@@ -20,7 +20,7 @@
 | QQ 官方通道 | WebSocket（默认，本机即可无需公网）或 Webhook；SDK 负责 access_token、心跳、断线重连、事件去重 |
 | 模型 | OpenCode Zen / Go / Console inference 或任意 OpenAI 兼容 `/chat/completions` 网关；默认 `deepseek-v4.1-flash`，可改任意模型 |
 | 人设 | 默认 `bot/persona/dafeiyu.md` 蓝色大肥鱼「鱼鱼」；内置可选 `bot/persona/hachimi.md`「哈基米（Gemini 拟人态 · 紫猫猫娘）」等，`bot/persona/` 下新增 `*.md` 会自动成为可切换人设；文件可热改；`/修改人设` 全局切换并持久化，**连同默认表情包与本地形象头像一起切换**；系统提示会锁定当前人设身份/自称，旧人设自称或聊天语境不会再抢走默认表情套组，不清空记忆 |
-| 头像与角色素材 | `bot/assets/avatar.png`（640×640 可爱大肥鱼头像）；`bot/assets/personas/hachimi/avatar.png`（640×640 哈基米紫猫猫娘头像）；`bot/assets/big-blue-fish/` 常服/冬装立绘、图标、预览图、动作清单；**可编辑 Blender 3D 形象** `bot/assets/big-blue-fish/3d/DaFeiYu.blend`（108 个网格部件 + 25 根骨骼骨架 + 27 个材质 + 预览图，可用 Blender 5.0 打开编辑，由 `scripts/blender/build_dafeiyu_3d.py` 生成，详见 [`bot/assets/big-blue-fish/3d/README.md`](bot/assets/big-blue-fish/3d/README.md)）；完整 440 段 WebM 动作约 943MB，按需用脚本下载 |
+| 头像与角色素材 | `bot/assets/avatar.png`（640×640 可爱大肥鱼头像）；`bot/assets/personas/hachimi/avatar.png`（640×640 哈基米紫猫猫娘头像）；`bot/assets/big-blue-fish/` 常服/冬装立绘、图标、预览图、动作清单；**社区现成开源 Blender 3D 模型** `bot/assets/big-blue-fish/3d/LittleWhale_V39.blend`（AconHol/little-whale-3d V39：1,706 个可编辑网格、约 114 万面、159 根骨骼、24 个 NPR 材质、16 条动作、女仆装+冬装双季节换装；需 **Blender 5.2 LTS**，约 79.4MB 已 gitignore，运行 `node scripts/fetch-little-whale-3d.mjs` 下载校验；**CC BY-NC-SA 4.0 仅限非商业**，详见 [`bot/assets/big-blue-fish/3d/README.md`](bot/assets/big-blue-fish/3d/README.md)）；完整 440 段 WebM 动作约 943MB，按需用脚本下载 |
 | 大肥鱼表情包 | 本地收集 **322 张**大肥鱼 GIF 表情（286 张单人 + 36 张与 GPT娘双人，约 388MB，由 `node scripts/fetch-nekowhale-stickers.mjs` 下载，不随 Git 提交）；带情绪/标签/场景知识库，模型回复时可自动配一张合适的表情包（通过 QQ 官方富媒体图片消息发送） |
 | 电棍表情包 | 本地收集 **33 张**主播「电棍」（Otto / 稳健棍 / 吉吉国王）表情包（6 张 GIF 动图 + 27 张梗图，约 4.9MB，媒体本地保存不随 Git 提交）；`/表情 电棍 [关键词]`、`/表情 Otto [关键词]` 或标记里明确写 `[表情:电棍 关键词]` 时触发；普通聊天提到电棍或当前人设是哈基米时不会抢走默认套组 |
 | 超时空辉夜姬表情包 | 本地收集 **617 张**电影《超时空辉夜姬》（超かぐや姫！）表情包（440 张 GIF 动图 + 157 张 JPG + 20 张 PNG，约 1.03GB，整理自 B 站公开表情包合集，媒体本地保存不随 Git 提交）；**已用视觉模型逐张重新分类主情绪与二级标签**（可爱、贴贴、生气、无语、哭、吃饭等），支持按标签检索；`/表情 超时空辉夜姬 [关键词]`、`/表情 辉夜姬 [关键词]` 或标记里明确写 `[表情:超时空辉夜姬 关键词]` 时触发；普通聊天提到该作不会抢走当前人设默认表情包 |
@@ -321,7 +321,7 @@ MyBigFeiyu/
 │   ├── fetch-voice-assets.mjs   下载 FeiyuVoice-RVC 声库与 HuBERT/RMVPE 基础模型（校验 SHA-256）
 │   ├── voice/sing_worker.py     Python 常驻工作进程：HTDemucs 分离 + RVC 换声 + 混音（JSON 行协议）
 │   ├── fetch-nekowhale-stickers.mjs 下载 322 张大肥鱼 GIF 表情包并校验 SHA-1
-│   ├── blender/build_dafeiyu_3d.py  Blender 5.0 大肥鱼 3D 建模脚本（生成 .blend + 三视图预览）
+│   ├── fetch-little-whale-3d.mjs 下载社区现成 Little Whale V39 Blender 模型并校验 SHA-256（约 79.4MB，gitignored）
 ├── bot/
 │   ├── persona/dafeiyu.md       蓝色大肥鱼（鱼鱼）人设（默认；改编自 Bai-Cute 桌宠，MITNC-1.0）
 │   ├── persona/hachimi.md       哈基米（Gemini 拟人态）人设（/修改人设 哈基米 切换）
@@ -330,7 +330,7 @@ MyBigFeiyu/
 │   ├── assets/personas/hachimi/ 哈基米紫猫猫娘头像（640×640）、NOTICE.md（CC BY-NC-SA 4.0 署名链）
 │   ├── assets/geo/              ne_110m_land.geojson（Natural Earth 公有领域世界陆地轮廓，用于 /地震速报 绘图）与 NOTICE.md
 │   ├── assets/voice/            ATTRIBUTION.md（/唱歌 大肥鱼声库来源、许可与第三方组件；models/ 为 gitignore 本地权重）
-│   ├── assets/big-blue-fish/    上游立绘/冬装/图标/预览图/动作清单/人设原文与许可；3d/ 可编辑 Blender 大肥鱼模型（DaFeiYu.blend + 预览 + 说明）
+│   ├── assets/big-blue-fish/    上游立绘/冬装/图标/预览图/动作清单/人设原文与许可；3d/ 社区现成 Little Whale V39 Blender 模型说明、预览图、许可（.blend 本地按需下载）
 │   │   └── animations/          （gitignore）完整 440 段 WebM，按需运行脚本下载
 │   ├── assets/stickers/nekowhale/ 大肥鱼表情包（322 张）catalog.json + ATTRIBUTION.md；gif/（gitignore，按需脚本下载）
 │   ├── assets/stickers/hachimi/ 哈基米/Gemini猫猫娘表情包（188 张）catalog.json + ATTRIBUTION.md；media/（gitignore，本地保存）
@@ -356,6 +356,7 @@ MyBigFeiyu/
 - QQ 协议层：**[@tencent-connect/qqbot-nodejs](https://github.com/tencent-connect/qqbot-nodejs)**（MIT，© 2026 Tencent Connect）官方 SDK。
 - 回复限额/分片思路改编自 **[tencent-connect/dsh-qqbot](https://github.com/tencent-connect/dsh-qqbot)**（MIT）。
 - **当前蓝色大肥鱼人设 + 立绘/图标/预览图/动作清单**：搬运并改编自 **[Bai-Cute/big-blue-fish-desktop-pet](https://github.com/Bai-Cute/big-blue-fish-desktop-pet)**（**MIT + NO CLAUDE License / MITNC-1.0**，© 2026 Bai-Cute；包含 NO CLAUDE 第 2 节，再分发/衍生必须保留）。角色动画来源 **[PC2005-cloud/dsh-pet](https://github.com/PC2005-cloud/dsh-pet)**（MIT，© 2026 PC2005-cloud）。
+- **大肥鱼 3D 模型（`bot/assets/big-blue-fish/3d/`，社区现成开源模型，不属于 Bai-Cute 上游）**：**[AconHol/little-whale-3d](https://github.com/AconHol/little-whale-3d)** 的 **Little Whale V39**（[Release v39](https://github.com/AconHol/little-whale-3d/releases/tag/v39)，2026-12-21；Blender 5.2 LTS；1,706 个可编辑网格、1,143,263 面、159 根骨骼、24 个 NPR 材质、16 条动作、女仆装+冬装双季节换装）。**许可：CC BY-NC-SA 4.0（署名 - 非商业性使用 - 相同方式共享）**，**严禁商业使用**，再分发/修改须保留署名与相同许可，并保留 `LICENSE`、`THIRD_PARTY_NOTICES.md` 与模型内置 `CREDITS` 文本块。原始角色「溟月」：**上善无形**；女仆版二次设计：**ZipZipPipe**；冬装设定：**波波鱼中单**；社区 Q 版设定与神态参考：**YunYueSama**（`codex-deepseek-pet`）；AI 辅助改编与基础六视图整理：**xiaoweigen**（`deepseek-dafeiyu-assets`）。模型约 79.4MB，不随 Git 分发，用 `node scripts/fetch-little-whale-3d.mjs` 按 SHA-256 下载；详见 [`bot/assets/big-blue-fish/3d/README.md`](bot/assets/big-blue-fish/3d/README.md)。
 - **大肥鱼表情包（322 张 GIF）**：整理自 **[Loping151/dsh-nekowhale-stickers](https://github.com/Loping151/dsh-nekowhale-stickers)**（知识库 CC BY-NC 4.0，代码 Apache-2.0）；表情包作者 **可以叫我云大人 / 雾雪**（[Bilibili](https://space.bilibili.com/103739) · [kiriyuki.com](https://kiriyuki.com)）；大肥鱼形象基于 **ZipZipPipe** 与 **上善无形**。表情 GIF 与知识数据**仅限非商业分享**并须保留署名与链接，详见 [`bot/assets/stickers/nekowhale/ATTRIBUTION.md`](bot/assets/stickers/nekowhale/ATTRIBUTION.md)。
 - **电棍（Otto）表情包（33 张）**：直播切片与网络二创梗图，部分来自 **[CandaceZcc/otto-pet](https://github.com/CandaceZcc/otto-pet)**（视觉素材 CC BY-NC-SA 4.0）与 **[WorseFive/Clover_Database](https://github.com/WorseFive/Clover_Database/tree/main/otto)**（标注来源 gengtu.net），其余来自公开网络检索。**仅限个人非商业使用，版权归原作者/权利人所有**；媒体文件不随 Git 分发，详见 [`bot/assets/stickers/otto/ATTRIBUTION.md`](bot/assets/stickers/otto/ATTRIBUTION.md)。
 - **超时空辉夜姬表情包（617 张）**：2026 年动画电影《超时空辉夜姬》（超かぐや姫！）相关表情包/动图，整理自哔哩哔哩公开专栏与 opus 合集（如 cv45161921、cv45162022、cv46122505、cv45386211、cv45088548 及多个 GIF 表情包合集等）。**角色与画面版权归电影制作委员会、原作者及各位整理者所有，仅限个人非商业本地使用**；媒体文件不随 Git 分发，详见 [`bot/assets/stickers/kaguya/ATTRIBUTION.md`](bot/assets/stickers/kaguya/ATTRIBUTION.md)。

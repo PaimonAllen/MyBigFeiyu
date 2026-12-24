@@ -31,6 +31,11 @@ __pycache__/
 # 瑞了么（瑞幸联动表情包合集）87 张，媒体本地保存、不随仓库分发
 /bot/assets/stickers/ruileme/media/
 
+# 社区现成大肥鱼 3D 模型 Little Whale V39（约 79.4MB，CC BY-NC-SA 4.0；本地按需下载，不随仓库分发）
+# node scripts/fetch-little-whale-3d.mjs
+/bot/assets/big-blue-fish/3d/*.blend
+/bot/assets/big-blue-fish/3d/*.download
+
 # 大肥鱼 RVC 翻唱语音模型权重（约 87MB，含授权限制；本地按需下载，不随仓库分发）
 /bot/assets/voice/models/
 

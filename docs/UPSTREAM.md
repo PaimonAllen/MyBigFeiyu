@@ -12,6 +12,7 @@
 | `tencent-connect/dsh-qqbot` | 官方 DSH 插件，MIT；协议细节与被动回复限额/分片实现很成熟，**参考并改编了其中部分逻辑**（见 CREDITS）；整体仍依赖 DSH，未直接作为运行时 |
 | `whyever77/dafeiyu-astrbot`（旧方案 / v0.1 人设来源） | 依赖 AstrBot + NapCat 个人号协议端；旧快照已从当前版本移除。v0.1 人设曾改编自其 MIT 大肥鱼人格，**当前人设已切换为 Bai-Cute 蓝色大肥鱼** |
 | `Bai-Cute/big-blue-fish-desktop-pet`（角色与当前人设） | **已搬运并改编**：完整蓝色大肥鱼人设、常服/冬装立绘、图标、预览图、动作清单与许可；完整 440 段 WebM（约 943MB）用脚本按需下载。许可 MITNC-1.0（含 NO CLAUDE 第 2 节），动画源为 PC2005-cloud/dsh-pet（MIT） |
+| `AconHol/little-whale-3d`（现成 3D 模型） | **已采用** Release v39 的 `LittleWhale_V39.blend`（Blender 5.2 LTS，约 79.4MB）：社区现成大肥鱼/小鲸鱼 3D 模型，含女仆装+冬装、16 条动作、159 根骨骼；**CC BY-NC-SA 4.0 仅限非商业**；`.blend` 不随 Git 分发，用 `scripts/fetch-little-whale-3d.mjs` 按 SHA-256 下载，许可/预览/说明在 `bot/assets/big-blue-fish/3d/` |
 | `tencent-connect/qqbot-nodejs`（官方 SDK） | MIT，npm 包 `@tencent-connect/qqbot-nodejs@1.1.0`，直接提供 QQ 官方 WebSocket/Webhook/鉴权/消息/去重等协议层；**采用为协议依赖** |
 | 自研轻量核心 | 负责 Brain（触发/记忆/摘要/指令/人设）、OpenCode 客户端、会话存储、CLI 与诊断；约 1000 行 JS，零额外中间件 |
 
@@ -20,7 +21,8 @@
 - 业务层：本仓库 `src/brain.js` 等自有代码
 - 关键适配/导入内容：
   - `tencent-connect/dsh-qqbot` → `src/platform/reply-limiter.js`、`src/util/text.js` 的 `chunkMarkdownText`（MIT）
-  - `Bai-Cute/big-blue-fish-desktop-pet` → `bot/persona/dafeiyu.md`（完整人设改编）、`bot/assets/avatar.png`（由 `regular.png` 去底合成）、`bot/assets/big-blue-fish/*`（立绘 `regular.png` / `winter.png`、`icon.ico`、`animations.json`、展示图、人设原文、许可与 `animations-manifest.txt`）。原始文件未改动，许可 MITNC-1.0（含 NO CLAUDE 第 2 节）；动画源 PC2005-cloud/dsh-pet（MIT）
+  - `Bai-Cute/big-blue-fish-desktop-pet` → `bot/persona/dafeiyu.md`（完整人设改编）、`bot/assets/avatar.png`（由 `regular.png` 去底合成）、`bot/assets/big-blue-fish/*`（立绘 `regular.png` / `winter.png`、`icon.ico`、`animations.json`、展示图、人设原文、许可与 `animations-manifest.txt`；不含 `3d/`）。原始文件未改动，许可 MITNC-1.0（含 NO CLAUDE 第 2 节）；动画源 PC2005-cloud/dsh-pet（MIT）
+  - `AconHol/little-whale-3d` → `bot/assets/big-blue-fish/3d/`（Release v39 的 `LittleWhale_V39.blend` + 作者预览图 + `LICENSE`/`THIRD_PARTY_NOTICES.md` 等）。**CC BY-NC-SA 4.0 仅限非商业**；`.blend` 约 79.4MB 不随 Git 分发，用 `scripts/fetch-little-whale-3d.mjs` 按 SHA-256 下载
 
 ## 版本与校验
 
@@ -36,6 +38,10 @@
   - 人设原文 `docs/CHARACTER_CARD.txt`、`code/BigBlueFish.Agent/Skills/persona.md` → `bot/assets/big-blue-fish/source/` → 改编为 `bot/persona/dafeiyu.md`
   - 立绘/图标/动作清单 → `bot/assets/big-blue-fish/`
   - 完整 440 段 WebM 约 943.0 MB（root 380.3 / compat 53.8 / winter 427.5 / winter compat 80.9）：不提交 Git，`scripts/fetch-big-blue-fish-animations.ps1` 按需下载到 `bot/assets/big-blue-fish/animations/`（gitignored）
+- 3D 模型来源：`AconHol/little-whale-3d` Release `v39`（2026-12-21，Blender 5.2 LTS）
+  - 模型文件 `LittleWhale_V39.blend`（83,300,541 字节，SHA-256 `a28b6900ddce67633c5da3a48ac4922895766d4f30fbc86c3fe1885faa5a4f44`）→ `bot/assets/big-blue-fish/3d/`（gitignored，`scripts/fetch-little-whale-3d.mjs` 下载）
+  - 许可 `LICENSE`（CC BY-NC-SA 4.0，Copyright (c) 2026 AconHol）、`THIRD_PARTY_NOTICES.md`、SHA-256 校验文件、4 张作者预览图与说明 → `bot/assets/big-blue-fish/3d/`（随 Git 提交）
+  - 角色形象与社区署名链见 `CREDITS.md` 与 `bot/assets/big-blue-fish/3d/README.md`
 - SDK 参考页面：
   - <https://github.com/tencent-connect/qqbot-nodejs>
   - <https://www.npmjs.com/package/@tencent-connect/qqbot-nodejs>
