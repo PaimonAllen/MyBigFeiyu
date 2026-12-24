@@ -39,8 +39,9 @@
   - 立绘/图标/动作清单 → `bot/assets/big-blue-fish/`
   - 完整 440 段 WebM 约 943.0 MB（root 380.3 / compat 53.8 / winter 427.5 / winter compat 80.9）：不提交 Git，`scripts/fetch-big-blue-fish-animations.ps1` 按需下载到 `bot/assets/big-blue-fish/animations/`（gitignored）
 - 3D 模型来源：`AconHol/little-whale-3d` Release `v39`（2026-12-21，Blender 5.2 LTS）
-  - 模型文件 `LittleWhale_V39.blend`（83,300,541 字节，SHA-256 `a28b6900ddce67633c5da3a48ac4922895766d4f30fbc86c3fe1885faa5a4f44`）→ `bot/assets/big-blue-fish/3d/`（gitignored，`scripts/fetch-little-whale-3d.mjs` 下载）
-  - 许可 `LICENSE`（CC BY-NC-SA 4.0，Copyright (c) 2026 AconHol）、`THIRD_PARTY_NOTICES.md`、SHA-256 校验文件、4 张作者预览图与说明 → `bot/assets/big-blue-fish/3d/`（随 Git 提交）
+  - 模型文件 `LittleWhale_V39.blend`（官方原始文件 83,300,541 字节，SHA-256 `a28b6900ddce67633c5da3a48ac4922895766d4f30fbc86c3fe1885faa5a4f44`）→ `bot/assets/big-blue-fish/3d/`（gitignored，`scripts/fetch-little-whale-3d.mjs` 下载官方原始版）
+  - 本地展示预设：`scripts/apply-little-whale-3d-preset.py` 将 `LittleWhale_V39.blend` 默认动作设为 `R00 原画对照` 第 1 帧、相机 `04 斜前`、白底与采样设置（未改模型数据，官方原始文件另存 `LittleWhale_V39.original.blend`）；`scripts/open-little-whale-3d.py` 由打开脚本调用，自动把 Blender 视口切到 Rendered，避免 Solid 模式丢失眼睛渐变与高光
+  - 许可 `LICENSE`（CC BY-NC-SA 4.0，Copyright (c) 2026 AconHol）、`THIRD_PARTY_NOTICES.md`、SHA-256 校验文件、4 张作者预览图 + 1 张本地预设实拍预览（`previews/07_ref_look_r00.jpg`）与说明 → `bot/assets/big-blue-fish/3d/`（随 Git 提交）
   - 角色形象与社区署名链见 `CREDITS.md` 与 `bot/assets/big-blue-fish/3d/README.md`
 - SDK 参考页面：
   - <https://github.com/tencent-connect/qqbot-nodejs>

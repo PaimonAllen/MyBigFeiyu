@@ -15,6 +15,7 @@ import { fileURLToPath } from 'node:url';
 const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DEST_DIR = path.join(ROOT_DIR, 'bot', 'assets', 'big-blue-fish', '3d');
 const DEST_FILE = path.join(DEST_DIR, 'LittleWhale_V39.blend');
+const BACKUP_FILE = path.join(DEST_DIR, 'LittleWhale_V39.original.blend');
 const URL = 'https://github.com/AconHol/little-whale-3d/releases/download/v39/LittleWhale_V39.blend';
 const SHA256 = 'a28b6900ddce67633c5da3a48ac4922895766d4f30fbc86c3fe1885faa5a4f44';
 const EXPECTED_BYTES = 83_300_541;
@@ -40,7 +41,13 @@ async function fileLooksGood(filePath) {
 async function download() {
   await fsp.mkdir(DEST_DIR, { recursive: true });
   if (!force && (await fileLooksGood(DEST_FILE))) {
-    console.log(`✓ 已存在且校验通过：${DEST_FILE}`);
+    console.log(`✓ 已存在官方原始版且校验通过：${DEST_FILE}`);
+    return;
+  }
+  if (!force && (await fileLooksGood(BACKUP_FILE))) {
+    console.log(`✓ 官方原始文件备份已存在且校验通过，保留当前本地展示预设：${BACKUP_FILE}`);
+    console.log('  如需重新下载官方原始版并覆盖当前 .blend，请加 --force；');
+    console.log('  下载官方版后可用 Blender 5.2 运行 scripts\\apply-little-whale-3d-preset.py 恢复原画对照预设。');
     return;
   }
   const tmp = `${DEST_FILE}.${process.pid}.download`;
@@ -75,7 +82,10 @@ async function download() {
     const hash = await sha256File(tmp);
     if (hash !== SHA256) throw new Error(`SHA-256 校验失败：${hash}`);
     await fsp.rename(tmp, DEST_FILE);
-    console.log(`✓ 下载并校验完成：${DEST_FILE}`);
+    console.log(`✓ 下载并校验完成（官方原始版）：${DEST_FILE}`);
+    console.log('  如要恢复原画对照展示预设，用 Blender 5.2.3 运行：');
+    console.log('  runtime\\blender-5.2.3-windows-x64\\blender.exe -b --factory-startup --python scripts\\apply-little-whale-3d-preset.py');
+    console.log('  查看时请使用 Rendered（Cycles）视口或双击 3d\\Open_LittleWhale_3D_Blender52.cmd。');
   } catch (err) {
     await fsp.rm(tmp, { force: true }).catch(() => {});
     throw err;

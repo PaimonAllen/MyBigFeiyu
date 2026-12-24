@@ -44,12 +44,13 @@ powershell -ExecutionPolicy Bypass -File scripts\fetch-big-blue-fish-animations.
 
 ## 现成开源 3D 模型（Blender · Little Whale V39）
 
-`3d/LittleWhale_V39.blend` 是社区作者 **[AconHol/little-whale-3d](https://github.com/AconHol/little-whale-3d)** 发布的现成「大肥鱼 / 小鲸鱼」3D 模型（V39，2026-12-21），比之前本项目程序化生成的版本更贴近社区原设；本项目直接采用原模型，未修改 `.blend`：
+`3d/LittleWhale_V39.blend` 是社区作者 **[AconHol/little-whale-3d](https://github.com/AconHol/little-whale-3d)** 发布的现成「大肥鱼 / 小鲸鱼」3D 模型（V39，2026-12-21），比之前本项目程序化生成的版本更贴近社区原设；本项目直接采用原模型（本地展示副本由 `scripts/apply-little-whale-3d-preset.py` 调整了默认动作/相机/背景等展示设置，未改模型数据、材质、骨架、动作；官方原始文件另存为 gitignored 的 `LittleWhale_V39.original.blend`）：
 
 - **内容**：1,706 个独立可编辑网格、1,143,263 面、159 根骨骼（127 主骨 + 32 物理摆动骨）、24 个 NPR 卡通渲染材质、16 条纯 3D 动作、25 个预设机位；
 - **双季节换装**：海盐女仆装（Maid）+ 奶油针织冬装（Winter），通过主骨架自定义属性 `Winter` 切换；
-- **打开版本**：需要 **Blender 5.2 LTS 或更新版本**；本机便携版位于 `runtime/blender-5.2.3-windows-x64/blender.exe`，可双击 `3d/Open_LittleWhale_3D_Blender52.cmd` 打开；
-- **下载**：`.blend` 约 79.4MB 已 gitignore，不随 Git 分发；首次使用运行 `node scripts/fetch-little-whale-3d.mjs`（含 SHA-256 校验）；
+- **打开版本**：需要 **Blender 5.2 LTS 或更新版本**；本机便携版位于 `runtime/blender-5.2.3-windows-x64/blender.exe`，请双击 `3d/Open_LittleWhale_3D_Blender52.cmd` 打开（自动切到 Rendered 视口）；
+- **⚠️ 查看注意**：Solid 视口只显示顶点色，**不会显示眼睛的渐变虹膜与高光层**（看起来会像灰蓝小眼睛、无高光）；请用 Rendered 视口或 F12 Cycles 渲染。本地默认已设为 `R00 原画对照 · 偏头微笑` 第 1 帧（张嘴笑 + 大蓝眼），对应参考图表情；`000 闭嘴平视` 是默认待机闭嘴表情；
+- **下载**：`.blend` 约 79.4MB 已 gitignore，不随 Git 分发；首次使用运行 `node scripts/fetch-little-whale-3d.mjs`（含 SHA-256 校验，下载官方原始版；再运行 `scripts/apply-little-whale-3d-preset.py` 可恢复本机展示预设）；
 - **许可**：**CC BY-NC-SA 4.0**（署名 - 非商业性使用 - 相同方式共享），仅限非商业使用，详见 `3d/LICENSE`、`3d/THIRD_PARTY_NOTICES.md` 与模型内置 `CREDITS` 文本块。
 
 详细说明、预览图、署名链与编辑提示见 [`3d/README.md`](3d/README.md)。
