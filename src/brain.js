@@ -549,7 +549,7 @@ export class BigFeiyuBrain {
       '/status — 查看模型、上下文、记忆摘要、经验笔记、表情包与当前群活跃度',
       '',
       '【对话与群聊】',
-      '/频率 [档位] — 查看/设置本群活跃度：1 安静 / 2 极低 / 3 低 / 4 中 / 5 高 / 6 拉满；/频率 默认 恢复全局配置（只调节自动接话；修改需主人/群主/管理员）',
+      '/频率 [档位] — 查看/设置本群活跃度：1 安静 / 2 极低 / 3 低 / 4 中 / 5 高 / 6 拉满；/频率 默认 恢复全局配置（只调节自动接话；群内所有人都能调）',
       '/表情 [关键词]（或 /sticker）— 发一张本地表情包：默认当前人设套组（大肥鱼/哈基米）；关键词带 GPT娘 / 电棍 / 超时空辉夜姬(辉夜姬) / 奶龙(奶蛙/乃龙) / 维维(张维为/VV) / 瑞了么(瑞了吗/瑞幸) 可切换对应套组',
       '/表情N张 [关键词] — 批量发表情（N=1~30，如 /表情10张 奶龙）：逐张发送 N 张原始表情（原图可单独保存；官方 API 不支持一条消息多张图）',
       '/瑞了么 [N张] [关键词]（或 /瑞了吗、/瑞幸、/ruileme）— 从「瑞了么」瑞幸联动表情包合集（87 张大眼凝视表情）随机发图；如 /瑞了么、/瑞了么 可莉、/瑞了么 5张、/瑞了么3张；也可用 /表情 瑞了么 或 /表情N张 瑞了么',
@@ -598,7 +598,7 @@ export class BigFeiyuBrain {
     };
   }
 
-  activityReply(event, session, isOwner) {
+  activityReply(event, session) {
     const scopeLabel = event.platform === 'cli' ? '本地终端' : event.scope === 'group' ? '本群' : '私聊';
     const { label, detail } = this.activitySummary(session);
     const lines = [
@@ -616,7 +616,7 @@ export class BigFeiyuBrain {
       '用法：/频率 <1-6 或 档位名>，例如 /频率 极低、/频率 6、/频率 拉满；/频率 默认 可恢复跟随全局配置。',
       '说明：频率只调节不 @ 时的自动接话；@、叫名字、斜线指令始终可用，也不会影响聊天归档与每小时记忆分析。',
       event.scope === 'group'
-        ? '修改档位需要主人、群主或管理员权限。'
+        ? '本群所有成员都可以用 /频率 <档位> 调节，/频率 默认 恢复跟随全局配置。'
         : '请在群里使用 /频率 <档位> 来设置该群活跃度；这里只能查看。',
     ];
     return lines.join('\n');
@@ -910,17 +910,13 @@ export class BigFeiyuBrain {
       if (cmd.name === 'activity') {
         const arg = (cmd.rest || '').trim();
         if (!arg) {
-          return { reply: this.activityReply(event, session, isOwner), meta: { command: 'activity' } };
+          return { reply: this.activityReply(event, session), meta: { command: 'activity' } };
         }
         if (scope !== 'group') {
           return {
             reply: '这是群聊活跃度设置哦～请在群里发送 /频率 <档位>（例如 /频率 高）。',
             meta: { command: 'activity' },
           };
-        }
-        const canSet = isOwner || event.senderRole === 'owner' || event.senderRole === 'admin';
-        if (!canSet) {
-          return { reply: '设置活跃度需要主人、群主或管理员权限哦。', meta: { command: 'activity', denied: true } };
         }
         if (isActivityResetInput(arg)) {
           session.activityLevel = null;

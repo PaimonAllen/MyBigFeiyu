@@ -55,7 +55,7 @@
    │       /图图N张 关键词（1~10 张）批量调用 findImages 逐张找不同图 → 返回 images 原图数组 → 运行时逐张以 msg_type=7 发送并在日志记录批量图片完成；
    │       /唱歌 歌名（别名 /点歌 /翻唱 /sing）与 /唱歌 全曲 歌名、/唱歌全曲 歌名（别名 /唱歌完整版 /唱歌整首 /singfull，也兼容无空格）由 VoiceService 调 B 站搜索下载原曲：片段模式 ffmpeg 裁剪候选段/全曲模式不截断整首 → 常驻 Python 进程（HTDemucs+RVC FeiyuVoice 大肥鱼换声+混音）→ silk-wasm 编码并缓存到 data/voice/cache/（片段与全曲独立缓存键）；返回 { reply, voice }，运行时先发提示文本再用 sendReplyVoice 以 msg_type=7 发送 SILK 语音；
    │       /修改人设 仅主人可切换全局人设（写入 data/persona-state.json，联动默认表情包与本地头像，不清记忆）；
-   │       /频率 修改需主人/群主/管理员，按群写入 session.activityLevel）
+   │       /频率 所有群成员均可调节，按群写入 session.activityLevel）
    ├─ 4. 入站消息写入本地聊天归档（platform != cli）；追加本轮 user 消息（带身份标签）
    ├─ 5. 群聊触发判定
    │      mentioned=true            → trigger=mention

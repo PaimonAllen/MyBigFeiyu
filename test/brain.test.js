@@ -942,7 +942,7 @@ test('表情包：/表情 电棍 xxx（及 Otto 别名/语境）从电棍套组�
   }
 });
 
-test('活跃度 /频率：查看六档、权限校验、按群持久化并真正影响自动接话', async () => {
+test('活跃度 /频率：查看六档、全员可调、按群持久化并真正影响自动接话', async () => {
   let now = 1_000_000;
   const calls = [];
   const llm = new FakeLLM((messages, options) => {
@@ -965,12 +965,14 @@ test('活跃度 /频率：查看六档、权限校验、按群持久化并真正
   assert.match(info.reply, /6\. 拉满/);
   assert.match(info.reply, /\/频率 <1-6 或 档位名>/);
   assert.match(info.reply, /\/频率 默认/);
+  assert.match(info.reply, /所有成员都可以用 \/频率/);
   assert.equal(llm.calls.length, 0);
 
-  // 普通群友不能改
-  const denied = await brain.handle(groupEvent('/频率 高', { senderId: 'member-2', senderName: '小红' }));
-  assert.match(denied.reply, /需要主人、群主或管理员权限/);
-  assert.equal((await sessions.load('group', 'group-1')).activityLevel, null);
+  // 普通群友也可以直接改
+  const memberSet = await brain.handle(groupEvent('/频率 高', { senderId: 'member-2', senderName: '小红' }));
+  assert.match(memberSet.reply, /5 档「高」/);
+  assert.equal(memberSet.meta.level, 5);
+  assert.equal((await sessions.load('group', 'group-1')).activityLevel, 5);
 
   // 群主/管理员可以改
   const adminSet = await brain.handle(
