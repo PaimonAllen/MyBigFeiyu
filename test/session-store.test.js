@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { SessionStore } from '../src/memory/session-store.js';
+import { recordEmojiUsage } from '../src/emoji-learning.js';
 
 function tmpDir() {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'mbf-sessions-'));
@@ -22,6 +23,12 @@ test('SessionStore 持久化并跨实例恢复会话', async () => {
   session.speechStyle = '群友爱用短句和反问';
   session.speechStyleUpdatedAt = '2026-12-24T00:00:00.000Z';
   session.personaId = 'niren';
+  session.emojiProfile = recordEmojiUsage(session.emojiProfile, {
+    content: '笑死 😂',
+    senderId: 'user-emoji',
+    senderName: '小明',
+    now: 1_700_000_000_000,
+  });
   await store.save(session);
 
   const file = store.filePath('c2c', 'user-A');
@@ -38,6 +45,9 @@ test('SessionStore 持久化并跨实例恢复会话', async () => {
   assert.equal(loaded.speechStyle, '群友爱用短句和反问');
   assert.equal(loaded.speechStyleUpdatedAt, '2026-12-24T00:00:00.000Z');
   assert.equal(loaded.personaId, 'niren');
+  assert.equal(loaded.emojiProfile.messages, 1);
+  assert.equal(loaded.emojiProfile.unicode['😂'], 1);
+  assert.equal(loaded.emojiProfile.members['user-emoji'].name, '小明');
 });
 
 test('SessionStore 按 scope + targetId 隔离会话', async () => {
@@ -77,6 +87,12 @@ test('SessionStore reset 清空上下文并保留档案', async () => {
   session.lessons = ['保留经验'];
   session.speechStyle = '保留风格';
   session.personaId = 'niren';
+  session.emojiProfile = recordEmojiUsage(session.emojiProfile, {
+    content: '🔥',
+    senderId: 'u1',
+    senderName: '小红',
+    now: 1,
+  });
   await store.save(session);
   await store.reset(session);
   assert.deepEqual(session.messages, []);
@@ -86,11 +102,13 @@ test('SessionStore reset 清空上下文并保留档案', async () => {
   assert.deepEqual(session.lessons, ['保留经验']);
   assert.equal(session.speechStyle, '保留风格');
   assert.equal(session.personaId, 'niren');
+  assert.equal(session.emojiProfile.messages, 1);
   const reloaded = await new SessionStore({ dataDir: dir }).load('group', 'g1');
   assert.deepEqual(reloaded.messages, []);
   assert.equal(reloaded.summary, '');
   assert.equal(reloaded.speechStyle, '保留风格');
   assert.equal(reloaded.personaId, 'niren');
+  assert.equal(reloaded.emojiProfile.unicode['🔥'], 1);
 });
 
 test('SessionStore load 会过滤非法消息并规范化字段', async () => {
@@ -113,6 +131,7 @@ test('SessionStore load 会过滤非法消息并规范化字段', async () => {
       speechStyle: 123,
       speechStyleUpdatedAt: 5,
       personaId: 42,
+      emojiProfile: 'corrupted',
     }),
     'utf8',
   );
@@ -125,6 +144,8 @@ test('SessionStore load 会过滤非法消息并规范化字段', async () => {
   assert.equal(loaded.speechStyle, '');
   assert.equal(loaded.speechStyleUpdatedAt, null);
   assert.equal(loaded.personaId, null);
+  assert.equal(loaded.emojiProfile.messages, 0);
+  assert.deepEqual(loaded.emojiProfile.unicode, {});
 });
 
 test('SessionStore 旧版 5 档 activityLevel 自动迁移到 6 档且不重复迁移', async () => {

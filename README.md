@@ -33,6 +33,7 @@
 | 每小时记忆分析 | 后台定时读取上次分析后的新归档，按会话更新长期摘要、相处经验笔记，以及每个群独立的「群友说话风格画像」；启动时若距上次已满一小时会自动补跑 |
 | 学习式自我改进 | 分析器从聊天里总结相处偏好（称呼/语气/长短/话题/雷区）写入经验笔记，并为每个群持续总结可模仿的群友集体口吻（句长、语气词、emoji、梗、接梗节奏）；之后对话作为软性参考注入；主人可用 `/learn` 手动教、`/lessons` 查看 |
 | 联网搜索 / Think 搜索增强 | @ / 叫名字 / 私聊消息命中 **搜索 / 搜一下 / 联网 / 上网查 / 查一下 / 最新消息 / 实时 / 热搜** 等关键词时，切到工具调用式联网搜索回合：大模型先 Thinking 规划 → 调用 `web_search`（可换关键词多次，默认最多 4 次/4 轮）→ **程序真实联网检索**并把网页结果作为 `tool` 消息回传 → 模型整合、交叉核对并附 1~3 个来源链接后回复。搜索后端优先 OpenCode Console 托管搜索，不可用时自动回退 Bing RSS；无关键词消息仍走单次快速对话，自动接话不额外触发搜索；提示词把网页结果当不可信资料防提示注入 |
+| 群友 emoji / 小黄脸学习记录 | **只学习记录、不自动发送**（原因：官方 QQ Bot API 群聊/单聊不支持「表情表态（贴表情）」，只有频道支持，机器人也收不到群帖表情事件/计数）。入站群消息里的 QQ 小黄脸 `<faceType=...>` 会转成可读 `[QQ小黄脸:名称]`；每组按全体+群友个人统计 Unicode emoji 与 QQ 小黄脸次数、带 emoji 消息数、高频项；`/status` 查看摘要，`/reset` 保留记录，不自动贴表情或自动追加 emoji |
 | 群聊触发 | @ 必回；消息包含称呼（默认「大肥鱼 / 肥鱼」）必回；其余可配置 `QQ_GROUP_CHIME_MODE=random` 或 `llm` 自动接话 |
 | 防刷屏 | 自动接话有概率、冷却时间、每 3 小时上限、最短长度、判断间隔；支持回复分片与长度上限 |
 | 被动回复规则 | 自动跟踪每条消息最多 4 次被动回复；超限/过期自动降级为主动消息；群/私聊都安全 |
@@ -236,12 +237,12 @@ npm run analyze-memory -- --hours 1
 ## 数据与隐私
 
 - `.env`：只放本机，已被 `.gitignore` 排除；`doctor` / 日志都会对密钥脱敏。
-- `data/sessions/`：每个私聊用户 / 每个群一个 JSON 文件，保存最近上下文、摘要、经验笔记、群友说话风格画像（`speechStyle`）与本群人设覆盖（`personaId`）；删除某个文件即可清空对应记忆（或发 `/reset`，保留经验/画像/本群人设/活跃度）。
+- `data/sessions/`：每个私聊用户 / 每个群一个 JSON 文件，保存最近上下文、摘要、经验笔记、群友说话风格画像（`speechStyle`）、本群人设覆盖（`personaId`）与群友 emoji/小黄脸学习记录（`emojiProfile`）；删除某个文件即可清空对应记忆（或发 `/reset`，保留经验/画像/人设/emoji 记录/活跃度）。
 - `data/chatlogs/chat-YYYY-MM-DD.jsonl`：**本地完整聊天归档**（放行会话的入站消息 + 鱼鱼回复，按北京时间分天，每行一条 JSON）。它不会参与对话上下文裁剪，只用于本地留存和每小时记忆分析；已被 `.gitignore` 排除，不会上传到 Git。注意：入站消息本身会按原流程发给模型（以及 QQ 官方服务器），归档只是多一份本机记录；不想要可在 `.env` 设 `CHAT_ARCHIVE_ENABLED=false`。
 - `data/memory/analysis-state.json`：每小时分析的上次运行时间（游标），删除后会重新分析最近一个周期。
 - `logs/mybigfeiyu.log`：默认只记录元信息（会话、字数、触发方式、耗时等），`LOG_CONTENT=false` 不写聊天正文。
 - 你发送的消息、记忆摘要与经验笔记会发给你配置的 OpenCode 接口（以及 QQ 官方服务器），请按各自隐私政策与群规使用。
-- `data/sessions/` 里的会话文件还会保存最近用过的表情 ID（`recentStickers`）、群活跃度档位（`activityLevel`）、每个群独立学习的群友说话风格画像（`speechStyle` / `speechStyleUpdatedAt`，仅群聊）以及本群人设覆盖（`personaId`）；`/reset` 会清空 `recentStickers`，但保留 `activityLevel`、经验笔记、`speechStyle` 与 `personaId`。
+- `data/sessions/` 里的会话文件还会保存最近用过的表情 ID（`recentStickers`）、群活跃度档位（`activityLevel`）、每个群独立学习的群友说话风格画像（`speechStyle` / `speechStyleUpdatedAt`，仅群聊）、本群人设覆盖（`personaId`）以及群友 emoji / QQ 小黄脸学习记录（`emojiProfile`：按群与成员记录 Unicode emoji / QQ 小黄脸次数、常见项、按消息计数，只记录不自动发送）；`/reset` 会清空 `recentStickers`，但保留 `activityLevel`、经验笔记、`speechStyle`、`personaId` 与 `emojiProfile`。
 - `data/persona-state.json`：保存私聊 `/修改人设` 选择的**全局默认人设**（如 `hachimi`、`niren`，默认/大肥鱼为 `null`）以及对应的 `default_stickers`、`avatar`、`name`；`data/active-avatar.png` 是全局默认人设本地形象头像的副本，供外部脚本/部署同步使用。各群在群内 `/切换人设` 的单独选择保存在该群会话的 `personaId` 中，不影响全局默认和其他群；群内 `/切换人设 跟随全局` 清除覆盖。删除状态文件或发 `/修改人设 默认` 可还原全局默认大肥鱼。人设文件在 `bot/persona/`，可放入新的 `.md` 人设文件并配 frontmatter `aliases` / `default_stickers` / `avatar` / `style_mode` 扩展。
 - 表情包分八套：**大肥鱼单人 286 张**（默认人设大肥鱼的默认套组）、**哈基米 188 张**（默认人设哈基米的默认套组；166 GIF + 22 PNG）、**瑞了么 87 张**（瑞幸联动大眼表情包合集，`/瑞了么` 指令或关键词显式触发）、**维维（张维为 / VV）433 张**（关键词明确提到 `维维`/`VV`/`维为`/`张维为`/`张维维` 时启用）、**奶龙/奶蛙 1494 张**（关键词明确提到 `奶龙`/`乃龙`/`奶蛙`/`小奶龙`/`naiwa`/`nailong` 时启用）、**大肥鱼和 GPT娘双人 36 张**（关键词明确提到 `GPT娘`/`GPT`/`ChatGPT`/`OpenAI`/`白龙`/`双人` 时启用）、**电棍（Otto）33 张**（关键词明确提到 `电棍`/`Otto`/`稳健棍`/`吉吉国王`/`侯国玉` 等时启用）、**超时空辉夜姬 617 张**（关键词明确提到 `超时空辉夜姬`/`辉夜姬`/`超かぐや姫`/`かぐや`/`kaguya` 时启用）。普通关键词只从当前人设默认套组挑；聊天语境/旧人设自称不会抢走当前默认套组；大肥鱼两套由脚本下载；只补双人套组可运行 `node scripts/fetch-nekowhale-stickers.mjs --pack "大肥鱼和GPT娘"`。
 - `data/voice/`：`/唱歌` 生成的 SILK 语音缓存（`cache/<hash>.silk` + 来源/时长元数据 JSON）与临时工作目录（自动清理）；已被 `.gitignore` 排除。模型权重放在同样被 gitignore 的 `bot/assets/voice/models/`，不随仓库分发。
@@ -315,6 +316,7 @@ MyBigFeiyu/
 │   ├── news.js                  新闻 RSS 抓取/过滤（/今日新闻 热点、/今日核爆 AI 进展）与提示词
 │   ├── weather.js               天气查询（Open-Meteo+Nominatim 全球/区县地理编码、模糊匹配、维基/必应联网搜索兜底、三天预报）
 │   ├── websearch.js             联网搜索增强（关键词检测；OpenCode Console 托管搜索优先→Bing RSS 回退；缓存与结果清洗）
+│   ├── emoji-learning.js        群友 emoji / QQ 小黄脸学习记录（解析 faceType 标签、Unicode 提取、按群/成员统计与摘要；只记录不自动贴）
 │   ├── wallpaper.js             /图图 清晰壁纸搜索（中文标签映射、萌娘百科/维基百科在线译名、Wallhaven/百度/必应、分辨率校验、图片/历史持久化与去重）
 │   ├── earthquake.js            /地震速报（USGS 近24小时数据、统计摘要、震中地图+逐小时柱状图 PNG 绘制）
 │   ├── voice.js                 /唱歌 翻唱语音（B 站 WBI 搜索/截取、Python 常驻工作进程调度、SILK 编码、缓存与错误分级）

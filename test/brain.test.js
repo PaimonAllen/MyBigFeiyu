@@ -299,6 +299,58 @@ test('自然语言找图：搜索大肥鱼圣诞相关图片自动走 /图图 �
   assert.ok(session.messages.some((m) => m.role === 'assistant' && /图图来啦/.test(m.content)));
 });
 
+test('群友 emoji/小黄脸学习记录：所有群消息都记录、只学习不自动发，/status 可查看且 /reset 保留', async () => {
+  const faceExt = Buffer.from(JSON.stringify({ text: '憨笑' })).toString('base64');
+  const faceTag = `<faceType=1,faceId="28",ext="${faceExt}">`;
+  const llm = new FakeLLM('好呀。');
+  const { brain, sessions } = makeBrain({ llm });
+
+  // 未触发回复的普通群消息也会被记录（chime off：返回 null）
+  const skipped = await brain.handle(
+    groupEvent(`笑死我了 😂😂 ${faceTag}`, { senderId: 'member-a', senderName: '小明' }),
+  );
+  assert.equal(skipped, null);
+  let session = await sessions.load('group', 'group-1');
+  assert.equal(session.emojiProfile.messages, 1);
+  assert.equal(session.emojiProfile.messagesWithEmoji, 1);
+  assert.equal(session.emojiProfile.totalUnicode, 2);
+  assert.equal(session.emojiProfile.totalFaces, 1);
+  assert.equal(session.emojiProfile.unicode['😂'], 2);
+  assert.equal(Object.values(session.emojiProfile.faces)[0].name, '憨笑');
+  assert.equal(session.emojiProfile.members['member-a'].name, '小明');
+
+  // 被叫名字触发回复的消息也会记录；机器人回复本身不增加 emoji 统计，也不会自动贴表情
+  const res = await brain.handle(
+    groupEvent('大肥鱼 今天好累 🔥', { senderId: 'member-b', senderName: '小红' }),
+  );
+  assert.equal(res.reply, '好呀。');
+  assert.equal(res.sticker, undefined);
+  session = await sessions.load('group', 'group-1');
+  assert.equal(session.emojiProfile.messages, 2);
+  assert.equal(session.emojiProfile.messagesWithEmoji, 2);
+  assert.equal(session.emojiProfile.totalUnicode, 3);
+  assert.equal(session.emojiProfile.totalFaces, 1);
+  assert.equal(session.emojiProfile.members['member-b'].name, '小红');
+  assert.equal(session.emojiProfile.members['member-b'].totalEmoji, 1);
+  assert.equal(session.messages.at(-1).role, 'assistant');
+
+  // /status 展示学习摘要
+  const status = await brain.handle(
+    groupEvent('/status', { senderId: 'owner-1', senderName: '主人' }),
+  );
+  assert.match(status.reply, /群友 emoji\/小黄脸学习记录：已观察 2 条群消息，2 条含 emoji，共 4 次/);
+  assert.match(status.reply, /😂×2/);
+  assert.match(status.reply, /QQ小黄脸「憨笑」×1/);
+  assert.match(status.reply, /小明\(3次\)/);
+
+  // /reset 清空上下文但保留学习记录
+  await brain.handle(groupEvent('/reset', { senderId: 'owner-1', senderName: '主人' }));
+  session = await sessions.load('group', 'group-1');
+  assert.equal(session.messages.length, 0);
+  assert.equal(session.emojiProfile.messages, 2);
+  assert.equal(session.emojiProfile.unicode['😂'], 2);
+});
+
 test('x-opencode-session 按会话隔离且不暴露 openid', async () => {
   const llm = new FakeLLM('嗯。');
   const { brain, llm: fake } = makeBrain({ llm, env: { QQ_C2C_MODE: 'open' } });

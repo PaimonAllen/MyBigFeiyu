@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { ACTIVITY_SCHEMA_VERSION, migrateActivityLevel } from '../activity.js';
+import { createEmptyEmojiProfile, normalizeEmojiProfile } from '../emoji-learning.js';
 
 function nowIso() {
   return new Date().toISOString();
@@ -21,6 +22,7 @@ function freshSession(scope, targetId) {
     speechStyle: '',
     speechStyleUpdatedAt: null,
     personaId: null,
+    emojiProfile: createEmptyEmojiProfile(),
     recentStickers: [],
     activityLevel: null,
     activityVersion: ACTIVITY_SCHEMA_VERSION,
@@ -55,6 +57,7 @@ function normalizeSession(raw, scope, targetId) {
     speechStyleUpdatedAt:
       typeof raw.speechStyleUpdatedAt === 'string' ? raw.speechStyleUpdatedAt : null,
     personaId: typeof raw.personaId === 'string' && raw.personaId.trim() ? raw.personaId.trim() : null,
+    emojiProfile: normalizeEmojiProfile(raw.emojiProfile),
     recentStickers: Array.isArray(raw.recentStickers)
       ? raw.recentStickers.filter((item) => typeof item === 'string' && item.trim()).map((item) => item.trim()).slice(-50)
       : [],
@@ -138,7 +141,7 @@ export class SessionStore {
     }
   }
 
-  // 注意：/reset 只清空对话上下文、摘要、接话节流与统计；lessons（相处经验）、speechStyle（群友口吻画像）、personaId（本群人设覆盖）与 activityLevel（群活跃度）刻意保留
+  // 注意：/reset 只清空对话上下文、摘要、接话节流与统计；lessons（相处经验）、speechStyle（群友口吻画像）、personaId（本群人设覆盖）、emojiProfile（群友 emoji/小黄脸学习记录）与 activityLevel（群活跃度）刻意保留
   async reset(session) {
     session.messages = [];
     session.summary = '';

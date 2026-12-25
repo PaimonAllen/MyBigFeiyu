@@ -13,6 +13,7 @@ import { buildAiNukeMessages, buildHotNewsMessages } from './news.js';
 import { formatWeather, formatWebSearchReply } from './weather.js';
 import { formatEarthquakeSummary } from './earthquake.js';
 import { detectWebSearchIntent, parseNaturalImageSearch } from './websearch.js';
+import { formatEmojiProfileSummary, recordEmojiUsage } from './emoji-learning.js';
 
 const WEB_SEARCH_TOOL = {
   type: 'function',
@@ -997,6 +998,7 @@ export class BigFeiyuBrain {
     let personaLine = `- 人设文件：${this.config.personaFile.split(/[\\/]/).pop()}`;
     let personaPackLine = null;
     let speechStyleLine = null;
+    let emojiLine = null;
     let statusTitle = '大肥鱼状态 🐟';
     try {
       const persona = await this.resolvePersonaFor(event, session);
@@ -1015,6 +1017,7 @@ export class BigFeiyuBrain {
     if (event.scope === 'group') {
       const styleUpdated = session.speechStyleUpdatedAt ? `（更新于 ${session.speechStyleUpdatedAt}）` : '';
       speechStyleLine = `- 本群说话风格画像：${session.speechStyle ? `${session.speechStyle.length} 字${styleUpdated}` : '待学习'}`;
+      emojiLine = `- 群友 emoji/小黄脸学习记录：${formatEmojiProfileSummary(session.emojiProfile)}`;
     }
     return [
       statusTitle,
@@ -1024,6 +1027,7 @@ export class BigFeiyuBrain {
       personaLine,
       ...(personaPackLine ? [personaPackLine] : []),
       ...(speechStyleLine ? [speechStyleLine] : []),
+      ...(emojiLine ? [emojiLine] : []),
       `- 记忆：最近上下文 ${session.messages.length} 条；长期摘要 ${session.summary.length} 字${summaryUpdated}`,
       `- 经验笔记：${Array.isArray(session.lessons) ? session.lessons.length : 0} 条；聊天本地归档=${this.config.chatArchiveEnabled ? '开' : '关'}；每小时分析=${this.config.memoryAnalysisEnabled ? '开' : '关'}`,
       `- 表情包：${this.config.stickerEnabled ? `开（已加载 ${this.stickers?.count || 0} 张）` : '关'}`,
@@ -1797,6 +1801,20 @@ export class BigFeiyuBrain {
       content: truncateText(this.formatUserContent(event, content, isOwner), this.config.messageMaxChars),
       ts,
     });
+
+    // 学习记录群友在消息里使用的 Unicode emoji / QQ 小黄脸（只统计记录，不自动发送）
+    if (scope === 'group' && !event.senderIsBot) {
+      try {
+        session.emojiProfile = recordEmojiUsage(session.emojiProfile, {
+          content,
+          senderId: event.senderId,
+          senderName: event.senderName,
+          now: ts,
+        });
+      } catch (err) {
+        this.logger?.warn?.(`[emoji] 记录群友 emoji 使用失败：${err?.message || err}`);
+      }
+    }
 
     let trigger = 'direct';
     if (scope === 'group') {

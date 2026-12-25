@@ -1,4 +1,5 @@
 import { escapeRegExp, normalizeInboundContent, truncateText } from '../util/text.js';
+import { renderQqFaces } from '../emoji-learning.js';
 
 /** 从引用消息（message_type=103）的 msg_elements 中提取被引用文本，供模型理解上下文 */
 export function extractQuotedText(msg) {
@@ -18,8 +19,10 @@ export function extractQuotedText(msg) {
 }
 
 function buildInboundContent(msg, { appId, fallbackOnEmptyMention = false } = {}) {
-  let content = normalizeInboundContent(msg, { appId });
-  const quote = extractQuotedText(msg);
+  // 把 QQ 小黄脸 <faceType=...> 转成可读的 [QQ小黄脸:名称]，便于模型理解/风格学习与登记
+  let content = renderQqFaces(normalizeInboundContent(msg, { appId }));
+  const quoteRaw = extractQuotedText(msg);
+  const quote = quoteRaw ? renderQqFaces(quoteRaw) : '';
   if (quote) {
     content = content ? `${content}\n[引用的消息：${quote}]` : `[引用的消息：${quote}]`;
   }

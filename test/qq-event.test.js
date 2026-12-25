@@ -170,3 +170,24 @@ test('toBrainEvent 转换私聊消息：字段、昵称与语音转写', () => {
   assert.equal(event.senderIsBot, false);
   assert.equal(event.messageId, 'msg-3');
 });
+
+test('toBrainEvent 把 QQ 小黄脸与引用消息中的小黄脸转成可读文本', () => {
+  const ext = Buffer.from(JSON.stringify({ text: '憨笑' })).toString('base64');
+  const tag = `<faceType=1,faceId="28",ext="${ext}">`;
+  const event = toBrainEvent(
+    {
+      kind: 'group',
+      rawEventType: 'GROUP_MESSAGE_CREATE',
+      senderId: 'M1',
+      senderName: '小明',
+      groupOpenid: 'G1',
+      content: `哈哈${tag}😂`,
+      messageId: 'msg-face',
+      msgType: 103,
+      msgElements: [{ content: `引用里也有${tag}` }],
+      raw: {},
+    },
+    { appId: 'app123' },
+  );
+  assert.equal(event.content, '哈哈[QQ小黄脸:憨笑]😂\n[引用的消息：引用里也有[QQ小黄脸:憨笑]]');
+});

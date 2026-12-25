@@ -7,10 +7,11 @@
 | `src/config.js` | 解析 `.env`（自带极简解析器）、默认值、列表/数值清洗、占位符检测 | 不依赖 dotenv；只读不抛错，缺失由 `validate*` 报告 |
 | `src/logger.js` | 分级日志、文件追加、密钥脱敏 | 抹掉配置的 API Key/AppSecret、`Bearer xxx`、常见查询参数；适配 QQ SDK 的 Logger |
 | `src/llm/opencode-client.js` | OpenAI 兼容 `/chat/completions` 客户端 | Bearer 鉴权；超时/取消；429/5xx/网络错误指数退避重试；401/404 给出中文排查提示；`x-opencode-session` 会话标识；支持函数工具 `tools` / `tool_choice` / 解析 `tool_calls` / 回传 `assistant.tool_calls` 与 `tool` 消息；`listModels()` |
-| `src/memory/session-store.js` | 每个会话一份 JSON 持久化 | 文件名 `scope_sha256[:20].json`；临时文件 + rename 原子替换；损坏文件回退新会话；字段规范化；保存 `summary` / `lessons` / `speechStyle` / `personaId` / `stats` |
+| `src/memory/session-store.js` | 每个会话一份 JSON 持久化 | 文件名 `scope_sha256[:20].json`；临时文件 + rename 原子替换；损坏文件回退新会话；字段规范化；保存 `summary` / `lessons` / `speechStyle` / `personaId` / `emojiProfile` / `stats` |
 | `src/memory/chat-archive.js` | 本地聊天归档 | `data/chatlogs/chat-YYYY-MM-DD.jsonl`（北京时间按天）；串行队列追加入站消息与回复；按时间范围读取并容忍损坏行 |
 | `src/memory/memory-analyzer.js` | 每小时记忆分析 + 学习式自我改进 | 读取归档增量 → 按会话汇总 transcript → 模型返回 `{summary, lessons, speechStyle}` → 更新会话文件（speechStyle 仅群聊、只观察群友发言）；`analysis-state.json` 记录上次游标；启动补跑 + 定时器；给推理模型预留 4096 maxTokens |
 | `src/websearch.js` | 联网搜索增强 | `detectWebSearchIntent()` 识别搜索/联网/查最新等关键词；`WebSearchService.search()` 优先 OpenCode Console 托管搜索（`POST /console/api/websearch`，Key 沿用 `OPENCODE_API_KEY`），不可用时自动回退 Bing RSS（`format=rss`，无需额外 Key）；结果清洗/截断/5 分钟缓存；单次超时/取消 |
+| `src/emoji-learning.js` | 群友 emoji / QQ 小黄脸学习记录（只记录不自动发） | `renderQqFaces()` 将 `<faceType=...>` 转成 `[QQ小黄脸:名称]`（解析 base64 ext 文本，失败按常见表情 ID 兜底）；`extractUnicodeEmojis()` 提取 Unicode emoji（肤色/ZWJ/国旗/键帽等）；`recordEmojiUsage()` 按群与成员累计 `emojiProfile`（次数、带 emoji 消息数、常见项，地图/成员上限防膨胀）；`formatEmojiProfileSummary()` 给 `/status` 展示；不调用任何发送接口 |
 | `src/activity.js` | 群聊活跃度六档 | `ACTIVITY_LEVELS`（安静/极低/低/中/高/拉满）；`/频率` 参数解析（1~6/中文/别名/默认）；`migrateActivityLevel` 将旧版五档会话的 2~5 档迁移为新版 3~6 档；按 `session.activityLevel` 合并 `.env` 全局 `QQ_GROUP_CHIME_*` 配置 |
 | `src/news.js` | 新闻抓取与改写提示词 | 内置 RSS 解析 + 5 分钟缓存；`/今日新闻` 抓 Google 头条（过滤沉重内容）回退 IT之家/中新网；`/今日核爆 [关键词]` 抓量子位/Google 科技与 AI/IT之家并过滤广告政策，带关键词时追加 Google 新闻 RSS 关键词检索（`关键词 + AI OR 人工智能 OR 大模型`）并按 `keywordMatchScore` 相关度（标题全命中>摘要全命中>部分命中）+时间排序，无匹配返回 null；提供鱼鱼口吻与「新智元/核弹瘫坐」提示词 |
 | `src/weather.js` | 天气查询（全球/区县/模糊/联网搜索） | Open-Meteo 当前天气 + 今天/明天/后天三天预报；地名解析多级兜底：Open-Meteo 地理编码（含 +市/区/县/州/盟/旗 等模糊后缀与人口/行政级别置信度评分）↔ OpenStreetMap Nominatim（区县级结构化查询「区, 城市」，如 杭州西湖区→西湖区, 杭州；全球城市/Manhattan/涩谷区等）→ 维基百科联网搜索取坐标 → 必应联网搜索返回摘要；「姜堰→姜堰市」等仅补全「市」不提示，其余模糊匹配附小提示；WMO 中文/emoji、风向、日期星期格式化；10 分钟缓存（含未找到结果短缓存） |
@@ -121,8 +122,8 @@
   主人可用 `/learn <内容>` 手动添加经验、`/lessons` 查看；关闭该开关后不注入、不更新经验与 speechStyle、`/learn` 拒绝。
 - **按群人设**：`session.personaId` 保存群内 `/切换人设` 的单群覆盖；解析时 `PersonaStore.getById()` 只读对应预设、不改全局状态/头像；
   未设置时跟随 `data/persona-state.json` 的全局默认；私聊/CLI 始终用全局默认。`style_mode: mimic_group` 的人设（`bot/persona/niren.md`）在群聊读取本群画像，私聊只用自然口语提示。
-- **清除**：`/reset` 清空 `messages`、`summary`、`chimeTimes`、`recentStickers`、`stats`，**保留 `lessons`、`speechStyle`、`personaId` 与 `activityLevel`**；删除 `data/sessions/` 对应文件等价（需先停进程）；
-  需要彻底遗忘可同时删除该会话的 `lessons` / `speechStyle` 字段或整个文件。
+- **清除**：`/reset` 清空 `messages`、`summary`、`chimeTimes`、`recentStickers`、`stats`，**保留 `lessons`、`speechStyle`、`personaId`、`emojiProfile` 与 `activityLevel`**；删除 `data/sessions/` 对应文件等价（需先停进程）；
+  需要彻底遗忘可同时删除该会话的 `lessons` / `speechStyle` / `emojiProfile` 字段或整个文件。
 
 ## 联网搜索 / Think 搜索（工具调用式）
 
@@ -133,6 +134,18 @@
 - **上限与收尾**：`WEB_SEARCH_MAX_CALLS`（默认 4）限制总搜索次数，`WEB_SEARCH_MAX_ROUNDS`（默认 4）限制工具往返；每次搜索写入 tool 结果并收集到 evidence。达到上限或模型把工具调用以 DSML 文本误输出到正文时，改为**干净上下文**：原 system prompt 追加「已检索结果 + 不要再调用工具」并去掉 tool 轨迹，调用 `llm.chat()`（无 tools）生成最终回答，`stripToolMarkup()` 清理残留 DSML 标记。LLM 返回 400/BAD_REQUEST 时回退普通无工具对话。
 - **兼容性说明（2026-12-25）**：OpenCode Go Chat Completions 已支持普通函数工具（实测模型会返回 `tool_calls`），但尚未透传 DeepSeek 原生 `deepseek_web_search` 服务端工具（OpenCode issue #69111）；因此这里用函数工具 + 真实搜索后端实现等价流程，DeepSeek 模型自身仍进行 Thinking（日志可见 reasoning_tokens）。
 - **日志**：`[websearch]` 仅记录搜索次数/轮次与失败原因，不打印完整搜索词；最终回复正常进入会话历史与归档，tool 中间消息不写入会话。
+
+## 群友 emoji / 小黄脸学习记录（只学习、不自动贴）
+
+- **API 限制**：QQ 官方 Bot API v2 的表情表态（贴表情）**仅支持频道**，群聊/单聊既没有贴表情接口，也不推送群消息贴表情事件/计数；机器人无法给群消息贴表情，也无法读取图里的「👆🔴 3/2」这类表态计数。
+- **可行替代（按用户选择：只学习记录，不自动贴）**：
+  - 入站 `qq-event.buildInboundContent()` 调 `renderQqFaces()` 把 `<faceType=1,faceId=...,ext=...>` 解出 ext(base64 JSON).text 转为 `[QQ小黄脸:名称]`（引用消息里的也转），方便模型/日志/风格分析理解；无法解码时按官方常见表情 ID 表兜底，仍未知用 `小黄脸#id`。
+  - `BigFeiyuBrain.handleLocked()` 对每条放行群聊普通消息（包括未触发回复的消息，不含 `/` 指令与机器人自己）在入 `session.messages` 后调用 `recordEmojiUsage()`，更新 `session.emojiProfile`：
+    - 群级：`messages`、`messagesWithEmoji`、`totalUnicode`、`totalFaces`、`unicode { emoji: 次数 }`、`faces { key: { name, faceId, faceType, count } }`；
+    - 成员级：`members[senderId]` 保存昵称、消息数、带 emoji 消息数、总次数与各自高频表（`/status` 只显示昵称与次数，不显示 openid）；
+    - 上限：Unicode 80 项、小黄脸 80 项、成员 60 人、成员单项 40 项；规范化函数容忍旧会话缺失/损坏字段。
+  - `/status` 群聊增加「群友 emoji/小黄脸学习记录」摘要；`/reset` 保留 `emojiProfile`；**不主动发送 emoji、不修改回复文本、不自动贴任何表情**（后续若要启用「约回复数 3 倍」的自动使用，需要另行确认策略；原生贴表情在官方群 API 无法实现）。
+  - 记录内容仅为群消息正文中真实出现的 Unicode emoji 与 QQ 小黄脸；群消息图片/卡片/贴表情计数无法识别。
 
 ## 群聊触发与防刷屏
 
@@ -207,6 +220,7 @@
 | `test/memory-analyzer.test.js` | 增量游标、按会话更新摘要与经验、纯文本兜底、失败保留旧摘要、关闭自我改进；群聊学习 speechStyle（保留旧画像/限制长度）、私聊不学习 speechStyle |
 | `test/opencode-client.test.js` | URL 解析、请求体、函数工具 tools/tool_choice/tool_calls 消息透传与解析、401/404/429/500/网络/超时/取消、listModels |
 | `test/websearch.test.js` | 搜索/联网关键词识别、自然语言找图解析（关键词/数量/别名/防误触）、OpenCode 托管搜索映射与缓存、404 回退 Bing RSS、RSS 解析去重、托管不可用状态记忆、空查询/网络错误 |
+| `test/emoji-learning.test.js` | QQ 小黄脸标签解析/渲染（base64 ext 名称、常见 ID 兜底）、Unicode emoji 提取（肤色/ZWJ/国旗/键帽）、按群与成员累计统计、上限裁剪、规范化容错与 `/status` 摘要 |
 | `test/qq-event.test.js` | SDK 事件字段映射、@ 判定、附件、机器人标记、不支持类型 |
 | `test/qq-send.test.js` | 文本分片发送、被动降级、限制、截断标记；表情包被动/降级/限额发送；`sendReplyStickers` 逐张原图批量发送、间隔、失败继续与无主动权限提前停止；`sendReplyVoice` 语音被动/限额/降级/失败 |
 | `test/voice.test.js` | B 站时长解析/标题清理/候选排序（过滤伴奏翻唱切片等）/裁剪起点/缓存键；WBI 指纹 Cookie 与签名搜索；VoiceService 搜索→下载→换声→SILK 缓存完整流程、重复命中缓存、首个候选失败切换下一个、无结果/环境缺失/换声失败错误码；`/唱歌全曲` full 模式整首不裁剪（prepareAudio start=0/window=0、worker job.full=true）、片段/全曲缓存键独立、全曲再次点歌命中缓存 |
