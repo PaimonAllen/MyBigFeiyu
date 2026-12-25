@@ -12,7 +12,7 @@ import {
 import { buildAiNukeMessages, buildHotNewsMessages } from './news.js';
 import { formatWeather, formatWebSearchReply } from './weather.js';
 import { formatEarthquakeSummary } from './earthquake.js';
-import { detectWebSearchIntent } from './websearch.js';
+import { detectWebSearchIntent, parseNaturalImageSearch } from './websearch.js';
 
 const WEB_SEARCH_TOOL = {
   type: 'function',
@@ -527,6 +527,106 @@ export class BigFeiyuBrain {
       searchCalls,
       queries,
     };
+  }
+
+  async searchPictures({ keyword, count = 1 }) {
+    if (!this.wallpaper) {
+      return { reply: '图图还没接好，等会儿再试试吧…', meta: { command: 'tutu', error: true, keyword } };
+    }
+    const sourceLabelFor = (result) =>
+      result.sourceLabel ||
+      (result.source === 'pixiv'
+        ? 'Pixiv 画师'
+        : result.source === 'bing'
+          ? '必应图片搜索'
+          : result.source === 'wallhaven'
+            ? 'Wallhaven'
+            : '网络搜索');
+    try {
+      if (count > 1) {
+        const batch = await this.wallpaper.findImages(keyword, count);
+        if (!batch?.found || !Array.isArray(batch.results) || batch.results.length === 0) {
+          return {
+            reply: `没有找到「${keyword}」合适的高清壁纸呢…换个关键词试试（例如 /图图 星空 4K）。`,
+            meta: { command: 'tutu', found: false, keyword, reason: batch?.reason || 'not_found' },
+          };
+        }
+        const images = batch.results.map((result, index) => {
+          const url = result.pageUrl || result.imageUrl || '';
+          return {
+            id: `tutu/${result.format || 'image'}-${result.width}x${result.height}-${index + 1}`,
+            name: `图图-${truncateText(keyword, 18)}-${index + 1}`,
+            path: result.path,
+            width: result.width,
+            height: result.height,
+            format: result.format,
+            source: result.source,
+            sourceUrl: url,
+            keyword,
+          };
+        });
+        const lines = batch.results.map((result, index) => {
+          const url = result.pageUrl || result.imageUrl || '';
+          const label = sourceLabelFor(result);
+          return `${index + 1}. ${result.width}×${result.height} · ${label}${url ? ` ${url}` : ''}`;
+        });
+        const reply = `图图找到 ${images.length}/${count} 张「${keyword}」：\n${lines.join('\n')}`;
+        return {
+          reply,
+          images,
+          meta: {
+            command: 'tutu',
+            keyword,
+            batch: true,
+            batchCount: images.length,
+            requested: count,
+            source: batch.results[0].source,
+            sources: batch.results.map((result) => result.source),
+            width: batch.results[0].width,
+            height: batch.results[0].height,
+          },
+        };
+      }
+      const result = await this.wallpaper.findImage(keyword);
+      if (!result?.found || !result.path) {
+        return {
+          reply: `没有找到「${keyword}」合适的高清壁纸呢…换个关键词试试（例如 /图图 星空 4K）。`,
+          meta: { command: 'tutu', found: false, keyword, reason: result?.reason || 'not_found' },
+        };
+      }
+      const sourceLabel = sourceLabelFor(result);
+      const url = result.pageUrl || result.imageUrl || '';
+      const reply = `图图来啦～「${keyword}」高清壁纸（${result.width}×${result.height}）\n来源：${sourceLabel}${url ? ` ${url}` : ''}`;
+      const image = {
+        id: `tutu/${result.format || 'image'}-${result.width}x${result.height}`,
+        name: `图图-${truncateText(keyword, 20)}`,
+        path: result.path,
+        width: result.width,
+        height: result.height,
+        format: result.format,
+        source: result.source,
+        sourceUrl: url,
+        keyword,
+      };
+      return {
+        reply,
+        image,
+        meta: {
+          command: 'tutu',
+          keyword,
+          source: result.source,
+          width: result.width,
+          height: result.height,
+          url,
+        },
+      };
+    } catch (err) {
+      this.logger?.warn?.(`[图图] 搜索失败 keyword=${keyword}：${err?.message || err}`);
+      return {
+        reply: '图图搜索失败了，稍后再试试吧…',
+        meta: { command: 'tutu', error: true, keyword },
+      };
+    }
   }
 
   defaultStickerPackFor(persona) {
@@ -1398,100 +1498,7 @@ export class BigFeiyuBrain {
         if (!this.wallpaper) {
           return { reply: '图图还没接好，等会儿再试试吧…', meta: { command: 'tutu', error: true, keyword } };
         }
-        const sourceLabelFor = (result) =>
-          result.sourceLabel ||
-          (result.source === 'pixiv'
-            ? 'Pixiv 画师'
-            : result.source === 'bing'
-              ? '必应图片搜索'
-              : result.source === 'wallhaven'
-                ? 'Wallhaven'
-                : '网络搜索');
-        try {
-          if (count > 1) {
-            const batch = await this.wallpaper.findImages(keyword, count);
-            if (!batch?.found || !Array.isArray(batch.results) || batch.results.length === 0) {
-              return {
-                reply: `没有找到「${keyword}」合适的高清壁纸呢…换个关键词试试（例如 /图图 星空 4K）。`,
-                meta: { command: 'tutu', found: false, keyword, reason: batch?.reason || 'not_found' },
-              };
-            }
-            const images = batch.results.map((result, index) => {
-              const url = result.pageUrl || result.imageUrl || '';
-              return {
-                id: `tutu/${result.format || 'image'}-${result.width}x${result.height}-${index + 1}`,
-                name: `图图-${truncateText(keyword, 18)}-${index + 1}`,
-                path: result.path,
-                width: result.width,
-                height: result.height,
-                format: result.format,
-                source: result.source,
-                sourceUrl: url,
-                keyword,
-              };
-            });
-            const lines = batch.results.map((result, index) => {
-              const url = result.pageUrl || result.imageUrl || '';
-              const label = sourceLabelFor(result);
-              return `${index + 1}. ${result.width}×${result.height} · ${label}${url ? ` ${url}` : ''}`;
-            });
-            const reply = `图图找到 ${images.length}/${count} 张「${keyword}」：\n${lines.join('\n')}`;
-            return {
-              reply,
-              images,
-              meta: {
-                command: 'tutu',
-                keyword,
-                batch: true,
-                batchCount: images.length,
-                requested: count,
-                source: batch.results[0].source,
-                sources: batch.results.map((result) => result.source),
-                width: batch.results[0].width,
-                height: batch.results[0].height,
-              },
-            };
-          }
-          const result = await this.wallpaper.findImage(keyword);
-          if (!result?.found || !result.path) {
-            return {
-              reply: `没有找到「${keyword}」合适的高清壁纸呢…换个关键词试试（例如 /图图 星空 4K）。`,
-              meta: { command: 'tutu', found: false, keyword, reason: result?.reason || 'not_found' },
-            };
-          }
-          const sourceLabel = sourceLabelFor(result);
-          const url = result.pageUrl || result.imageUrl || '';
-          const reply = `图图来啦～「${keyword}」高清壁纸（${result.width}×${result.height}）\n来源：${sourceLabel}${url ? ` ${url}` : ''}`;
-          const image = {
-            id: `tutu/${result.format || 'image'}-${result.width}x${result.height}`,
-            name: `图图-${truncateText(keyword, 20)}`,
-            path: result.path,
-            width: result.width,
-            height: result.height,
-            format: result.format,
-            source: result.source,
-            sourceUrl: url,
-            keyword,
-          };
-          return {
-            reply,
-            image,
-            meta: {
-              command: 'tutu',
-              keyword,
-              source: result.source,
-              width: result.width,
-              height: result.height,
-              url,
-            },
-          };
-        } catch (err) {
-          this.logger?.warn?.(`[图图] 搜索失败 keyword=${keyword}：${err?.message || err}`);
-          return {
-            reply: '图图搜索失败了，稍后再试试吧…',
-            meta: { command: 'tutu', error: true, keyword },
-          };
-        }
+        return this.searchPictures({ keyword, count });
       }
       if (cmd.name === 'sing' || cmd.name === 'singfull') {
         let rest = (cmd.rest || '').trim().replace(/\s+/g, ' ');
@@ -1809,6 +1816,74 @@ export class BigFeiyuBrain {
     }
 
     await this.compactIfNeeded(session, { signal, sessionId });
+
+    // 自然语言找图（如「搜索大肥鱼圣诞相关图片」「帮我找3张初音未来壁纸」）：
+    // 直接复用 /图图 的清晰图片搜索管道并发送图片，不再交给只会文本联网的模型“口头拒绝”。
+    const naturalImageRequest =
+      trigger !== 'auto' && this.wallpaper
+        ? parseNaturalImageSearch(content, { aliases: this.config.qq?.groupAliases || [] })
+        : null;
+    if (naturalImageRequest) {
+      const pictureResult = await this.searchPictures(naturalImageRequest);
+      const reply = String(pictureResult?.reply || '');
+      if (reply) {
+        const replyTs = this.clock();
+        session.messages.push({
+          role: 'assistant',
+          content: truncateText(reply, this.config.messageMaxChars),
+          ts: replyTs,
+        });
+        this.boundHistory(session);
+        session.lastBotAt = replyTs;
+        if (scope === 'group') {
+          const windowStart = replyTs - CHIME_WINDOW_MS;
+          session.chimeTimes = [
+            ...(Array.isArray(session.chimeTimes) ? session.chimeTimes : []).filter(
+              (t) => Number.isFinite(t) && t > windowStart,
+            ),
+            replyTs,
+          ];
+        }
+        session.stats = {
+          ...(session.stats || {}),
+          replies: (session.stats?.replies || 0) + 1,
+        };
+        await this.sessions.save(session);
+        if (event.platform !== 'cli') {
+          await this.archiveRecord({
+            ts: replyTs,
+            role: 'assistant',
+            platform: event.platform,
+            scope,
+            conversationId: event.conversationId,
+            senderId: 'bot',
+            senderName: '鱼鱼',
+            senderRole: null,
+            senderLabel: '[鱼鱼]',
+            isOwner,
+            trigger,
+            inReplyTo: event.messageId || null,
+            content: truncateText(reply, this.config.messageMaxChars),
+          });
+        }
+        this.logger?.info?.(
+          `[图图] 自然语言找图 keyword=${naturalImageRequest.keyword} count=${naturalImageRequest.count} trigger=${trigger}`,
+        );
+        return {
+          reply,
+          ...(pictureResult.image ? { image: pictureResult.image } : {}),
+          ...(pictureResult.images ? { images: pictureResult.images } : {}),
+          meta: {
+            ...(pictureResult.meta || {}),
+            command: 'tutu',
+            natural: true,
+            trigger,
+            keyword: naturalImageRequest.keyword,
+            count: naturalImageRequest.count,
+          },
+        };
+      }
+    }
 
     let persona;
     try {

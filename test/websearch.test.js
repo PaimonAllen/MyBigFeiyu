@@ -1,6 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { WebSearchService, WebSearchError, detectWebSearchIntent } from '../src/websearch.js';
+import {
+  WebSearchService,
+  WebSearchError,
+  detectWebSearchIntent,
+  parseNaturalImageSearch,
+} from '../src/websearch.js';
 
 const jsonResponse = (body, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
@@ -20,6 +25,25 @@ test('detectWebSearchIntent 识别搜索/联网/查最新等关键词，普通�
     assert.equal(detectWebSearchIntent(text), false, text);
   }
   assert.equal(detectWebSearchIntent(''), false);
+});
+
+test('parseNaturalImageSearch 解析自然语言找图请求（关键词、数量与别名剥离）', () => {
+  assert.deepEqual(
+    parseNaturalImageSearch('@大肥鱼 搜索大肥鱼圣诞相关图片', { aliases: ['大肥鱼', '肥鱼'] }),
+    { keyword: '大肥鱼圣诞', count: 1 },
+  );
+  assert.deepEqual(parseNaturalImageSearch('大肥鱼 帮我找3张初音未来壁纸', { aliases: ['大肥鱼'] }), {
+    keyword: '初音未来',
+    count: 3,
+  });
+  assert.deepEqual(parseNaturalImageSearch('来两张猫娘图片'), { keyword: '猫娘', count: 2 });
+  assert.deepEqual(parseNaturalImageSearch('帮我联网搜索鬼针草 猫娘插画'), {
+    keyword: '鬼针草 猫娘',
+    count: 1,
+  });
+  assert.equal(parseNaturalImageSearch('今天吃什么'), null);
+  assert.equal(parseNaturalImageSearch('来看看这张图片'), null);
+  assert.equal(parseNaturalImageSearch('搜索图片'), null);
 });
 
 test('WebSearchService 优先使用 OpenCode 托管搜索并缓存结果', async () => {

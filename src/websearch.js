@@ -29,6 +29,60 @@ export function detectWebSearchIntent(text) {
   return patterns.some((re) => re.test(s));
 }
 
+const CN_COUNT = {
+  一: 1,
+  二: 2,
+  两: 2,
+  三: 3,
+  四: 4,
+  五: 5,
+  六: 6,
+  七: 7,
+  八: 8,
+  九: 9,
+  十: 10,
+};
+
+/**
+ * 解析自然语言找图请求（如「搜索大肥鱼圣诞相关图片」「帮我找3张初音未来壁纸」）。
+ * 命中时返回 { keyword, count }；普通聊天返回 null。斜杠 /图图 指令不会走到这里。
+ */
+export function parseNaturalImageSearch(text, { aliases = [] } = {}) {
+  let s = String(text ?? '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!s) return null;
+  // 去掉开头的 @提及（真实 QQ @ 可能已由上游转为昵称/空白，这里兼容文本 @大肥鱼）
+  s = s.replace(/^(?:@\S+\s*)+/, '').trim();
+  const sortedAliases = [...aliases]
+    .map((item) => String(item ?? '').trim())
+    .filter(Boolean)
+    .sort((a, b) => b.length - a.length);
+  for (const alias of sortedAliases) {
+    if (s.toLowerCase().startsWith(alias.toLowerCase())) {
+      s = s.slice(alias.length).replace(/^[\s,，:：]+/, '').trim();
+      break;
+    }
+  }
+  const re =
+    /^(?:(?:帮我|帮忙|请|麻烦|给我)\s*)?(?:(?:联网|上网|在线|网上)\s*)?(?:搜索一下|搜索下|搜索|搜一搜|搜一下|搜搜|搜下|搜|找一下|找一找|找找|找几张|找张|找点|找|来几张|来一张|来张|来点|来|发几张|发一张|发张|发点|发|整几张|整点|整|想看)\s*(?:(\d+|[一二两三四五六七八九十]+)\s*[张个]?)?\s*([\s\S]*?)\s*(?:相关|有关)?的?\s*(图片|壁纸|照片|插画|立绘|头像|美图|图集|配图|海报)(?:[吧呀啊呢吗～~!！。.?？]*)$/;
+  const match = re.exec(s);
+  if (!match) return null;
+  const rawKeyword = match[2]?.trim() || '';
+  if (!rawKeyword || /^(?:这|那|看|了|过|到|给)/.test(rawKeyword)) return null;
+  let count = 1;
+  if (match[1]) {
+    count = /^\d+$/.test(match[1]) ? Number(match[1]) : CN_COUNT[match[1]] || 1;
+  }
+  count = Math.min(10, Math.max(1, Number.isFinite(count) ? count : 1));
+  const keyword = rawKeyword
+    .replace(/^[「」“”"'《》【】]+|[「」“”"'《》【】]+$/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!keyword) return null;
+  return { keyword: truncateText(keyword, 60).trim(), count };
+}
+
 export class WebSearchError extends Error {
   constructor(message, { status = 0, code = 'WEB_SEARCH_ERROR', detail = '' } = {}) {
     super(message);

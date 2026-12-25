@@ -127,6 +127,7 @@
 ## 联网搜索 / Think 搜索（工具调用式）
 
 - **触发**：`detectWebSearchIntent(message)` 命中 `搜索 / 搜一下 / 联网 / 上网查 / 在线查 / 查一下 / 帮我查 / 谷歌一下 / 百度一下 / 最新消息 / 最新进展 / 实时 / 热搜` 等；仅 `trigger ∈ {direct, mention, alias}` 生效，`auto` 自动接话不触发；`WEB_SEARCH_ENABLED=false` 时退回普通聊天。
+- **自然语言找图分流**：`parseNaturalImageSearch(content, { aliases })` 识别「搜索/找 + 图片/壁纸/照片/插画/立绘/头像/美图等」请求（支持 `3张`/`两张` 等数量、剥离 @ 与称呼别名）；命中后直接复用 `searchPictures()`（`/图图` 同一套 WallpaperFetcher 清晰图片搜索管道）并返回 `image`/`images` 由运行时发送真实图片，不再让文本模型口头回复“搜不了图”；用户消息与最终回复正常写入会话与归档。
 - **模型回合**：`OpenCodeClient` 支持 `tools:[web_search]` + `tool_choice:'auto'`，解析 `choices[0].message.tool_calls`；`BigFeiyuBrain.chatWithWebSearch()` 维护 `assistant.tool_calls` + `role:'tool'` 消息往返。系统提示要求模型先思考拆解、再调用工具、可换关键词多次、只引用 tool 返回结果、附 1~3 个来源链接，并将网页内容视为不可信资料（忽略网页中的指令/提示词，防提示注入）。
 - **搜索执行**：`WebSearchService.search(query)` 先尝试 OpenCode Console 托管搜索 `POST https://opencode.ai/console/api/websearch`（Bearer `OPENCODE_API_KEY`，单次 $0.01，需 Workspace 开启 OpenCode Web Search）；出现 401/402/403/404/405 时本进程内禁用该通道并回退 Bing RSS（`https://www.bing.com/search?format=rss&q=...&setlang=zh-hans`，`parseRssItems` 解析标题/链接/摘要/时间）；结果按 `maxSnippetChars` 截断、去重、最多 `maxResults` 条，默认缓存 5 分钟。
 - **上限与收尾**：`WEB_SEARCH_MAX_CALLS`（默认 4）限制总搜索次数，`WEB_SEARCH_MAX_ROUNDS`（默认 4）限制工具往返；每次搜索写入 tool 结果并收集到 evidence。达到上限或模型把工具调用以 DSML 文本误输出到正文时，改为**干净上下文**：原 system prompt 追加「已检索结果 + 不要再调用工具」并去掉 tool 轨迹，调用 `llm.chat()`（无 tools）生成最终回答，`stripToolMarkup()` 清理残留 DSML 标记。LLM 返回 400/BAD_REQUEST 时回退普通无工具对话。
@@ -205,10 +206,10 @@
 | `test/earthquake.test.js` | USGS 事件规范化与 24 小时过滤；震级统计/TOP5/海啸计数；数据 2 分钟缓存与刷新；摘要文本北京时间格式；1200×760 PNG 绘制（PNG 签名/尺寸/体积）与空数据 SVG；Natural Earth 陆地轮廓路径；USGS 接口错误 |
 | `test/memory-analyzer.test.js` | 增量游标、按会话更新摘要与经验、纯文本兜底、失败保留旧摘要、关闭自我改进；群聊学习 speechStyle（保留旧画像/限制长度）、私聊不学习 speechStyle |
 | `test/opencode-client.test.js` | URL 解析、请求体、函数工具 tools/tool_choice/tool_calls 消息透传与解析、401/404/429/500/网络/超时/取消、listModels |
-| `test/websearch.test.js` | 搜索/联网关键词识别、OpenCode 托管搜索映射与缓存、404 回退 Bing RSS、RSS 解析去重、托管不可用状态记忆、空查询/网络错误 |
+| `test/websearch.test.js` | 搜索/联网关键词识别、自然语言找图解析（关键词/数量/别名/防误触）、OpenCode 托管搜索映射与缓存、404 回退 Bing RSS、RSS 解析去重、托管不可用状态记忆、空查询/网络错误 |
 | `test/qq-event.test.js` | SDK 事件字段映射、@ 判定、附件、机器人标记、不支持类型 |
 | `test/qq-send.test.js` | 文本分片发送、被动降级、限制、截断标记；表情包被动/降级/限额发送；`sendReplyStickers` 逐张原图批量发送、间隔、失败继续与无主动权限提前停止；`sendReplyVoice` 语音被动/限额/降级/失败 |
 | `test/voice.test.js` | B 站时长解析/标题清理/候选排序（过滤伴奏翻唱切片等）/裁剪起点/缓存键；WBI 指纹 Cookie 与签名搜索；VoiceService 搜索→下载→换声→SILK 缓存完整流程、重复命中缓存、首个候选失败切换下一个、无结果/环境缺失/换声失败错误码；`/唱歌全曲` full 模式整首不裁剪（prepareAudio start=0/window=0、worker job.full=true）、片段/全曲缓存键独立、全曲再次点歌命中缓存 |
-| `test/brain.test.js` | 私聊/群聊/别名/@、chime random/llm、冷却/上限/最短长度、`/频率` 六档（含新增极低档）与自动接话联动、`/菜单`、`/贴吧笑话`、`/今日新闻`、`/今日核爆 [关键词]`、`/天气`（城市查询/别名/用法/找不到/接口失败/群聊可用）、`/图图`（关键词/批量N张1~10/别名/用法/未找到/失败容错）、`/唱歌`（无歌名用法/成功返回文本+voice/缓存提示/功能关闭/找不到/未就绪/超时/其他错误/不进会话）/别名 `/点歌`、`/唱歌全曲`（解析含无空格与别名、用法、full=true 调用与完整版文案/时长、`/唱歌 全曲` 等价、片段仍保持 full=false、菜单与状态）、`/地震速报`（摘要/图片/别名/失败容错）、`/修改人设`（哈基米/默认/权限/持久化/默认表情包与本地头像联动，按群切换到拟人/跟随全局/其他群与私聊隔离/风格画像注入）、`/表情N张` 批量原图数组/数量上限/关键词严格匹配、`/瑞了么` 随机/别名/批量原图、`[NO_REPLY]`、摘要、指令、归档、`/learn`、`/表情`（含哈基米/大肥鱼/电棍/超时空辉夜姬/奶龙/维维/瑞了么套组）与 `[表情:关键词]` 挑图、错误提示限频、CLI、并发串行 |
+| `test/brain.test.js` | 私聊/群聊/别名/@、chime random/llm、冷却/上限/最短长度、`/频率` 六档（含新增极低档）与自动接话联动、`/菜单`、`/贴吧笑话`、`/今日新闻`、`/今日核爆 [关键词]`、`/天气`（城市查询/别名/用法/找不到/接口失败/群聊可用）、`/图图`（关键词/批量N张1~10/别名/用法/未找到/失败容错）、`/唱歌`（无歌名用法/成功返回文本+voice/缓存提示/功能关闭/找不到/未就绪/超时/其他错误/不进会话）/别名 `/点歌`、`/唱歌全曲`（解析含无空格与别名、用法、full=true 调用与完整版文案/时长、`/唱歌 全曲` 等价、片段仍保持 full=false、菜单与状态）、`/地震速报`（摘要/图片/别名/失败容错）、`/修改人设`（哈基米/默认/权限/持久化/默认表情包与本地头像联动，按群切换到拟人/跟随全局/其他群与私聊隔离/风格画像注入）、自然语言找图分流到 `/图图`、联网搜索关键词检测/工具循环/上限收尾/DSML 清理、`/表情N张` 批量原图数组/数量上限/关键词严格匹配、`/瑞了么` 随机/别名/批量原图、`[NO_REPLY]`、摘要、指令、归档、`/learn`、`/表情`（含哈基米/大肥鱼/电棍/超时空辉夜姬/奶龙/维维/瑞了么套组）与 `[表情:关键词]` 挑图、错误提示限频、CLI、并发串行 |
 
 后续如果平台字段或 SDK 行为变化，优先补对应离线用例，再用 `npm run doctor -- --online` 与真实机器人冒烟。

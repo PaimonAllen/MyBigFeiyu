@@ -251,6 +251,54 @@ test('联网搜索达到次数上限时改用干净上下文强制总结，并�
   assert.deepEqual(res.meta.webSearch, { enabled: true, calls: 1 });
 });
 
+test('自然语言找图：搜索大肥鱼圣诞相关图片自动走 /图图 发图，不调用模型或文本联网', async () => {
+  const keywords = [];
+  const wallpaper = {
+    async findImage(keyword) {
+      keywords.push(keyword);
+      return {
+        found: true,
+        keyword,
+        path: 'C:/tmp/tutu-christmas.png',
+        width: 1920,
+        height: 1080,
+        format: 'png',
+        source: 'wallhaven',
+        pageUrl: 'https://example.com/christmas',
+        sourceLabel: 'Wallhaven',
+      };
+    },
+  };
+  const llm = new FakeLLM(() => {
+    throw new Error('自然语言找图成功时不应调用模型');
+  });
+  const webSearch = {
+    calls: 0,
+    async search(q) {
+      this.calls += 1;
+      return { query: q, provider: 'test', results: [] };
+    },
+  };
+  const { brain, sessions } = makeBrain({ llm, wallpaper, webSearch });
+  const res = await brain.handle(
+    groupEvent('@大肥鱼 搜索大肥鱼圣诞相关图片', {
+      senderId: 'owner-1',
+      senderName: '十一月的嚣张',
+      senderRole: 'admin',
+    }),
+  );
+  assert.equal(res.meta.command, 'tutu');
+  assert.equal(res.meta.natural, true);
+  assert.equal(res.meta.keyword, '大肥鱼圣诞');
+  assert.equal(res.image.path, 'C:/tmp/tutu-christmas.png');
+  assert.match(res.reply, /图图来啦～「大肥鱼圣诞」高清壁纸（1920×1080）/);
+  assert.deepEqual(keywords, ['大肥鱼圣诞']);
+  assert.equal(webSearch.calls, 0);
+  assert.equal(llm.calls.length, 0);
+  const session = await sessions.load('group', 'group-1');
+  assert.ok(session.messages.some((m) => m.role === 'assistant' && /图图来啦/.test(m.content)));
+});
+
 test('x-opencode-session 按会话隔离且不暴露 openid', async () => {
   const llm = new FakeLLM('嗯。');
   const { brain, llm: fake } = makeBrain({ llm, env: { QQ_C2C_MODE: 'open' } });
