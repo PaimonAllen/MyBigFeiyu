@@ -237,6 +237,23 @@ export function loadConfig({ env = process.env, rootDir = ROOT_DIR } = {}) {
     lessonsMaxItems: int(env, 'LESSONS_MAX_ITEMS', 8, { min: 1, max: 50 }),
     lessonsMaxChars: int(env, 'LESSONS_MAX_CHARS', 80, { min: 10, max: 500 }),
     speechStyleMaxChars: int(env, 'SPEECH_STYLE_MAX_CHARS', 600, { min: 100, max: 3000 }),
+    webSearch: {
+      enabled: bool(env, 'WEB_SEARCH_ENABLED', true),
+      endpoint: str(
+        env,
+        'WEB_SEARCH_ENDPOINT',
+        'https://opencode.ai/console/api/websearch',
+      ),
+      apiKey: str(env, 'WEB_SEARCH_API_KEY', '') || str(env, 'OPENCODE_API_KEY', ''),
+      timeoutMs: int(env, 'WEB_SEARCH_TIMEOUT_MS', 15000, { min: 1000, max: 60000 }),
+      cacheTtlMs: int(env, 'WEB_SEARCH_CACHE_TTL_MS', 300000, { min: 0, max: 3600000 }),
+      maxResults: int(env, 'WEB_SEARCH_MAX_RESULTS', 5, { min: 1, max: 8 }),
+      maxSnippetChars: int(env, 'WEB_SEARCH_SNIPPET_CHARS', 800, { min: 100, max: 4000 }),
+      maxCalls: int(env, 'WEB_SEARCH_MAX_CALLS', 4, { min: 1, max: 10 }),
+      maxRounds: int(env, 'WEB_SEARCH_MAX_ROUNDS', 4, { min: 2, max: 10 }),
+      maxTokens: int(env, 'WEB_SEARCH_MAX_TOKENS', 4096, { min: 512, max: 32768 }),
+      llmTimeoutMs: int(env, 'WEB_SEARCH_LLM_TIMEOUT_MS', 90000, { min: 5000, max: 600000 }),
+    },
     stickerEnabled: bool(env, 'STICKER_ENABLED', true),
     stickerDir: path.resolve(
       rootDir,

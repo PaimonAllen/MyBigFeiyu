@@ -48,6 +48,209 @@ test('私聊主人：人设与运行环境注入、回复、上下文持久化',
   assert.deepEqual(secondMessages[3], { role: 'user', content: '[主人] 今天好累' });
 });
 
+test('联网搜索模式：@/直接对话含搜索关键词时工具调用+联网结果回传+Thinking回答，无关键词保持普通对话', async () => {
+  const searched = [];
+  const fakeSearch = {
+    async search(query) {
+      searched.push(query);
+      return {
+        query,
+        provider: 'opencode',
+        results: [
+          {
+            title: 'DeepSeek V4.1 Flash 1214 更新',
+            url: 'https://example.com/news',
+            snippet: 'DeepSeek 发布 V4.1 Flash 1214，强化长程任务与 Agent 能力。',
+            publishedAt: '2026-12-14T00:00:00.000Z',
+          },
+        ],
+      };
+    },
+  };
+  const llm = new FakeLLM((messages, options) => {
+    if (options.purpose === 'chat-search') {
+      if (!messages.some((m) => m.role === 'tool')) {
+        return {
+          text: '',
+          model: 'm',
+          usage: null,
+          toolCalls: [
+            {
+              id: 'call_ws_1',
+              type: 'function',
+              function: {
+                name: 'web_search',
+                arguments: JSON.stringify({ query: 'DeepSeek V4.1 Flash 1214 最新消息' }),
+              },
+            },
+          ],
+        };
+      }
+      return {
+        text: '查到啦～DeepSeek V4.1 Flash 1214 强化了长程任务和 Agent 能力，来源：https://example.com/news',
+        model: 'm',
+        usage: null,
+      };
+    }
+    return { text: '普通回复', model: 'm', usage: null };
+  });
+  const { brain, sessions } = makeBrain({ llm, webSearch: fakeSearch });
+
+  const res = await brain.handle(
+    groupEvent('帮我联网搜索 DeepSeek V4.1 Flash 1214 最新消息', { mentioned: true }),
+  );
+  assert.match(res.reply, /查到啦.*example\.com\/news/);
+  assert.deepEqual(res.meta.webSearch, { enabled: true, calls: 1 });
+  assert.deepEqual(searched, ['DeepSeek V4.1 Flash 1214 最新消息']);
+
+  const searchCalls = llm.calls.filter((c) => c.options.purpose === 'chat-search');
+  assert.equal(searchCalls.length, 2);
+  const first = searchCalls[0];
+  assert.equal(first.options.tools[0].function.name, 'web_search');
+  assert.equal(first.options.toolChoice, 'auto');
+  assert.ok(first.options.maxTokens >= 4096);
+  assert.match(first.messages[0].content, /联网搜索/);
+  assert.match(first.messages[0].content, /web_search/);
+  assert.doesNotMatch(first.messages[0].content, /不能自己直接调用联网搜索/);
+
+  const second = searchCalls[1];
+  assert.equal(second.options.tools[0].function.name, 'web_search');
+  const assistantToolMsg = second.messages.find((m) => m.role === 'assistant' && m.tool_calls);
+  assert.ok(assistantToolMsg);
+  const toolMsg = second.messages.find((m) => m.role === 'tool');
+  assert.equal(toolMsg.tool_call_id, 'call_ws_1');
+  assert.equal(toolMsg.name, 'web_search');
+  const payload = JSON.parse(toolMsg.content);
+  assert.equal(payload.query, 'DeepSeek V4.1 Flash 1214 最新消息');
+  assert.equal(payload.results[0].url, 'https://example.com/news');
+  assert.match(payload.results[0].snippet, /强化长程任务/);
+
+  // 会话历史只保存最终回复，不保存工具中间消息
+  const session = await sessions.load('group', 'group-1');
+  assert.equal(session.messages.some((m) => m.role === 'tool'), false);
+  assert.ok(session.messages.some((m) => m.role === 'assistant' && /DeepSeek V4\.1 Flash 1214/.test(m.content)));
+
+  // 未命中关键词的消息仍走单次普通对话、不调用搜索
+  const normal = await brain.handle(groupEvent('大肥鱼 今天吃什么'));
+  assert.equal(normal.reply, '普通回复');
+  const lastCall = llm.chatCalls().at(-1);
+  assert.equal(lastCall.options.purpose, 'chat');
+  assert.equal(lastCall.options.tools, undefined);
+  assert.equal(searched.length, 1);
+  assert.equal(normal.meta.webSearch, undefined);
+});
+
+test('联网搜索边界：自动接话不触发搜索；搜索失败时把错误传给模型继续回答', async () => {
+  // 自动接话（非 @/非叫名字）即使文本里出现搜索关键词，也不额外触发联网搜索
+  const autoToken = { calls: 0 };
+  const autoSearch = {
+    async search(q) {
+      autoToken.calls += 1;
+      return { query: q, provider: 'test', results: [] };
+    },
+  };
+  const autoLlm = new FakeLLM((_messages, options) => {
+    if (options.purpose === 'chime-judge') return { text: 'YES', model: 'm', usage: null };
+    return { text: '自动接话回复', model: 'm', usage: null };
+  });
+  const autoBrain = makeBrain({
+    llm: autoLlm,
+    webSearch: autoSearch,
+    env: { QQ_GROUP_CHIME_MODE: 'llm' },
+  });
+  const auto = await autoBrain.brain.handle(groupEvent('帮我联网搜索一下最新消息'));
+  assert.equal(auto.reply, '自动接话回复');
+  assert.equal(autoToken.calls, 0);
+  assert.equal(autoLlm.chatCalls().at(-1).options.purpose, 'chat');
+  assert.equal(autoLlm.chatCalls().at(-1).options.tools, undefined);
+
+  // 搜索服务失败：作为 tool error 返回给模型，模型仍给出最终回答，不把异常抛给用户
+  const failLlm = new FakeLLM((messages, options) => {
+    if (options.purpose === 'chat-search') {
+      if (!messages.some((m) => m.role === 'tool')) {
+        return {
+          text: '',
+          toolCalls: [
+            {
+              id: 'call_fail',
+              type: 'function',
+              function: { name: 'web_search', arguments: '{"query":"今日科技新闻"}' },
+            },
+          ],
+          model: 'm',
+          usage: null,
+        };
+      }
+      const toolMsg = messages.find((m) => m.role === 'tool');
+      assert.match(toolMsg.content, /搜索失败/);
+      return { text: '刚刚联网没查到结果，晚点再试试～', model: 'm', usage: null };
+    }
+    return { text: '普通', model: 'm', usage: null };
+  });
+  const failBrain = makeBrain({
+    llm: failLlm,
+    webSearch: {
+      async search() {
+        throw new Error('network down');
+      },
+    },
+  });
+  const failed = await failBrain.brain.handle(c2cEvent('帮我搜索今天科技新闻'));
+  assert.match(failed.reply, /没查到结果/);
+  assert.deepEqual(failed.meta.webSearch, { enabled: true, calls: 1 });
+});
+
+test('联网搜索达到次数上限时改用干净上下文强制总结，并清理模型误输出的 DSML 标记', async () => {
+  const finalCalls = [];
+  const llm = new FakeLLM((messages, options) => {
+    if (options.purpose === 'chat-search') {
+      return {
+        text: '',
+        toolCalls: [
+          {
+            id: 'call_once',
+            type: 'function',
+            function: { name: 'web_search', arguments: '{"query":"测试查询"}' },
+          },
+        ],
+        model: 'm',
+        usage: null,
+      };
+    }
+    if (options.purpose === 'chat-search-final') {
+      finalCalls.push({ messages, options });
+      assert.equal(messages.some((m) => m.role === 'tool'), false);
+      assert.equal(messages.some((m) => Array.isArray(m.tool_calls)), false);
+      assert.match(messages[0].content, /联网检索已完成/);
+      assert.match(messages[0].content, /测试结果/);
+      assert.match(messages[0].content, /https:\/\/example\.com\/r/);
+      return {
+        text: '<｜DSML｜function_calls><｜DSML｜invoke name="web_search"></｜DSML｜invoke></｜DSML｜function_calls>最终答案：[来源](https://example.com/r)',
+        model: 'm',
+        usage: null,
+      };
+    }
+    return { text: '普通回复', model: 'm', usage: null };
+  });
+  const { brain } = makeBrain({
+    llm,
+    env: { WEB_SEARCH_MAX_CALLS: '1' },
+    webSearch: {
+      async search(query) {
+        return {
+          query,
+          provider: 'bing-rss',
+          results: [{ title: '测试结果', url: 'https://example.com/r', snippet: '测试摘要' }],
+        };
+      },
+    },
+  });
+  const res = await brain.handle(c2cEvent('帮我搜索一下这个'));
+  assert.equal(res.reply, '最终答案：[来源](https://example.com/r)');
+  assert.equal(finalCalls.length, 1);
+  assert.deepEqual(res.meta.webSearch, { enabled: true, calls: 1 });
+});
+
 test('x-opencode-session 按会话隔离且不暴露 openid', async () => {
   const llm = new FakeLLM('嗯。');
   const { brain, llm: fake } = makeBrain({ llm, env: { QQ_C2C_MODE: 'open' } });

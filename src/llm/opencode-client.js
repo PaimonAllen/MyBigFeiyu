@@ -45,12 +45,57 @@ export function parseChatCompletion(data, fallbackModel = '') {
     else if (typeof choice?.text === 'string') content = choice.text;
     else content = '';
   }
-  return {
+  const result = {
     text: content.trim(),
     model: typeof data?.model === 'string' && data.model ? data.model : fallbackModel,
     usage: data?.usage && typeof data.usage === 'object' ? data.usage : null,
     finishReason: typeof choice?.finish_reason === 'string' ? choice.finish_reason : null,
   };
+  if (Array.isArray(message?.tool_calls) && message.tool_calls.length > 0) {
+    result.toolCalls = message.tool_calls
+      .filter((call) => call && typeof call === 'object')
+      .map((call, index) => {
+        const fn = call.function && typeof call.function === 'object' ? call.function : {};
+        const args = fn.arguments;
+        return {
+          id: typeof call.id === 'string' && call.id ? call.id : `call_${index}`,
+          type: typeof call.type === 'string' && call.type ? call.type : 'function',
+          function: {
+            name: typeof fn.name === 'string' ? fn.name : typeof call.name === 'string' ? call.name : '',
+            arguments:
+              typeof args === 'string'
+                ? args
+                : args && typeof args === 'object'
+                  ? JSON.stringify(args)
+                  : '{}',
+          },
+        };
+      });
+  }
+  return result;
+}
+
+function serializeRequestMessage(message) {
+  const role = String(message?.role ?? 'user');
+  const out = {
+    role,
+    content:
+      message?.content === null || message?.content === undefined
+        ? role === 'assistant'
+          ? null
+          : ''
+        : String(message.content),
+  };
+  if (Array.isArray(message?.tool_calls) && message.tool_calls.length > 0) {
+    out.tool_calls = message.tool_calls;
+  }
+  if (typeof message?.tool_call_id === 'string' && message.tool_call_id) {
+    out.tool_call_id = message.tool_call_id;
+  }
+  if (typeof message?.name === 'string' && message.name) {
+    out.name = message.name;
+  }
+  return out;
 }
 
 async function readErrorDetail(response) {
@@ -210,9 +255,10 @@ export class OpenCodeClient {
 
   /**
    * 发起一次对话补全。
-   * @param {Array<{role:string, content:string}>} messages
-   * @param {{model?:string, temperature?:number, maxTokens?:number, timeoutMs?:number, signal?:AbortSignal, purpose?:string, sessionId?:string}} [options]
+   * @param {Array<{role:string, content?:string|null, tool_calls?:Array<object>, tool_call_id?:string, name?:string}>} messages
+   * @param {{model?:string, temperature?:number, maxTokens?:number, timeoutMs?:number, signal?:AbortSignal, purpose?:string, sessionId?:string, tools?:Array<object>, toolChoice?:string}} [options]
    *   sessionId: 同一会话的稳定标识；OpenCode Go 要求客户端发送 `x-opencode-session` 头
+   *   tools / toolChoice: 函数工具声明与选择策略（用于联网搜索等工具回合）
    */
   async chat(messages, options = {}) {
     if (!Array.isArray(messages) || messages.length === 0) {
@@ -223,10 +269,12 @@ export class OpenCodeClient {
     const body = {
       ...(this.extraBody || {}),
       model,
-      messages: messages.map(({ role, content }) => ({ role, content: String(content ?? '') })),
+      messages: messages.map((message) => serializeRequestMessage(message)),
       temperature: options.temperature ?? this.temperature,
       max_tokens: options.maxTokens ?? this.maxTokens,
       stream: false,
+      ...(Array.isArray(options.tools) && options.tools.length > 0 ? { tools: options.tools } : {}),
+      ...(options.toolChoice ? { tool_choice: options.toolChoice } : {}),
     };
     const purpose = options.purpose || 'chat';
     const timeoutMs = options.timeoutMs ?? this.timeoutMs;

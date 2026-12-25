@@ -45,6 +45,82 @@ test('parseChatCompletion 兼容字符串与内容数组', () => {
   assert.equal(parseChatCompletion({}).text, '');
 });
 
+test('parseChatCompletion 与 chat 支持函数工具调用（tools / tool_calls / tool 消息）', async () => {
+  const parsed = parseChatCompletion({
+    model: 'm1',
+    choices: [
+      {
+        message: {
+          content: null,
+          tool_calls: [
+            { id: 'call_1', type: 'function', function: { name: 'web_search', arguments: '{"query":"x"}' } },
+          ],
+        },
+        finish_reason: 'tool_calls',
+      },
+    ],
+  });
+  assert.equal(parsed.text, '');
+  assert.equal(parsed.finishReason, 'tool_calls');
+  assert.deepEqual(parsed.toolCalls, [
+    { id: 'call_1', type: 'function', function: { name: 'web_search', arguments: '{"query":"x"}' } },
+  ]);
+
+  const requests = [];
+  const client = new OpenCodeClient({
+    apiKey: 'sk-secret-key',
+    baseUrl: 'https://api.test/v1',
+    model: 'model-a',
+    fetchImpl: async (url, init) => {
+      requests.push({ url, init, body: JSON.parse(init.body) });
+      return jsonResponse({
+        choices: [{ message: { content: '查到了' }, finish_reason: 'stop' }],
+      });
+    },
+  });
+  const tool = {
+    type: 'function',
+    function: {
+      name: 'web_search',
+      description: 'Search the web',
+      parameters: { type: 'object', properties: { query: { type: 'string' } }, required: ['query'] },
+    },
+  };
+  const result = await client.chat(
+    [
+      { role: 'system', content: 'sys' },
+      { role: 'user', content: '帮我搜一下' },
+      {
+        role: 'assistant',
+        content: null,
+        tool_calls: [{ id: 'call_1', type: 'function', function: { name: 'web_search', arguments: '{"query":"x"}' } }],
+      },
+      { role: 'tool', tool_call_id: 'call_1', name: 'web_search', content: '{"results":[]}' },
+    ],
+    { tools: [tool], toolChoice: 'auto', maxTokens: 4096, purpose: 'chat-search' },
+  );
+  assert.equal(result.text, '查到了');
+  assert.equal(bodyToolName(requests[0].body), 'web_search');
+  assert.equal(requests[0].body.tool_choice, 'auto');
+  assert.equal(requests[0].body.max_tokens, 4096);
+  assert.deepEqual(requests[0].body.tools, [tool]);
+  assert.deepEqual(requests[0].body.messages[2], {
+    role: 'assistant',
+    content: null,
+    tool_calls: [{ id: 'call_1', type: 'function', function: { name: 'web_search', arguments: '{"query":"x"}' } }],
+  });
+  assert.deepEqual(requests[0].body.messages[3], {
+    role: 'tool',
+    content: '{"results":[]}',
+    tool_call_id: 'call_1',
+    name: 'web_search',
+  });
+});
+
+function bodyToolName(body) {
+  return body?.tools?.[0]?.function?.name;
+}
+
 test('chat 组装请求并通过 Bearer 鉴权，支持覆盖参数与 extraBody', async () => {
   const requests = [];
   const client = new OpenCodeClient({

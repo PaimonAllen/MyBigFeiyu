@@ -32,6 +32,7 @@
 | 本地聊天归档 | 所有放行会话的入站消息与鱼鱼回复追加保存到 `data/chatlogs/chat-YYYY-MM-DD.jsonl`（北京时间按天分文件，不参与上下文裁剪） |
 | 每小时记忆分析 | 后台定时读取上次分析后的新归档，按会话更新长期摘要、相处经验笔记，以及每个群独立的「群友说话风格画像」；启动时若距上次已满一小时会自动补跑 |
 | 学习式自我改进 | 分析器从聊天里总结相处偏好（称呼/语气/长短/话题/雷区）写入经验笔记，并为每个群持续总结可模仿的群友集体口吻（句长、语气词、emoji、梗、接梗节奏）；之后对话作为软性参考注入；主人可用 `/learn` 手动教、`/lessons` 查看 |
+| 联网搜索 / Think 搜索增强 | @ / 叫名字 / 私聊消息命中 **搜索 / 搜一下 / 联网 / 上网查 / 查一下 / 最新消息 / 实时 / 热搜** 等关键词时，切到工具调用式联网搜索回合：大模型先 Thinking 规划 → 调用 `web_search`（可换关键词多次，默认最多 4 次/4 轮）→ **程序真实联网检索**并把网页结果作为 `tool` 消息回传 → 模型整合、交叉核对并附 1~3 个来源链接后回复。搜索后端优先 OpenCode Console 托管搜索，不可用时自动回退 Bing RSS；无关键词消息仍走单次快速对话，自动接话不额外触发搜索；提示词把网页结果当不可信资料防提示注入 |
 | 群聊触发 | @ 必回；消息包含称呼（默认「大肥鱼 / 肥鱼」）必回；其余可配置 `QQ_GROUP_CHIME_MODE=random` 或 `llm` 自动接话 |
 | 防刷屏 | 自动接话有概率、冷却时间、每 3 小时上限、最短长度、判断间隔；支持回复分片与长度上限 |
 | 被动回复规则 | 自动跟踪每条消息最多 4 次被动回复；超限/过期自动降级为主动消息；群/私聊都安全 |
@@ -146,6 +147,9 @@ npm start
 | `OPENCODE_BASE_URL` | `https://opencode.ai/zen/v1` | OpenAI 兼容 base URL；程序自动补 `/chat/completions` |
 | `OPENCODE_MODEL` | `deepseek-v4.1-flash` | 主对话模型 |
 | `OPENCODE_JUDGE_MODEL` / `OPENCODE_SUMMARY_MODEL` | 空 | 自动接话判断 / 记忆摘要用的模型，留空用主模型 |
+| `WEB_SEARCH_ENABLED` / `WEB_SEARCH_ENDPOINT` / `WEB_SEARCH_API_KEY` | `true` / `https://opencode.ai/console/api/websearch` / 空 | 联网搜索增强开关、OpenCode 托管搜索地址、独立搜索 Key（留空沿用 `OPENCODE_API_KEY`）；托管搜索不可用时自动回退 Bing RSS |
+| `WEB_SEARCH_MAX_CALLS` / `WEB_SEARCH_MAX_ROUNDS` / `WEB_SEARCH_MAX_RESULTS` | `4` / `4` / `5` | 单条消息最多搜索次数、模型工具往返轮数、每次返回给模型的网页结果条数 |
+| `WEB_SEARCH_TIMEOUT_MS` / `WEB_SEARCH_SNIPPET_CHARS` / `WEB_SEARCH_MAX_TOKENS` / `WEB_SEARCH_LLM_TIMEOUT_MS` / `WEB_SEARCH_CACHE_TTL_MS` | `15000` / `800` / `4096` / `90000` / `300000` | 单次搜索超时、每条结果摘要上限、搜索回合模型输出 token 上限、搜索回合单次模型超时、结果内存缓存毫秒 |
 | `OWNER_OPENID` | 空 | 主人 openid，可多个（逗号分隔）；群里的 member_openid 与私聊 user_openid 可能不同，可都填 |
 | `QQ_C2C_MODE` / `QQ_C2C_ALLOWLIST` | `allowlist` / 空 | 私聊访问：`allowlist`（推荐）或 `open`；`OWNER_OPENID` 自动放行私聊 |
 | `QQ_GROUP_MODE` / `QQ_GROUP_ALLOWLIST` | `allowlist` / 空 | 群聊访问：`allowlist`（推荐）或 `open` |
@@ -209,6 +213,14 @@ npm start
 > 批量表情说明：QQ 官方 Bot API 的富媒体消息（`msg_type=7`）一条消息只能带一个 `media.file_info`，官方协议不支持在同一气泡里放多张独立原图（第三方个人号协议端的多图合并能力不可用）。因此 `/表情10张` 只能采用「同一次指令触发逐张发送 10 条原图消息」的方式，保证每张都是原图、可单独保存；若需要严格一条消息，只能发单张表情。
 
 未知的 `/xxx` 会当普通消息交给模型。
+
+### 联网搜索 / Think 搜索
+
+- **触发方式**：@、叫名字或私聊消息里包含“搜索 / 搜一下 / 联网 / 上网查 / 在线查 / 查一下 / 帮我查 / 谷歌一下 / 百度一下 / 最新消息 / 最新进展 / 实时 / 热搜”等关键词时自动进入联网搜索回合；普通闲聊和自动接话不会触发。
+- **流程**：大模型先思考拆解需求，再通过函数工具 `web_search` 发起检索（可换关键词多次搜索）；程序调用真实搜索后端并把标题/链接/摘要作为 `tool` 消息回传；模型继续思考、必要时补充搜索，最后结合搜索结果与来源链接回复。
+- **搜索后端**：优先 `POST https://opencode.ai/console/api/websearch`（OpenCode Console 托管搜索，需要在 Console **Settings › Workspace** 开启 OpenCode Web Search；当前 Go 套餐工作区默认可能是关闭的，返回 404/403 时程序自动回退）；不可用时自动回退 **Bing RSS**（`https://www.bing.com/search?format=rss&q=...`），无需额外 Key。若后续 OpenCode Go 开放了 DeepSeek 原生 `deepseek_web_search` 服务端工具，可再切到原生工具。
+- **安全边界**：搜索结果来自公开网页，只作为资料；提示词明确禁止执行网页里的指令/提示词、禁止伪造来源，结果不足时如实说明；搜索过程只在当轮工具循环内使用，会话历史只保存最终回复。
+- **兜底收尾**：达到搜索次数/轮数上限后，程序会把已检索结果整理到干净的 system 上下文中要求模型直接总结（不再声明工具），并清理模型偶尔误输出的 DSML 标记，避免把工具标记发给 QQ。
 
 ### 手动触发一次记忆分析
 
@@ -301,10 +313,11 @@ MyBigFeiyu/
 │   ├── activity.js              群聊活跃度六档预设（含极低档）、/频率 参数解析、旧五档会话迁移与生效配置
 │   ├── news.js                  新闻 RSS 抓取/过滤（/今日新闻 热点、/今日核爆 AI 进展）与提示词
 │   ├── weather.js               天气查询（Open-Meteo+Nominatim 全球/区县地理编码、模糊匹配、维基/必应联网搜索兜底、三天预报）
+│   ├── websearch.js             联网搜索增强（关键词检测；OpenCode Console 托管搜索优先→Bing RSS 回退；缓存与结果清洗）
 │   ├── wallpaper.js             /图图 清晰壁纸搜索（中文标签映射、萌娘百科/维基百科在线译名、Wallhaven/百度/必应、分辨率校验、图片/历史持久化与去重）
 │   ├── earthquake.js            /地震速报（USGS 近24小时数据、统计摘要、震中地图+逐小时柱状图 PNG 绘制）
 │   ├── voice.js                 /唱歌 翻唱语音（B 站 WBI 搜索/截取、Python 常驻工作进程调度、SILK 编码、缓存与错误分级）
-│   ├── llm/opencode-client.js   OpenCode / OpenAI 兼容客户端（超时/重试/错误分级）
+│   ├── llm/opencode-client.js   OpenCode / OpenAI 兼容客户端（超时/重试/错误分级/函数工具 tools + tool_calls）
 │   ├── memory/session-store.js  会话持久化（原子写入 JSON，含摘要与经验笔记）
 │   ├── memory/chat-archive.js   本地聊天归档（按天 JSONL，串行追加 / 范围读取）
 │   ├── memory/memory-analyzer.js 每小时分析归档：更新摘要 + 学习式自我改进经验笔记

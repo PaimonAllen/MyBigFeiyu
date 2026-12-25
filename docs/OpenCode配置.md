@@ -89,6 +89,31 @@ Go 用户例：`OPENCODE_JUDGE_MODEL=glm-5.3-flash`（或 `hy4-flash`），主�
 | `OPENCODE_MAX_RETRIES` | `2` | 网络错误 / 408 / 409 / 429 / 5xx 时的重试次数；401/403/404/400 不重试 |
 | `OPENCODE_EXTRA_BODY` | 空 | 额外 JSON 请求体字段（例如 `{"top_p":0.9}`），一般不需要 |
 
+## 4.1 联网搜索 / Think 搜索增强（默认开启）
+
+当 @ / 叫名字 / 私聊消息包含“搜索、搜一下、联网、上网查、在线查、查一下、帮我查、谷歌一下、百度一下、最新消息、最新进展、实时、热搜”等关键词时，程序进入**工具调用式联网搜索**：
+
+1. 模型（如 `deepseek-v4.1-flash`）先 Thinking 拆解需求，返回函数工具调用 `web_search(query)`；
+2. 程序调用真实搜索后端，把标题、链接、摘要作为 `tool` 消息回传；
+3. 模型可换关键词多次搜索，最后综合结果回答并附 1~3 个来源链接。
+
+**搜索后端：**
+
+- 优先 **OpenCode Console 托管搜索**：`POST https://opencode.ai/console/api/websearch`，Key 默认沿用 `OPENCODE_API_KEY`。需要 Workspace 的 owner/admin 在 Console **Settings › Workspace** 开启 **OpenCode Web Search**（曾订阅 Go 的工作区默认是关闭的）；搜索按次计费（约 $0.01/次）。当前 Go 工作区若返回 404/403/402，会自动回退到 Bing RSS。
+- 自动回退 **Bing RSS**：`https://www.bing.com/search?format=rss&q=...&setlang=zh-hans`，无需额外 Key。
+- **兼容性说明（2026-12-25）**：OpenCode Go Chat Completions 已支持普通函数工具（`tools` / `tool_calls`），但尚未透传 DeepSeek 原生 `deepseek_web_search` 服务端工具（OpenCode issue #69111）；因此这里用函数工具 + 真实搜索后端实现等价流程，DeepSeek 模型自身仍进行 Thinking。
+- 无搜索关键词的普通聊天仍走单次快速回复；自动接话不触发搜索；网页结果被视为不可信资料，提示词会防护提示注入并要求不编造来源。
+
+| 变量 | 默认 | 说明 |
+|---|---|---|
+| `WEB_SEARCH_ENABLED` | `true` | 是否开启关键词触发式联网搜索 |
+| `WEB_SEARCH_ENDPOINT` | `https://opencode.ai/console/api/websearch` | OpenCode 托管搜索地址（不可用自动回退 Bing RSS） |
+| `WEB_SEARCH_API_KEY` | 空 | 独立搜索 Key；留空沿用 `OPENCODE_API_KEY` |
+| `WEB_SEARCH_MAX_CALLS` / `WEB_SEARCH_MAX_ROUNDS` | `4` / `4` | 单条消息最多搜索次数 / 模型工具往返轮数 |
+| `WEB_SEARCH_MAX_RESULTS` / `WEB_SEARCH_SNIPPET_CHARS` | `5` / `800` | 每次返回结果条数 / 每条摘要最大字数 |
+| `WEB_SEARCH_TIMEOUT_MS` / `WEB_SEARCH_CACHE_TTL_MS` | `15000` / `300000` | 单次搜索超时（毫秒）/ 结果内存缓存时间（毫秒） |
+| `WEB_SEARCH_MAX_TOKENS` / `WEB_SEARCH_LLM_TIMEOUT_MS` | `4096` / `90000` | 搜索回合模型最大输出 token / 搜索回合单次调用超时（毫秒） |
+
 ## 5. 自检与本地体验
 
 ```powershell

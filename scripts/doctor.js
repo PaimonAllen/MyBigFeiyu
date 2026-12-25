@@ -137,6 +137,9 @@ async function main() {
     `       每小时分析：${config.memoryAnalysisEnabled ? `开（每 ${config.memoryAnalysisIntervalMinutes} 分钟，最少 ${config.memoryAnalysisMinMessages} 条/会话）` : '关'}；学习式自我改进=${config.selfImprovementEnabled ? `开（最多 ${config.lessonsMaxItems} 条 × ${config.lessonsMaxChars} 字/会话）` : '关'}`,
   );
   console.log(
+    `       联网搜索增强：${config.webSearch?.enabled ? `开（搜索/联网等关键词触发；最多 ${config.webSearch.maxCalls} 次搜索 / ${config.webSearch.maxRounds} 轮；OpenCode 托管优先 → Bing RSS 回退）` : '关'}`,
+  );
+  console.log(
     `       表情包：${config.stickerEnabled ? `开 → ${config.stickerDir}（自动扫描各套组子目录）` : '关'}（大肥鱼 GIF 缺失时运行 node scripts/fetch-nekowhale-stickers.mjs）`,
   );
   if (!config.voice.enabled) {

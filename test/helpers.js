@@ -84,6 +84,7 @@ export function makeBrain({
   wallpaper = null,
   earthquake = null,
   voice = null,
+  webSearch = null,
 } = {}) {
   const made = makeTestConfig(env, rootDir);
   const { config, tmp } = made;
@@ -106,6 +107,7 @@ export function makeBrain({
     wallpaper,
     earthquake,
     voice,
+    webSearch,
     ...(clock ? { clock } : {}),
     ...(random ? { random } : {}),
     ...(now ? { now } : {}),

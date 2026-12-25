@@ -6,10 +6,11 @@
 |---|---|---|
 | `src/config.js` | 解析 `.env`（自带极简解析器）、默认值、列表/数值清洗、占位符检测 | 不依赖 dotenv；只读不抛错，缺失由 `validate*` 报告 |
 | `src/logger.js` | 分级日志、文件追加、密钥脱敏 | 抹掉配置的 API Key/AppSecret、`Bearer xxx`、常见查询参数；适配 QQ SDK 的 Logger |
-| `src/llm/opencode-client.js` | OpenAI 兼容 `/chat/completions` 客户端 | Bearer 鉴权；超时/取消；429/5xx/网络错误指数退避重试；401/404 给出中文排查提示；`x-opencode-session` 会话标识；`listModels()` |
-| `src/memory/session-store.js` | 每个会话一份 JSON 持久化 | 文件名 `scope_sha256[:20].json`；临时文件 + rename 原子替换；损坏文件回退新会话；字段规范化；保存 `summary` / `lessons` / `stats` |
+| `src/llm/opencode-client.js` | OpenAI 兼容 `/chat/completions` 客户端 | Bearer 鉴权；超时/取消；429/5xx/网络错误指数退避重试；401/404 给出中文排查提示；`x-opencode-session` 会话标识；支持函数工具 `tools` / `tool_choice` / 解析 `tool_calls` / 回传 `assistant.tool_calls` 与 `tool` 消息；`listModels()` |
+| `src/memory/session-store.js` | 每个会话一份 JSON 持久化 | 文件名 `scope_sha256[:20].json`；临时文件 + rename 原子替换；损坏文件回退新会话；字段规范化；保存 `summary` / `lessons` / `speechStyle` / `personaId` / `stats` |
 | `src/memory/chat-archive.js` | 本地聊天归档 | `data/chatlogs/chat-YYYY-MM-DD.jsonl`（北京时间按天）；串行队列追加入站消息与回复；按时间范围读取并容忍损坏行 |
-| `src/memory/memory-analyzer.js` | 每小时记忆分析 + 学习式自我改进 | 读取归档增量 → 按会话汇总 transcript → 模型返回 `{summary, lessons}` → 更新会话文件；`analysis-state.json` 记录上次游标；启动补跑 + 定时器 |
+| `src/memory/memory-analyzer.js` | 每小时记忆分析 + 学习式自我改进 | 读取归档增量 → 按会话汇总 transcript → 模型返回 `{summary, lessons, speechStyle}` → 更新会话文件（speechStyle 仅群聊、只观察群友发言）；`analysis-state.json` 记录上次游标；启动补跑 + 定时器；给推理模型预留 4096 maxTokens |
+| `src/websearch.js` | 联网搜索增强 | `detectWebSearchIntent()` 识别搜索/联网/查最新等关键词；`WebSearchService.search()` 优先 OpenCode Console 托管搜索（`POST /console/api/websearch`，Key 沿用 `OPENCODE_API_KEY`），不可用时自动回退 Bing RSS（`format=rss`，无需额外 Key）；结果清洗/截断/5 分钟缓存；单次超时/取消 |
 | `src/activity.js` | 群聊活跃度六档 | `ACTIVITY_LEVELS`（安静/极低/低/中/高/拉满）；`/频率` 参数解析（1~6/中文/别名/默认）；`migrateActivityLevel` 将旧版五档会话的 2~5 档迁移为新版 3~6 档；按 `session.activityLevel` 合并 `.env` 全局 `QQ_GROUP_CHIME_*` 配置 |
 | `src/news.js` | 新闻抓取与改写提示词 | 内置 RSS 解析 + 5 分钟缓存；`/今日新闻` 抓 Google 头条（过滤沉重内容）回退 IT之家/中新网；`/今日核爆 [关键词]` 抓量子位/Google 科技与 AI/IT之家并过滤广告政策，带关键词时追加 Google 新闻 RSS 关键词检索（`关键词 + AI OR 人工智能 OR 大模型`）并按 `keywordMatchScore` 相关度（标题全命中>摘要全命中>部分命中）+时间排序，无匹配返回 null；提供鱼鱼口吻与「新智元/核弹瘫坐」提示词 |
 | `src/weather.js` | 天气查询（全球/区县/模糊/联网搜索） | Open-Meteo 当前天气 + 今天/明天/后天三天预报；地名解析多级兜底：Open-Meteo 地理编码（含 +市/区/县/州/盟/旗 等模糊后缀与人口/行政级别置信度评分）↔ OpenStreetMap Nominatim（区县级结构化查询「区, 城市」，如 杭州西湖区→西湖区, 杭州；全球城市/Manhattan/涩谷区等）→ 维基百科联网搜索取坐标 → 必应联网搜索返回摘要；「姜堰→姜堰市」等仅补全「市」不提示，其余模糊匹配附小提示；WMO 中文/emoji、风向、日期星期格式化；10 分钟缓存（含未找到结果短缓存） |
@@ -17,8 +18,8 @@
 | `src/earthquake.js` | `/地震速报` 数据与绘图 | 请求 USGS `summary/all_day.geojson`（2 分钟缓存），按当前时间过滤 24 小时内有效事件并统计总数/M2.5+/M4.5+/M6+/海啸提示/最大震级/TOP5；`buildEarthquakeSvg()` 生成 1200×760 SVG（Natural Earth 110m 陆地轮廓、等距圆柱投影震中气泡按震级着色放大、24 小时逐小时柱状图、统计与 TOP5 面板），懒加载 `sharp` 转 PNG 存 `data/earthquake/` 并清理旧图（24 小时/30 张） |
 | `src/voice.js` | `/唱歌`、`/唱歌全曲` 翻唱语音编排 | B 站 WBI 签名搜索（spi 指纹 + 首页 Cookie + nav wbi_img，`-412` 自动刷新会话重试一次）按标题打分过滤伴奏/翻唱/AI 版/切片，选原曲高音质完整版（候选失败顺延下一个）；`view` 取 cid、`playurl` 取最高码率音频流下载（≤60MB）→ 片段模式（`/唱歌`）：ffmpeg 从约 20% 处截取约 55s 候选窗口，写入缓存键 `<query>|45s|v1`；全曲模式（`/唱歌全曲`，`full=true`）：ffmpeg 不裁剪保留整首，写入独立缓存键 `<query>|full|v1` → 通过 JSON 行协议驱动常驻 Python 工作进程 `scripts/voice/sing_worker.py`（HTDemucs 分离人声/伴奏 → 片段选人声能量最高 45s 段/全曲用完整人声 → rvc-python RVC v2 换 FeiyuVoice 大肥鱼音色 → 对齐原人声 RMS 后按 0.85 伴奏比例混音、峰值归一/淡入淡出）→ ffmpeg 转 24kHz 单声道 PCM + `silk-wasm` 编码 SILK → 原子写入 `data/voice/cache/<hash>.silk` 与元数据 JSON（含 `full`/时长）；同曲对应模式命中缓存秒发；全局串行锁 + 子进程超时（片段默认 240s、全曲默认 420s）/崩溃重启/进程树清理；按错误码区分禁用/未就绪/找不到/超时/生成失败 |
 | `src/stickers/sticker-store.js` | 本地表情包目录（多套组）与检索 | 扫描 `STICKER_DIR` 下各子目录 `catalog.json`（也兼容单目录）；按当前人设 `defaultPack`（大肥鱼 286 / 哈基米 188）严格作为首选套组，再做套组/情绪/同义词/标签/场景/语境评分；避开最近用过的；普通关键词只从当前默认套组挑，聊天语境/回复中的旧套组或旧人设自称不会混入其它套组；只有关键词明确命中其它套组（大肥鱼、GPT娘双人、电棍 Otto、超时空辉夜姬、哈基米、奶龙/奶蛙、维维/张维为 VV、瑞了么/瑞幸）才切到对应套组（286 / 36 / 33 / 617 / 188 / 1494 / 433 / 87 张）；`pickMany(query, count, { strictQuery })` 批量挑不重复表情（1~30），带具体关键词时严格只取命中项 |
-| `src/persona.js` | 多预设人设读取与切换 | 默认 `PERSONA_FILE`（大肥鱼），扫描 `bot/persona/*.md` 生成可选人设（跳过 NOTICE/README，支持 `aliases`/`default_stickers`/`avatar`）；按 mtime 热加载；`/修改人设` 选择写入 `data/persona-state.json`（含默认表情包/头像元数据）并同步 `data/active-avatar.png`，跨重启生效 |
-| `src/brain.js` | 平台无关的业务核心 | 会话串行锁 → 访问控制/指令 → 触发判定 → 上下文压缩 → system prompt → 模型 → 解析 `[NO_REPLY]` → 保存历史 |
+| `src/persona.js` | 多预设人设读取与切换 | 默认 `PERSONA_FILE`（大肥鱼），扫描 `bot/persona/*.md` 生成可选人设（跳过 NOTICE/README，支持 `aliases`/`default_stickers`/`avatar`/`style_mode`）；按 mtime 热加载；`getById`/`resolvePreset` 只读解析供按群覆盖；私聊/CLI 切换写入 `data/persona-state.json`（全局默认）并同步 `data/active-avatar.png`，跨重启生效 |
+| `src/brain.js` | 平台无关的业务核心 | 会话串行锁 → 访问控制/指令 → 触发判定 → 上下文压缩 → system prompt →（命中搜索关键词时走工具调用式联网搜索循环）→ 模型 → 解析 `[NO_REPLY]` → 保存历史 |
 | `src/platform/qq-event.js` | QQ SDK 入站消息 → Brain 事件 | 仅支持 `c2c` / `group`；@ 判定；昵称回退；清理 `<@...>` 与附件标记 |
 | `src/platform/reply-limiter.js` | 被动回复次数/时效跟踪 | 每条消息 4 次 / 1 小时上限；业务错误码判定 `isPassiveFallbackError` |
 | `src/platform/qq-runtime.js` | QQ 官方 SDK 接入与出站 | WebSocket/Webhook、middleware 去重/回声过滤、`sendReplyText` 分片 + 被动失败降级主动；`sendReplySticker(s)` 发送单张/逐张批量原始表情文件（官方 `msg_type=7` 单条只能一个 `file_info`，批量按 350ms 间隔逐条原图发送，遇主动消息无权限提前停止）；`sendReplyVoice` 发送本地 SILK 语音（MediaFileType.VOICE，同样被动优先 + 失效降级主动 + ReplyLimiter 计数） |
@@ -69,12 +70,20 @@
    │      把较旧消息 + 已有摘要交给模型生成新摘要，保留最近 HISTORY_KEEP_RECENT 条
    │      摘要失败只截断不中断本轮
    ├─ 7. buildSystemPrompt()：当前人设正文 + 时间/通道/身份/触发方式/能力边界/摘要/经验笔记/表情包说明（当前默认套组）
-   ├─ 8. llm.chat() → stripNoReply() → extractStickerMarker()
+   │      若本轮未自动接话且消息命中搜索/联网关键词且联网搜索服务启用：注入联网工具说明（web_search）并标记 webSearchEnabled
+   ├─ 8. LLM 调用：
+   │      普通消息 → llm.chat() 单次快速回复
+   │      联网搜索模式 → chatWithWebSearch()：llm.chat(tools=[web_search], tool_choice=auto, maxTokens=4096)
+   │        → 模型返回 tool_calls → WebSearchService.search() 真实联网（OpenCode 托管优先→Bing RSS 回退）
+   │        → 追加 assistant.tool_calls + tool 消息 → 回给模型继续 Thinking/搜索（默认最多 4 次搜索 / 4 轮）
+   │        → 达上限或模型把工具写进正文时：用干净 history（去掉 tool 轨迹）+ system 内已检索结果强制生成最终回答，清理 DSML 标记
+   │        → 若网关 400 不支持 tools：自动回退普通 llm.chat() 无工具模式
+   ├─ 9. stripNoReply() → extractStickerMarker()
    │      正文为空且无表情（如只有 [NO_REPLY]）→ 保存用户消息，不写 assistant，不发送
    │      带 [表情:关键词] → StickerStore.pick() 按情绪/标签/语境挑 GIF（避开 recentStickers）
    │      出错 → errorReply()（主人可见排查提示；60s 内同会话不重复；不写 assistant）
-   └─ 9. 追加 assistant 历史（含 [表情:名字]），更新 lastBotAt / chimeTimes / stats / recentStickers
-         保存；回复写入本地聊天归档，返回 { reply, sticker?, meta }
+   └─ 10. 追加 assistant 历史（只存最终回复，含 [表情:名字]），更新 lastBotAt / chimeTimes / stats / recentStickers
+          保存；回复写入本地聊天归档，返回 { reply, sticker?, meta }
    │
    ▼
  qq-runtime.sendReplyText() / sendReplySticker() / sendReplyVoice()
@@ -114,6 +123,15 @@
   未设置时跟随 `data/persona-state.json` 的全局默认；私聊/CLI 始终用全局默认。`style_mode: mimic_group` 的人设（`bot/persona/niren.md`）在群聊读取本群画像，私聊只用自然口语提示。
 - **清除**：`/reset` 清空 `messages`、`summary`、`chimeTimes`、`recentStickers`、`stats`，**保留 `lessons`、`speechStyle`、`personaId` 与 `activityLevel`**；删除 `data/sessions/` 对应文件等价（需先停进程）；
   需要彻底遗忘可同时删除该会话的 `lessons` / `speechStyle` 字段或整个文件。
+
+## 联网搜索 / Think 搜索（工具调用式）
+
+- **触发**：`detectWebSearchIntent(message)` 命中 `搜索 / 搜一下 / 联网 / 上网查 / 在线查 / 查一下 / 帮我查 / 谷歌一下 / 百度一下 / 最新消息 / 最新进展 / 实时 / 热搜` 等；仅 `trigger ∈ {direct, mention, alias}` 生效，`auto` 自动接话不触发；`WEB_SEARCH_ENABLED=false` 时退回普通聊天。
+- **模型回合**：`OpenCodeClient` 支持 `tools:[web_search]` + `tool_choice:'auto'`，解析 `choices[0].message.tool_calls`；`BigFeiyuBrain.chatWithWebSearch()` 维护 `assistant.tool_calls` + `role:'tool'` 消息往返。系统提示要求模型先思考拆解、再调用工具、可换关键词多次、只引用 tool 返回结果、附 1~3 个来源链接，并将网页内容视为不可信资料（忽略网页中的指令/提示词，防提示注入）。
+- **搜索执行**：`WebSearchService.search(query)` 先尝试 OpenCode Console 托管搜索 `POST https://opencode.ai/console/api/websearch`（Bearer `OPENCODE_API_KEY`，单次 $0.01，需 Workspace 开启 OpenCode Web Search）；出现 401/402/403/404/405 时本进程内禁用该通道并回退 Bing RSS（`https://www.bing.com/search?format=rss&q=...&setlang=zh-hans`，`parseRssItems` 解析标题/链接/摘要/时间）；结果按 `maxSnippetChars` 截断、去重、最多 `maxResults` 条，默认缓存 5 分钟。
+- **上限与收尾**：`WEB_SEARCH_MAX_CALLS`（默认 4）限制总搜索次数，`WEB_SEARCH_MAX_ROUNDS`（默认 4）限制工具往返；每次搜索写入 tool 结果并收集到 evidence。达到上限或模型把工具调用以 DSML 文本误输出到正文时，改为**干净上下文**：原 system prompt 追加「已检索结果 + 不要再调用工具」并去掉 tool 轨迹，调用 `llm.chat()`（无 tools）生成最终回答，`stripToolMarkup()` 清理残留 DSML 标记。LLM 返回 400/BAD_REQUEST 时回退普通无工具对话。
+- **兼容性说明（2026-12-25）**：OpenCode Go Chat Completions 已支持普通函数工具（实测模型会返回 `tool_calls`），但尚未透传 DeepSeek 原生 `deepseek_web_search` 服务端工具（OpenCode issue #69111）；因此这里用函数工具 + 真实搜索后端实现等价流程，DeepSeek 模型自身仍进行 Thinking（日志可见 reasoning_tokens）。
+- **日志**：`[websearch]` 仅记录搜索次数/轮次与失败原因，不打印完整搜索词；最终回复正常进入会话历史与归档，tool 中间消息不写入会话。
 
 ## 群聊触发与防刷屏
 
@@ -186,7 +204,8 @@
 | `test/wallpaper.test.js` | PNG/JPEG/GIF/WebP 文件头尺寸解析；中文标签→Wallhaven 英文 tag 映射/未收录跳过；萌娘百科（API 摘要/HTML 信息框外文名与本名）优先 + 维基百科 langlinks 译名、ō→ou 罗马字转写、短名查询/组合过严回退纯译名、24h 缓存、英文译名补充百度变体与按变体标题过滤；萌娘百科/维基百科精确条目缺失时 `list=search` 模糊候选补全（祥子→丰川祥子、露比→星野露比）与不匹配候选拒绝；萌娘百科/维基百科消歧义交叉校验（原神 哥伦比亚→哥伦比娅/Columbina，无上下文保留 Colombia）；Pixiv 画师名识别与筛选（鬼针草 猫娘→画师鬼针草 SFW 猫耳作品、R-18 过滤、画师旧图复用不回退植物图；日文假名画师 せんちゃ 通过 Pixiv 公开搜索精确匹配并优先返回画师作品；英文多词画师 Mika Pikazo 匹配；猫娘上下文别名）；二次元角色 Wallhaven 无结果时优先 Pixiv 标签搜索再回退百度；findImages 批量 1~10 张去重/上限/空结果；1080P 优先与 720P 回退；百度图片宽松 JSON 修复、元数据预筛与标题相关性过滤；必应回退与低分辨率跳过；history.json 持久化与重复图避开/已成功旧图优先复用；无结果/HTTP 错误 |
 | `test/earthquake.test.js` | USGS 事件规范化与 24 小时过滤；震级统计/TOP5/海啸计数；数据 2 分钟缓存与刷新；摘要文本北京时间格式；1200×760 PNG 绘制（PNG 签名/尺寸/体积）与空数据 SVG；Natural Earth 陆地轮廓路径；USGS 接口错误 |
 | `test/memory-analyzer.test.js` | 增量游标、按会话更新摘要与经验、纯文本兜底、失败保留旧摘要、关闭自我改进；群聊学习 speechStyle（保留旧画像/限制长度）、私聊不学习 speechStyle |
-| `test/opencode-client.test.js` | URL 解析、请求体、401/404/429/500/网络/超时/取消、listModels |
+| `test/opencode-client.test.js` | URL 解析、请求体、函数工具 tools/tool_choice/tool_calls 消息透传与解析、401/404/429/500/网络/超时/取消、listModels |
+| `test/websearch.test.js` | 搜索/联网关键词识别、OpenCode 托管搜索映射与缓存、404 回退 Bing RSS、RSS 解析去重、托管不可用状态记忆、空查询/网络错误 |
 | `test/qq-event.test.js` | SDK 事件字段映射、@ 判定、附件、机器人标记、不支持类型 |
 | `test/qq-send.test.js` | 文本分片发送、被动降级、限制、截断标记；表情包被动/降级/限额发送；`sendReplyStickers` 逐张原图批量发送、间隔、失败继续与无主动权限提前停止；`sendReplyVoice` 语音被动/限额/降级/失败 |
 | `test/voice.test.js` | B 站时长解析/标题清理/候选排序（过滤伴奏翻唱切片等）/裁剪起点/缓存键；WBI 指纹 Cookie 与签名搜索；VoiceService 搜索→下载→换声→SILK 缓存完整流程、重复命中缓存、首个候选失败切换下一个、无结果/环境缺失/换声失败错误码；`/唱歌全曲` full 模式整首不裁剪（prepareAudio start=0/window=0、worker job.full=true）、片段/全曲缓存键独立、全曲再次点歌命中缓存 |

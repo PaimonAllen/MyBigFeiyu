@@ -12,6 +12,7 @@ import { WallpaperFetcher } from './wallpaper.js';
 import { EarthquakeReporter } from './earthquake.js';
 import { PersonaStore } from './persona.js';
 import { VoiceService } from './voice.js';
+import { WebSearchService } from './websearch.js';
 import { BigFeiyuBrain } from './brain.js';
 
 export function loadAppEnv({ rootDir = ROOT_DIR, env = process.env } = {}) {
@@ -79,6 +80,17 @@ export function createCoreServices({ config, logger }) {
         ffmpegPath: config.voice.ffmpegPath,
       })
     : null;
+  const webSearch = config.webSearch?.enabled
+    ? new WebSearchService({
+        logger,
+        opencodeEndpoint: config.webSearch.endpoint,
+        opencodeApiKey: config.webSearch.apiKey,
+        timeoutMs: config.webSearch.timeoutMs,
+        cacheTtlMs: config.webSearch.cacheTtlMs,
+        maxResults: config.webSearch.maxResults,
+        maxSnippetChars: config.webSearch.maxSnippetChars,
+      })
+    : null;
   const brain = new BigFeiyuBrain({
     config,
     llm,
@@ -92,6 +104,7 @@ export function createCoreServices({ config, logger }) {
     wallpaper,
     earthquake,
     voice,
+    webSearch,
   });
   const memoryAnalyzer = new MemoryAnalyzer({
     config,
@@ -100,5 +113,5 @@ export function createCoreServices({ config, logger }) {
     sessions,
     logger,
   });
-  return { llm, sessions, chatArchive, memoryAnalyzer, personaStore, stickers, news, weather, wallpaper, earthquake, voice, brain };
+  return { llm, sessions, chatArchive, memoryAnalyzer, personaStore, stickers, news, weather, wallpaper, earthquake, voice, webSearch, brain };
 }
