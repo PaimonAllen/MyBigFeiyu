@@ -6,6 +6,8 @@ import path from 'node:path';
 import {
   WallpaperFetcher,
   detectImageInfo,
+  isGenericMoeAnimeKeyword,
+  isMainstreamShonenCandidate,
   translateKeywordForWallhaven,
 } from '../src/wallpaper.js';
 
@@ -1488,6 +1490,226 @@ test('模糊匹配：维基百科精确条目缺失时用搜索候选补全英�
   assert.deepEqual(resolved.wallQueries, ['ruby hoshino']);
   assert.ok(calls.some((u) => u.includes('list=search') && u.includes('srsearch=%E9%9C%B2%E6%AF%94')));
   assert.ok(calls.some((u) => u.includes('titles=%E6%98%9F%E9%87%8E%E9%9C%B2%E6%AF%94')));
+});
+
+test('泛二次元萌宅取向：识别泛词与显式 IP，泛词直接映射萌宅方案不触发在线译名', async () => {
+  assert.equal(isGenericMoeAnimeKeyword('二次元'), true);
+  assert.equal(isGenericMoeAnimeKeyword('二次元 高清'), true);
+  assert.equal(isGenericMoeAnimeKeyword('动漫壁纸'), true);
+  assert.equal(isGenericMoeAnimeKeyword('二次元 萌系 美少女 插画'), true);
+  assert.equal(isGenericMoeAnimeKeyword('萌宅系列'), true);
+  assert.equal(isGenericMoeAnimeKeyword('二次元头像'), true);
+  assert.equal(isGenericMoeAnimeKeyword('anime wallpaper'), true);
+  assert.equal(isGenericMoeAnimeKeyword('二次元 海贼王'), false);
+  assert.equal(isGenericMoeAnimeKeyword('海贼王'), false);
+  assert.equal(isGenericMoeAnimeKeyword('二次元 猫娘'), false);
+  assert.equal(isGenericMoeAnimeKeyword('二次元 coser'), false);
+  assert.equal(isGenericMoeAnimeKeyword('芙宁娜'), false);
+
+  assert.equal(isMainstreamShonenCandidate({ title: '海贼王 路飞 壁纸' }), true);
+  assert.equal(isMainstreamShonenCandidate({ title: '作品', tags: ['ONE PIECE', '海贼王'] }), true);
+  assert.equal(isMainstreamShonenCandidate({ title: 'オリジナル', tags: ['ワンピース'] }), true);
+  assert.equal(isMainstreamShonenCandidate({ title: 'original anime girl', tags: ['original characters'] }), false);
+
+  const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mbf-tutu-moe-resolve-'));
+  let fetched = 0;
+  const fetcher = new WallpaperFetcher({
+    fetchImpl: async (url) => {
+      fetched += 1;
+      throw new Error(`泛二次元词不应触发在线查询：${url}`);
+    },
+    outDir,
+    moegirlApiUrl: 'https://moegirl.test/api.php',
+    wikipediaApiUrl: 'https://wiki.test/w/api.php',
+    pixivAjaxBaseUrl: 'https://pixiv.test/ajax',
+  });
+  const resolved = await fetcher.resolveKeywordForWallhaven('二次元');
+  assert.equal(resolved.moeFocused, true);
+  assert.deepEqual(resolved.wallQueries, ['original anime girl', 'vtuber', 'cute anime girl', 'kawaii anime girl']);
+  assert.equal(resolved.primaryKeyword, '二次元 萌系 美少女 插画');
+  assert.equal(fetched, 0);
+});
+
+test('/图图 二次元：优先请求萌宅原创美少女查询并命中，不再使用泛 anime 标签', async () => {
+  const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mbf-tutu-moe-flow-'));
+  const calls = [];
+  const wallQueries = [];
+  const fetchImpl = async (url) => {
+    const u = String(url);
+    calls.push(u);
+    const parsed = new URL(u);
+    if (u.startsWith('https://wallhaven.test/api')) {
+      const q = parsed.searchParams.get('q');
+      wallQueries.push(q);
+      if (q === 'original anime girl') {
+        return makeRes({
+          jsonBody: makeWallJson([
+            {
+              id: 'moe1',
+              url: 'https://wallhaven.cc/w/moe1',
+              purity: 'sfw',
+              dimension_x: 2560,
+              dimension_y: 1440,
+              file_size: 600000,
+              path: 'https://img.test/moe-original.png',
+            },
+          ]),
+        });
+      }
+      return makeRes({ jsonBody: { data: [] } });
+    }
+    if (u === 'https://img.test/moe-original.png') return makeRes({ buffer: pngBuffer(2560, 1440, 7) });
+    throw new Error(`unexpected ${u}`);
+  };
+  const fetcher = new WallpaperFetcher({
+    fetchImpl,
+    outDir,
+    random: () => 0,
+    moegirlApiUrl: 'https://moegirl.test/api.php',
+    wikipediaApiUrl: 'https://wiki.test/w/api.php',
+    wallhavenApiUrl: 'https://wallhaven.test/api',
+    baiduImagesUrl: 'https://baidu.test/acjson',
+    bingImagesUrl: 'https://bing.test/images',
+    pixivAjaxBaseUrl: 'https://pixiv.test/ajax',
+  });
+  const result = await fetcher.findImage('二次元');
+  assert.equal(result.found, true);
+  assert.equal(result.source, 'wallhaven');
+  assert.equal(result.imageUrl, 'https://img.test/moe-original.png');
+  assert.deepEqual(wallQueries, ['original anime girl']);
+  assert.equal(calls.some((u) => /moegirl|wiki|pixiv|baidu|bing/i.test(u)), false);
+});
+
+test('泛二次元萌宅取向：混入的少年漫角色候选被过滤，继续选择萌宅作品', async () => {
+  const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mbf-tutu-moe-filter-'));
+  const calls = [];
+  const pixivWords = [];
+  const fetchImpl = async (url) => {
+    const u = String(url);
+    calls.push(u);
+    const parsed = new URL(u);
+    if (u.startsWith('https://wallhaven.test/api')) return makeRes({ jsonBody: { data: [] } });
+    if (u.startsWith('https://pixiv.test/ajax/search/artworks/')) {
+      const word = parsed.searchParams.get('word');
+      const page = parsed.searchParams.get('p');
+      pixivWords.push(`${word}:${page}`);
+      if (word === '美少女' && page === '1') {
+        return makeRes({
+          jsonBody: {
+            error: false,
+            body: {
+              illustManga: {
+                data: [
+                  { id: '9001', userId: '1', userName: '绘师A', xRestrict: 0, width: 2400, height: 3200 },
+                  { id: '9002', userId: '2', userName: '绘师B', xRestrict: 0, width: 2400, height: 3200 },
+                ],
+              },
+            },
+          },
+        });
+      }
+      return makeRes({ jsonBody: { error: false, body: { illustManga: { data: [] } } } });
+    }
+    if (u.startsWith('https://pixiv.test/ajax/illust/9001')) {
+      return makeRes({
+        jsonBody: {
+          body: {
+            illustId: '9001',
+            illustTitle: 'ルフィとナミ',
+            xRestrict: 0,
+            restrict: 0,
+            illustType: 0,
+            sl: 2,
+            width: 2400,
+            height: 3200,
+            tags: { tags: [{ tag: 'ONE PIECE' }, { tag: '海贼王' }] },
+            description: '',
+            urls: { original: 'https://i.pximg.test/9001.jpg' },
+          },
+        },
+      });
+    }
+    if (u.startsWith('https://pixiv.test/ajax/illust/9002')) {
+      return makeRes({
+        jsonBody: {
+          body: {
+            illustId: '9002',
+            illustTitle: 'オリジナル 萌え少女',
+            xRestrict: 0,
+            restrict: 0,
+            illustType: 0,
+            sl: 2,
+            width: 2400,
+            height: 3200,
+            tags: { tags: [{ tag: 'オリジナル' }, { tag: 'kawaii' }] },
+            description: '',
+            urls: { original: 'https://i.pximg.test/9002.jpg' },
+          },
+        },
+      });
+    }
+    if (u === 'https://i.pximg.test/9002.jpg') return makeRes({ buffer: pngBuffer(2400, 3200, 9) });
+    if (u === 'https://i.pximg.test/9001.jpg') throw new Error('少年漫候选应先被过滤，不应下载');
+    throw new Error(`unexpected ${u}`);
+  };
+  const fetcher = new WallpaperFetcher({
+    fetchImpl,
+    outDir,
+    random: () => 0,
+    moegirlApiUrl: 'https://moegirl.test/api.php',
+    wikipediaApiUrl: 'https://wiki.test/w/api.php',
+    wallhavenApiUrl: 'https://wallhaven.test/api',
+    baiduImagesUrl: 'https://baidu.test/acjson',
+    bingImagesUrl: 'https://bing.test/images',
+    pixivAjaxBaseUrl: 'https://pixiv.test/ajax',
+    pixivWorksPageUrl: 'https://pixiv.test/artworks',
+  });
+  const result = await fetcher.findImage('二次元');
+  assert.equal(result.found, true);
+  assert.equal(result.source, 'pixiv');
+  assert.equal(result.imageUrl, 'https://i.pximg.test/9002.jpg');
+  assert.ok(pixivWords.includes('美少女:1'));
+  assert.ok(pixivWords.some((w) => w.startsWith('萌系:')));
+  assert.ok(pixivWords.some((w) => w.startsWith('kawaii:')));
+  assert.equal(calls.some((u) => u.includes('9001.jpg')), false);
+  assert.equal(calls.some((u) => /moegirl|wiki|baidu|bing/i.test(u)), false);
+});
+
+test('显式 IP：搜索海贼王保留 One Piece 精确检索，不走萌宅泛词分支', async () => {
+  const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mbf-tutu-explicit-ip-'));
+  const fetchImpl = async (url) => {
+    const u = String(url);
+    if (u.startsWith('https://moegirl.test/api.php')) {
+      return makeRes({
+        jsonBody: {
+          query: {
+            pages: [
+              {
+                pageid: 1,
+                title: '海贼王',
+                extract: '《海贼王》（英语：One Piece）是日本漫画家尾田荣一郎创作的漫画。',
+              },
+            ],
+          },
+        },
+      });
+    }
+    if (u.startsWith('https://moegirl.test/')) return makeRes({ textBody: '<div></div>' });
+    if (u.startsWith('https://wiki.test/w/api.php')) {
+      return makeRes({ textBody: JSON.stringify({ query: { pages: [{ title: '海贼王', missing: true }], search: [] } }) });
+    }
+    throw new Error(`unexpected ${u}`);
+  };
+  const fetcher = new WallpaperFetcher({
+    fetchImpl,
+    outDir,
+    moegirlApiUrl: 'https://moegirl.test/api.php',
+    moegirlBaseUrl: 'https://moegirl.test',
+    wikipediaApiUrl: 'https://wiki.test/w/api.php',
+  });
+  const resolved = await fetcher.resolveKeywordForWallhaven('海贼王');
+  assert.ok(!resolved.moeFocused);
+  assert.equal(resolved.wallQueries[0], 'one piece');
 });
 
 test('二次元角色：Wallhaven 无结果时优先走 Pixiv 标签搜索再回退百度', async () => {

@@ -171,6 +171,103 @@ const KEYWORD_TAG_MAP = new Map([
 ]);
 const KEYWORD_TAG_KEYS = [...KEYWORD_TAG_MAP.keys()].sort((a, b) => b.length - a.length);
 
+// 泛二次元/萌宅取向：用户只搜「二次元 / 动漫 / 萌宅 / 二次元高浓度」这类泛词时，
+// 优先原创萌系美少女、Vtuber、kawaii 等萌宅高浓度图，避开海贼王/火影等大众少年漫。
+const MOE_GENERIC_ANIME_RE = /(二次元|二刺螈|二刺猿|动漫|動漫|动画|動畫|漫画|漫畫|acg|anime|manga|萌宅|萌系)/i;
+const MOE_GENERIC_FILLER_WORDS = [
+  '二次元高浓度系列',
+  '二次元高浓度',
+  '二次元浓度',
+  '萌宅系列',
+  '二次元',
+  '二刺螈',
+  '二刺猿',
+  '动漫',
+  '動漫',
+  '动画',
+  '動畫',
+  '漫画',
+  '漫畫',
+  'acg',
+  'anime',
+  'manga',
+  '高浓度',
+  '浓度',
+  '纯度',
+  '头像',
+  '頭像',
+  '女头',
+  '2d',
+  '宅系',
+  '萌宅',
+  '萌系',
+  '插画',
+  '插畫',
+  'illustration',
+  '风格',
+  '系列',
+  '美少女',
+  '少女',
+  '女孩',
+  '美女',
+  '女子',
+  '小姐姐',
+  '软妹',
+  '萌妹',
+  '可爱',
+  '萌',
+  'girls',
+  'girl',
+  '宅',
+].sort((a, b) => b.length - a.length);
+
+// 泛二次元查询的萌宅优先检索方案（Wallhaven / Pixiv / 百度 / 必应共用）
+const MOE_WALLHAVEN_QUERIES = Object.freeze([
+  'original anime girl',
+  'vtuber',
+  'cute anime girl',
+  'kawaii anime girl',
+]);
+const MOE_PRIMARY_SEARCH_KEYWORD = '二次元 萌系 美少女 插画';
+const MOE_EXTRA_SEARCH_VARIANTS = Object.freeze([
+  '二次元 萌宅 高浓度',
+  '二次元 美少女 萌系 壁纸',
+  '萌系 二次元 原创 插画',
+]);
+const MOE_PIXIV_SEARCH_TERMS = Object.freeze(['美少女', '萌系', 'kawaii', 'vtuber', 'moe']);
+
+// 泛二次元/萌宅检索时过滤大众少年漫 IP 候选；用户明确点名 IP（如「海贼王」）时不走萌宅分支，不受此限制。
+const MAINSTREAM_SHONEN_RE =
+  /海贼王|航海王|火影忍者|火影|七龙珠|龙珠|死神|名侦探柯南|柯南|银魂|妖精的尾巴|全职猎人|幽游白书|圣斗士星矢|灌篮高手|排球少年|进击的巨人|鬼灭之刃|咒术回战|电锯人|我的英雄学院|one[\s-]*piece|naruto|dragon[\s-]*ball|bleach|detective[\s-]*conan|fairy[\s-]*tail|gintama|hunter\s*x\s*hunter|yu\s*yu\s*hakusho|saint\s*seiya|slam\s*dunk|haikyuu|attack\s*on\s*titan|demon\s*slayer|jujutsu\s*kaisen|chainsaw\s*man|my\s*hero\s*academia|ワンピース|ナルト|ドラゴンボール|ブリーチ|名探偵コナン|銀魂|フェアリーテイル|ハンター×ハンター|幽☆遊☆白書|聖闘士星矢|スラムダンク|ハイキュー|進撃の巨人|鬼滅の刃|呪術廻戦|チェンソーマン|僕のヒーローアカデミア/i;
+
+/** 从候选标题、页面地址、Pixiv 标签中判断是否属于应避开的大众少年漫 */
+export function isMainstreamShonenCandidate(candidate) {
+  const haystack = [
+    candidate?.title,
+    candidate?.pageUrl,
+    ...(Array.isArray(candidate?.tags) ? candidate.tags : []),
+  ]
+    .filter(Boolean)
+    .join(' ')
+    .toLowerCase();
+  return MAINSTREAM_SHONEN_RE.test(haystack);
+}
+
+/** 判断是否为泛二次元/萌宅泛词（如「二次元」「动漫壁纸」「二次元高浓度系列」「萌系少女」）；
+ *  含具体作品/角色/画师/标签（海贼王、原神、猫娘、coser 等）时返回 false，保留精确检索。 */
+export function isGenericMoeAnimeKeyword(rawKeyword) {
+  const stripped = stripGenericModifiers(normalizeKeyword(rawKeyword));
+  if (!stripped) return false;
+  const lower = stripped.toLowerCase();
+  if (!MOE_GENERIC_ANIME_RE.test(lower)) return false;
+  let remainder = lower;
+  for (const word of MOE_GENERIC_FILLER_WORDS) {
+    if (remainder.includes(word)) remainder = remainder.split(word).join(' ');
+  }
+  remainder = remainder.replace(/[\s\p{P}\p{S}]+/gu, '');
+  return remainder === '';
+}
+
 const CHINESE_RE = /[\u3400-\u9fff]/;
 const HAN_RUN_CHAR_RE = /[\u3400-\u9fff\uf900-\ufaff·・]/;
 const KANA_RE = /[\u3040-\u30ff]/;
@@ -1751,6 +1848,7 @@ export class WallpaperFetcher {
             sourceLabel: 'Pixiv 画师',
             id: detail.id,
             title: detail.title || `Pixiv ${detail.id}`,
+            tags: detail.tags,
             imageUrl,
             pageUrl: `${this.pixivWorksPageUrl}/${detail.id}`,
             width: detail.width,
@@ -1817,6 +1915,7 @@ export class WallpaperFetcher {
           sourceLabel: 'Pixiv 搜索',
           id: detail.id,
           title: detail.title || `Pixiv ${detail.id}`,
+          tags: detail.tags,
           imageUrl,
           pageUrl: `${this.pixivWorksPageUrl}/${detail.id}`,
           width: detail.width,
@@ -1843,6 +1942,21 @@ export class WallpaperFetcher {
     const cacheKey = `resolved:${stripped.toLowerCase()}`;
     const cached = this.aliasCacheGet(cacheKey);
     if (cached) return cached;
+
+    if (isGenericMoeAnimeKeyword(stripped)) {
+      const result = {
+        wallQueries: [...MOE_WALLHAVEN_QUERIES],
+        extraVariants: [...MOE_EXTRA_SEARCH_VARIANTS],
+        kbResolved: false,
+        searchTerms: [...MOE_PIXIV_SEARCH_TERMS],
+        acgEvidence: true,
+        artistEvidence: false,
+        moeFocused: true,
+        primaryKeyword: MOE_PRIMARY_SEARCH_KEYWORD,
+      };
+      this.aliasCacheSet(cacheKey, result);
+      return result;
+    }
 
     const hasKana = KANA_RE.test(stripped);
     const localOnly = translateKeywordForWallhaven(keyword);
@@ -2446,13 +2560,15 @@ export class WallpaperFetcher {
     };
 
     const resolution = await this.resolveKeywordForWallhaven(keyword);
+    const searchKeyword = resolution.primaryKeyword || keyword;
     const strippedKeyword = stripGenericModifiers(keyword);
     const hasKanaKeyword = KANA_RE.test(strippedKeyword);
     const hasArtistCue = /(画师|畫師|绘师|繪師|插画师|插畫師|插画家|插畫家|illustrator|artist|pixiv|p站)/i.test(keyword);
-    // 模糊匹配优先级：萌娘百科/维基百科解析出 ACG 实体时先走知识库标签；
+    // 模糊匹配优先级：萌宅泛词优先走萌宅检索方案；萌娘百科/维基百科解析出 ACG 实体时先走知识库标签；
     // 知识库没命中（或用户明确找画师）时先查 Pixiv 画师并把该画师作品排在其它图源之前。
     const allowArtistLookup =
-      hasArtistCue || !resolution.kbResolved || !resolution.acgEvidence || resolution.artistEvidence;
+      !resolution.moeFocused &&
+      (hasArtistCue || !resolution.kbResolved || !resolution.acgEvidence || resolution.artistEvidence);
     const artistResolved = allowArtistLookup ? await this.resolvePixivArtistForKeyword(keyword) : null;
     const sources = [];
     if (artistResolved) {
@@ -2466,22 +2582,23 @@ export class WallpaperFetcher {
     }
     const acgHint =
       resolution.kbResolved ||
+      resolution.moeFocused ||
       hasKanaKeyword ||
       /(二次元|动漫|漫画|动画|acg|anime|manga|pixiv|p站|同人|角色|插画|cosplay|coser|初音|原神|崩坏|星穹|明日方舟|蔚蓝档案|东方project|fate|vtuber|虚拟主播)/i.test(keyword);
     if (!artistResolved && acgHint) {
       sources.push({
         name: 'pixiv-tag',
         search: () =>
-          this.searchPixivTagWorks(keyword, { terms: resolution.searchTerms || [], excludeUrls: usedUrls }),
+          this.searchPixivTagWorks(searchKeyword, { terms: resolution.searchTerms || [], excludeUrls: usedUrls }),
       });
     }
     sources.push({
       name: 'baidu',
-      search: () => this.searchBaiduImages(keyword, resolution.extraVariants),
+      search: () => this.searchBaiduImages(searchKeyword, resolution.extraVariants),
     });
     sources.push({
       name: 'bing',
-      search: () => this.searchBingImages(keyword, resolution.extraVariants),
+      search: () => this.searchBingImages(searchKeyword, resolution.extraVariants),
     });
 
     const fallbackPool = [];
@@ -2495,6 +2612,15 @@ export class WallpaperFetcher {
         searchErrors.push(err);
         this.logger?.warn?.(`[图图] ${source.name} 搜索失败：${err?.message || err}`);
         continue;
+      }
+      if (resolution.moeFocused && candidates.length > 0) {
+        const filtered = candidates.filter((candidate) => !isMainstreamShonenCandidate(candidate));
+        if (filtered.length !== candidates.length) {
+          this.logger?.info?.(
+            `[图图] 萌宅取向过滤大众少年漫候选 ${candidates.length - filtered.length} 张（keyword=${keyword}）`,
+          );
+        }
+        candidates = filtered;
       }
       if (!candidates.length) continue;
       const unseen = candidates.filter((c) => !usedUrls.has(c.imageUrl));
