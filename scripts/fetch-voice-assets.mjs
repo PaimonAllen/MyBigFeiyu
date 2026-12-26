@@ -260,6 +260,30 @@ const HANSER_NOTICE = `# hanser 声线（本地自用）
 - 如需替换为其它自备 hanser 声线，请保持同名文件：\`hanser.pth\` + \`hanser.index\`。
 `;
 
+const HANSER_VOICE_JSON = `${JSON.stringify(
+  {
+    rvc: {
+      f0Method: 'crepe',
+      indexRate: 0.1,
+      filterRadius: 3,
+      rmsMixRate: 1.0,
+      protect: 0.33,
+      f0UpKey: 0,
+    },
+  },
+  null,
+  2,
+)}\n`;
+
+async function writeHanserMetaFiles() {
+  await fsp.mkdir(hanserDir, { recursive: true });
+  await fsp.writeFile(path.join(hanserDir, 'NOTICE.md'), HANSER_NOTICE, 'utf8');
+  const voiceJsonPath = path.join(hanserDir, 'voice.json');
+  if (!fs.existsSync(voiceJsonPath)) {
+    await fsp.writeFile(voiceJsonPath, HANSER_VOICE_JSON, 'utf8');
+  }
+}
+
 async function ensureHanserVoice() {
   const missing = [];
   for (const asset of hanserAssets) {
@@ -270,8 +294,7 @@ async function ensureHanserVoice() {
     }
   }
   if (missing.length === 0) {
-    await fsp.mkdir(hanserDir, { recursive: true });
-    await fsp.writeFile(path.join(hanserDir, 'NOTICE.md'), HANSER_NOTICE, 'utf8');
+    await writeHanserMetaFiles();
     return;
   }
 
@@ -298,8 +321,12 @@ async function ensureHanserVoice() {
       }
       console.log(`✓ 完成 ${asset.label} (${(asset.size / 1048576).toFixed(2)}MB)`);
     }
-    await fsp.writeFile(path.join(hanserDir, 'NOTICE.md'), HANSER_NOTICE, 'utf8');
-    await fsp.writeFile(path.join(hanserDir, 'metadata.json'), JSON.stringify({ source: hanserZip.url, assets: hanserAssets.map(({ name, size, sha256 }) => ({ name, size, sha256 })) }, null, 2), 'utf8');
+    await writeHanserMetaFiles();
+    await fsp.writeFile(
+      path.join(hanserDir, 'metadata.json'),
+      JSON.stringify({ source: hanserZip.url, assets: hanserAssets.map(({ name, size, sha256 }) => ({ name, size, sha256 })) }, null, 2),
+      'utf8',
+    );
   } finally {
     await fsp.rm(tmpDir, { recursive: true, force: true }).catch(() => {});
     await fsp.rm(zipPath, { force: true }).catch(() => {});

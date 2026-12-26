@@ -60,7 +60,14 @@ def log(message):
 
 
 class SingingWorker:
-    def __init__(self, model_path: str, index_path: str, device: str = "cuda:0", version: str = "v2"):
+    def __init__(
+        self,
+        model_path: str,
+        index_path: str,
+        device: str = "cuda:0",
+        version: str = "v2",
+        rvc_params: dict | None = None,
+    ):
         import numpy as np
         import soundfile as sf
         import soxr
@@ -70,6 +77,16 @@ class SingingWorker:
         self.sf = sf
         self.soxr = soxr
         self.torch = torch
+        self.rvc_params = {
+            "f0_method": "rmvpe",
+            "f0_up_key": 0,
+            "index_rate": 0.3,
+            "filter_radius": 3,
+            "rms_mix_rate": 1.0,
+            "protect": 0.33,
+        }
+        if rvc_params:
+            self.rvc_params.update({key: value for key, value in rvc_params.items() if value is not None})
 
         torch.set_num_threads(1)
         self.device = "cuda:0" if device.startswith("cuda") and torch.cuda.is_available() else "cpu"
@@ -102,6 +119,17 @@ class SingingWorker:
         self.index_path = index_path
         self.rvc_sr = int(self.rvc.vc.tgt_sr)
         log(f"RVC 模型已加载 {os.path.basename(model_path)} ({self.rvc_sr}Hz, {time.time() - t1:.1f}s)")
+        log(
+            "RVC 参数：f0_method={f0_method} index_rate={index_rate} filter_radius={filter_radius} "
+            "rms_mix_rate={rms_mix_rate} protect={protect} f0_up_key={f0_up_key}".format(
+                f0_method=self.rvc_params["f0_method"],
+                index_rate=self.rvc_params["index_rate"],
+                filter_radius=self.rvc_params["filter_radius"],
+                rms_mix_rate=self.rvc_params["rms_mix_rate"],
+                protect=self.rvc_params["protect"],
+                f0_up_key=self.rvc_params["f0_up_key"],
+            )
+        )
 
     def _read_audio(self, input_path: str, max_seconds: float, full: bool = False):
         """读取并统一为 44.1kHz 双声道 float32；片段模式只保留候选窗口（多留 10 秒）。"""
@@ -193,16 +221,16 @@ class SingingWorker:
             converted = self.rvc.vc.vc_single(
                 sid=0,
                 input_audio_path=vocal_wav,
-                f0_up_key=0,
+                f0_up_key=int(self.rvc_params["f0_up_key"]),
                 f0_file="",
-                f0_method="rmvpe",
+                f0_method=str(self.rvc_params["f0_method"]),
                 file_index=self.index_path,
                 file_index2="",
-                index_rate=0.3,
-                filter_radius=3,
+                index_rate=float(self.rvc_params["index_rate"]),
+                filter_radius=int(self.rvc_params["filter_radius"]),
                 resample_sr=0,
-                rms_mix_rate=1.0,
-                protect=0.33,
+                rms_mix_rate=float(self.rvc_params["rms_mix_rate"]),
+                protect=float(self.rvc_params["protect"]),
             )
             if isinstance(converted, str) or converted is None:
                 raise RuntimeError(f"RVC 换声失败：{str(converted)[:500]}")
@@ -258,13 +286,32 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--model-path", required=True)
     parser.add_argument("--index-path", required=True)
+    parser.add_argument("--f0-method", default="rmvpe")
+    parser.add_argument("--index-rate", type=float, default=0.3)
+    parser.add_argument("--filter-radius", type=int, default=3)
+    parser.add_argument("--rms-mix-rate", type=float, default=1.0)
+    parser.add_argument("--protect", type=float, default=0.33)
+    parser.add_argument("--f0-up-key", type=int, default=0)
     parser.add_argument("--device", default="cuda:0")
     parser.add_argument("--version", default="v2")
     args = parser.parse_args()
 
     protocol = setup_protocol()
     try:
-        worker = SingingWorker(args.model_path, args.index_path, args.device, args.version)
+        worker = SingingWorker(
+            args.model_path,
+            args.index_path,
+            args.device,
+            args.version,
+            rvc_params={
+                "f0_method": args.f0_method,
+                "index_rate": args.index_rate,
+                "filter_radius": args.filter_radius,
+                "rms_mix_rate": args.rms_mix_rate,
+                "protect": args.protect,
+                "f0_up_key": args.f0_up_key,
+            },
+        )
         send(protocol, {"event": "ready"})
     except Exception as exc:
         traceback.print_exc()

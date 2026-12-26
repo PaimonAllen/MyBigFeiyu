@@ -57,11 +57,36 @@ test('discoverVoiceProfiles 扫描 feiyu/hanser/自定义音色并按别名匹�
   assert.equal(hanser.modelFile, 'hanser.pth');
   assert.equal(hanser.indexFile, 'hanser.index');
   assert.equal(hanser.hasIndex, true);
+  assert.equal(hanser.rvc.f0Method, 'crepe');
+  assert.equal(hanser.rvc.indexRate, 0.1);
+  assert.equal(hanser.rvc.protect, 0.33);
+  const feiyu = profiles.find((profile) => profile.id === 'feiyu');
+  assert.equal(feiyu.rvc.f0Method, 'rmvpe');
+  assert.equal(feiyu.rvc.indexRate, 0.3);
+  const custom = profiles.find((profile) => profile.id === 'custom');
+  assert.equal(custom.rvc.f0Method, 'rmvpe');
+  assert.equal(custom.rvc.indexRate, 0.3);
   assert.equal(matchVoiceProfile(profiles, 'HANSER').id, 'hanser');
   assert.equal(matchVoiceProfile(profiles, '憨色').id, 'hanser');
   assert.equal(matchVoiceProfile(profiles, '大肥鱼').id, 'feiyu');
   assert.equal(matchVoiceProfile(profiles, 'custom').id, 'custom');
   assert.equal(matchVoiceProfile(profiles, '不存在'), null);
+
+  // 目录内 voice.json 可覆盖该音色 RVC 参数（用于后续调音，无需改代码）
+  fs.writeFileSync(
+    path.join(env.modelsDir, 'hanser', 'voice.json'),
+    JSON.stringify({ rvc: { indexRate: 0.25, protect: 0.4, f0Method: 'CREPE', filterRadius: 99 } }),
+    'utf8',
+  );
+  const overridden = discoverVoiceProfiles({
+    modelsDir: env.modelsDir,
+    legacyModelPath: env.legacyPth,
+    legacyIndexPath: env.legacyIdx,
+  }).find((profile) => profile.id === 'hanser');
+  assert.equal(overridden.rvc.indexRate, 0.25);
+  assert.equal(overridden.rvc.protect, 0.4);
+  assert.equal(overridden.rvc.f0Method, 'crepe');
+  assert.equal(overridden.rvc.filterRadius, 15); // 越界值会被限制在 0~15
 });
 
 test('voiceCacheKey 同一首歌不同唱歌音色缓存键不同', () => {

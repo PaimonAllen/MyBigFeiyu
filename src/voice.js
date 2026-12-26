@@ -6,7 +6,7 @@ import path from 'node:path';
 import readline from 'node:readline';
 import { encode as encodeSilk } from 'silk-wasm';
 import { KeyedLock } from './util/keyed-lock.js';
-import { discoverVoiceProfiles, matchVoiceProfile, normalizeVoiceId } from './voice-profiles.js';
+import { discoverVoiceProfiles, matchVoiceProfile, normalizeVoiceId, voiceProfileCacheKey } from './voice-profiles.js';
 
 const BILIBILI_UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36';
@@ -448,7 +448,7 @@ export class VoiceService {
     fullTimeoutMs = 420_000,
     ffmpegPath = 'ffmpeg',
     fetchImpl = globalThis.fetch,
-    cacheVersion = 'v1',
+    cacheVersion = 'v2',
     now = () => Date.now(),
   } = {}) {
     this.logger = logger;
@@ -971,6 +971,7 @@ export class VoiceService {
   }
 
   spawnWorker(profile) {
+    const rvc = profile.rvc || {};
     const child = spawn(
       this.pythonPath,
       [
@@ -980,6 +981,18 @@ export class VoiceService {
         profile.modelPath,
         '--index-path',
         profile.indexPath || '',
+        '--f0-method',
+        String(rvc.f0Method || 'rmvpe'),
+        '--index-rate',
+        String(rvc.indexRate ?? 0.3),
+        '--filter-radius',
+        String(rvc.filterRadius ?? 3),
+        '--rms-mix-rate',
+        String(rvc.rmsMixRate ?? 1.0),
+        '--protect',
+        String(rvc.protect ?? 0.33),
+        '--f0-up-key',
+        String(rvc.f0UpKey ?? 0),
         '--device',
         this.device,
         '--version',
@@ -1460,7 +1473,7 @@ export class VoiceService {
     this.assertAvailable(profile);
     if (!this.outDir) throw new VoiceError('VOICE_UNAVAILABLE', '没有配置语音缓存目录');
     const isFull = Boolean(full);
-    const key = voiceCacheKey(query, isFull ? 'full' : this.maxSeconds, this.cacheVersion, profile.id);
+    const key = voiceCacheKey(query, isFull ? 'full' : this.maxSeconds, this.cacheVersion, voiceProfileCacheKey(profile));
     const withVoice = (result) => ({
       ...result,
       full: isFull,

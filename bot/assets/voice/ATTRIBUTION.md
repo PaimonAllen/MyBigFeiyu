@@ -8,8 +8,10 @@
 - **来源**：Hugging Face **[Ranzee/SilverWolf](https://huggingface.co/Ranzee/SilverWolf)**（`SilverWolf.zip`；镜像 `jsnsbsbjwj/SilverWolf`）；元数据标题 `Silver Wolf CN (Honkai Star Rail) (RVC V2) 275 Epochs RMVPE`，原文件名 `SW_e275_s6050.pth` + `added_IVF1016_Flat_nprobe_1_SW_v2.index`；RVC v2 / 40kHz / 275 epochs。
 - **参考动机**：B 站视频 [BV11GsK6REZS《这一口吃了几个hanser？》](https://www.bilibili.com/video/BV11GsK6REZS)（UP 主 cyh的小肥鱼）翻唱 hanser 中文版《室内系的TrackMaker》；本地音轨比对显示其人声基频/颤音与 hanser 原唱高度重合、频谱包络最接近 hanser 原唱，故本项用 hanser 声线模型复刻同款听感（仅作本地个人参考，不下载/再分发原视频音频）。
 - **音源检索说明**：`/唱歌` 优先在 B 站按歌名/版本/UP 主匹配适合翻唱的音乐分区视频（如 `雨爱司风版`→`雨爱（司凤版）` 热门视频，支持无空格/括号/同音错字、非音乐分区降权）；B 站没有可信音乐候选或候选失败时，回退 **网易云音乐公开搜索/播放外链**（仅选免费可播放曲目，过滤 VIP/伴奏/翻唱标签不匹配条目；不保存登录 Cookie、不存储离线曲库、源音频仅临时下载到 gitignored 工作目录处理完成后自动清理）。`scripts/fetch-voice-assets.mjs` 支持下载并校验本仓库使用的两个音色模型。
+  - **推理调音**：hanser 默认 RVC v2 / 40k 原调，`f0_method=crepe`、`index_rate=0.1`、`protect=0.33`、`filter_radius=3`、`rms_mix_rate=1.0`（见 `bot/assets/voice/models/hanser/voice.json` 可覆盖）；该模型偏低音游戏语音素材，`rmvpe + index 0.3` 在低音区容易发闷/不稳，改用 crepe + 较低检索权重后低音区基频稳定性与谐波周期性明显改善，同时保持 hanser 声线（仍仅个人本地非商用）。
 - **授权与限制**：这是**第三方粉丝二创模型**（训练素材来自游戏角色「银狼 / Silver Wolf」中文语音，CV 为 hanser），**未取得 hanser 本人或米哈游/相关权利人的授权**。本项目仅按需求在本地**个人非商业**使用（个人翻唱/娱乐），不公开分发权重、不商用、不冒充真人或制作违法/侵权内容；如权利人要求会立即删除本地文件。模型权重不入 Git，仅由脚本下载到 gitignored 目录。
 - **校验**：`SilverWolf.zip` 129,458,908 字节（SHA-256 `be4cb1d9b049620cc882aed1363c878854708c096c442db14c3ba3f6d0a1c007`）→ `hanser.pth` 55,226,033 字节（`d2f8769e...`）/ `hanser.index` 125,279,139 字节（`6419a49d...`），脚本会校验 SHA-256。
+- **推理调音**：RVC v2 / 40k 原调；`f0_method=crepe`、`index_rate=0.1`、`protect=0.33`、`filter_radius=3`、`rms_mix_rate=1.0`（参数保存在 `bot/assets/voice/models/hanser/voice.json`，可按需覆盖）。该模型偏低音游戏语音素材，原 `rmvpe + index 0.3` 在低音区容易发闷/不稳；改用 crepe 基频 + 较低检索权重后，低音区基频稳定性与谐波周期性明显改善，同时保持 hanser 声线（仍仅个人本地非商用）。
 - **替换**：如后续有自备/已获授权的 hanser 声线模型，保持同名 `hanser.pth` + `hanser.index` 覆盖即可（或放进 `bot/assets/voice/models/<新id>/`，重启后 `/音色` 自动识别）。
 
 ## 大肥鱼声线（FeiyuVoice-RVC，可选）
