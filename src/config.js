@@ -275,6 +275,11 @@ export function loadConfig({ env = process.env, rootDir = ROOT_DIR } = {}) {
         rootDir,
         str(env, 'VOICE_MODELS_DIR', 'bot/assets/voice/models') || 'bot/assets/voice/models',
       ),
+      sovitsRoot: path.resolve(
+        rootDir,
+        str(env, 'VOICE_SOVITS_DIR', 'runtime/voice-sovits/so-vits-svc-4.1-Stable') ||
+          'runtime/voice-sovits/so-vits-svc-4.1-Stable',
+      ),
       defaultVoice: str(env, 'VOICE_DEFAULT_VOICE', 'hanser') || 'hanser',
       pythonPath: voicePython,
       workerScript: path.resolve(rootDir, str(env, 'VOICE_WORKER_SCRIPT', 'scripts/voice/sing_worker.py')),

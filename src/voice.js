@@ -440,6 +440,7 @@ export class VoiceService {
     modelPath,
     indexPath,
     modelsDir = null,
+    sovitsRoot = null,
     defaultVoice = 'hanser',
     device = 'cuda:0',
     modelVersion = 'v2',
@@ -460,6 +461,7 @@ export class VoiceService {
     this.modelPath = modelPath;
     this.indexPath = indexPath;
     this.modelsDir = modelsDir ? path.resolve(modelsDir) : null;
+    this.sovitsRoot = sovitsRoot ? path.resolve(sovitsRoot) : null;
     this.configuredDefaultVoice = normalizeVoiceId(defaultVoice) || 'feiyu';
     this.stateFile = outDir ? path.join(outDir, 'state.json') : null;
     this.stateLoaded = false;
@@ -565,6 +567,18 @@ export class VoiceService {
     if (!this.pythonPath || !fs.existsSync(this.pythonPath)) missing.push('voice-python');
     if (!this.workerScript || !fs.existsSync(this.workerScript)) missing.push('sing_worker.py');
     if (!resolved?.modelPath || !fs.existsSync(resolved.modelPath)) missing.push('音色模型');
+    if (resolved?.backend === 'sovits') {
+      if (!resolved.configPath || !fs.existsSync(resolved.configPath)) missing.push('So-VITS 配置(config.json)');
+      if (
+        Number(resolved.sovits?.clusterInferRatio ?? 0) > 0 &&
+        (!resolved.clusterPath || !fs.existsSync(resolved.clusterPath))
+      ) {
+        missing.push('So-VITS 聚类模型(kmeans*.pt)');
+      }
+      if (!this.sovitsRoot || !fs.existsSync(path.join(this.sovitsRoot, 'inference', 'infer_tool.py'))) {
+        missing.push('So-VITS 运行环境');
+      }
+    }
     if (!this.outDir) missing.push('voice-out-dir');
     if (missing.length > 0) {
       throw new VoiceError('VOICE_UNAVAILABLE', `歌声合成环境未就绪（缺少 ${missing.join(' / ')}）`);
@@ -970,17 +984,50 @@ export class VoiceService {
     return { bytes: data.length, durationSec: Math.round((Number(encoded.duration) || 0) / 10) / 100 };
   }
 
-  spawnWorker(profile) {
+  buildWorkerArgs(profile) {
     const rvc = profile.rvc || {};
-    const child = spawn(
-      this.pythonPath,
-      [
-        '-u',
-        this.workerScript,
-        '--model-path',
-        profile.modelPath,
-        '--index-path',
-        profile.indexPath || '',
+    const sovits = profile.sovits || {};
+    const isSovits = profile.backend === 'sovits';
+    const args = [
+      '-u',
+      this.workerScript,
+      '--backend',
+      isSovits ? 'sovits' : 'rvc',
+      '--model-path',
+      profile.modelPath,
+      '--index-path',
+      profile.indexPath || '',
+      '--device',
+      this.device,
+      '--version',
+      this.modelVersion,
+    ];
+    if (isSovits) {
+      args.push(
+        '--config-path',
+        profile.configPath || '',
+        '--cluster-path',
+        profile.clusterPath || '',
+        '--sovits-root',
+        this.sovitsRoot || '',
+        '--f0-predictor',
+        String(sovits.f0Predictor || 'rmvpe'),
+        '--cluster-infer-ratio',
+        String(sovits.clusterInferRatio ?? 0.3),
+        '--noice-scale',
+        String(sovits.noiceScale ?? 0.4),
+        '--f0-up-key',
+        String(sovits.f0UpKey ?? 0),
+        '--pad-seconds',
+        String(sovits.padSeconds ?? 0.5),
+        '--slice-db',
+        String(sovits.sliceDb ?? -40),
+        '--clip-seconds',
+        String(sovits.clipSeconds ?? 20),
+      );
+      if (sovits.autoPredictF0) args.push('--auto-predict-f0');
+    } else {
+      args.push(
         '--f0-method',
         String(rvc.f0Method || 'rmvpe'),
         '--index-rate',
@@ -993,11 +1040,15 @@ export class VoiceService {
         String(rvc.protect ?? 0.33),
         '--f0-up-key',
         String(rvc.f0UpKey ?? 0),
-        '--device',
-        this.device,
-        '--version',
-        this.modelVersion,
-      ],
+      );
+    }
+    return args;
+  }
+
+  spawnWorker(profile) {
+    const child = spawn(
+      this.pythonPath,
+      this.buildWorkerArgs(profile),
       {
         env: {
           ...process.env,

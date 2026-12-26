@@ -1,4 +1,5 @@
 # 大肥鱼 /唱歌 本地推理环境安装脚本（Windows PowerShell）
+# 含 RVC（feiyu/hanser）与 So-VITS-SVC 4.1（yousa）声线；声库/运行时写入 gitignored 的 bot/assets/voice/models 与 runtime/voice-sovits
 # 前置：Python 3.10（建议已有 CUDA 版 torch + torchaudio，例如 conda/Anaconda ML 环境）+ ffmpeg + Node.js >= 20
 # 用法：powershell -ExecutionPolicy Bypass -File scripts\setup-voice.ps1 -BasePython "C:\Path\To\python.exe"
 # 说明：模型/素材仅限个人非商业使用，详见 CREDITS.md 与模型 NOTICE/COPYRIGHT。
@@ -31,7 +32,7 @@ if (-not $SkipPackages) {
   if ($uv) {
     uv pip install --python $py demucs
     uv pip install --python $py --no-deps rvc-python==0.1.5
-    uv pip install --python $py av faiss-cpu==1.7.3 librosa omegaconf==2.0.6 praat-parselmouth pyworld soundfile torchcrepe loguru ffmpeg-python requests tqdm fastapi pydantic uvicorn python-multipart fairseq==0.12.2
+    uv pip install --python $py av faiss-cpu==1.7.3 librosa omegaconf==2.0.6 praat-parselmouth pyworld soundfile torchcrepe loguru ffmpeg-python requests tqdm fastapi pydantic uvicorn python-multipart fairseq==0.12.2 scikit-learn
     # 复用基础环境中的 CUDA torch；若基础环境没有，则装官方 cu121 wheel
     uv pip uninstall --python $py torch torchaudio torchvision
     & $py -c "import torch" 2>$null
@@ -42,7 +43,7 @@ if (-not $SkipPackages) {
   } else {
     & $py -m pip install demucs
     & $py -m pip install --no-deps rvc-python==0.1.5
-    & $py -m pip install av faiss-cpu==1.7.3 librosa omegaconf==2.0.6 praat-parselmouth pyworld soundfile torchcrepe loguru ffmpeg-python requests tqdm fastapi pydantic uvicorn python-multipart fairseq==0.12.2
+    & $py -m pip install av faiss-cpu==1.7.3 librosa omegaconf==2.0.6 praat-parselmouth pyworld soundfile torchcrepe loguru ffmpeg-python requests tqdm fastapi pydantic uvicorn python-multipart fairseq==0.12.2 scikit-learn
     & $py -m pip uninstall -y torch torchaudio torchvision
     & $py -c "import torch" 2>$null
     if ($LASTEXITCODE -ne 0) {
@@ -53,7 +54,7 @@ if (-not $SkipPackages) {
 }
 
 Write-Host "检查 Python 推理环境..." -ForegroundColor Cyan
-& $py -c "import torch, torchaudio, numpy, scipy, librosa, soundfile, soxr, faiss, fairseq, rvc_python; print('torch', torch.__version__, 'cuda', torch.cuda.is_available(), 'numpy', numpy.__version__)"
+& $py -c "import torch, torchaudio, numpy, scipy, librosa, soundfile, soxr, faiss, fairseq, sklearn, rvc_python; print('torch', torch.__version__, 'cuda', torch.cuda.is_available(), 'numpy', numpy.__version__, 'sklearn', sklearn.__version__)"
 if ($LASTEXITCODE -ne 0) {
   Write-Warning "推理环境 import 检查失败；可查看上方错误，必要时设 VOICE_DEVICE=cpu 或重跑并检查 C++ 编译环境"
 }

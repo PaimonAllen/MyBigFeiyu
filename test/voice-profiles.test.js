@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { VoiceError, VoiceService, voiceCacheKey } from '../src/voice.js';
-import { discoverVoiceProfiles, matchVoiceProfile } from '../src/voice-profiles.js';
+import { discoverVoiceProfiles, matchVoiceProfile, voiceProfileCacheKey } from '../src/voice-profiles.js';
 
 function writeDummy(file, content = 'x') {
   fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -238,5 +238,126 @@ test('VoiceService.sing 按音色分别缓存并传递对应音色', async () =>
   await assert.rejects(
     () => service.sing('雨爱', { voice: '不存在' }),
     (err) => err instanceof VoiceError && err.code === 'VOICE_UNAVAILABLE',
+  );
+});
+
+test('yousa 声线：So-VITS 目录自动发现、别名匹配、参数覆盖与缓存键', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mbf-voice-yousa-'));
+  const modelsDir = path.join(tmp, 'models');
+  writeDummy(path.join(modelsDir, 'yousa', 'yousa.pth'));
+  writeDummy(path.join(modelsDir, 'yousa', 'config.json'), '{}');
+  writeDummy(path.join(modelsDir, 'yousa', 'kmeans_10000.pt'));
+  writeDummy(path.join(modelsDir, 'other', 'other.pth'));
+  writeDummy(path.join(modelsDir, 'other', 'config.json'), '{}');
+
+  const profiles = discoverVoiceProfiles({ modelsDir });
+  assert.deepEqual(
+    profiles.map((profile) => profile.id),
+    ['yousa', 'other'],
+  );
+  const yousa = profiles.find((profile) => profile.id === 'yousa');
+  assert.equal(yousa.name, '泠鸢yousa');
+  assert.equal(yousa.label, '泠鸢yousa 声线');
+  assert.equal(yousa.backend, 'sovits');
+  assert.equal(yousa.builtin, true);
+  assert.equal(yousa.modelFile, 'yousa.pth');
+  assert.equal(yousa.configFile, 'config.json');
+  assert.equal(yousa.clusterFile, 'kmeans_10000.pt');
+  assert.equal(yousa.hasIndex, false);
+  assert.equal(yousa.sovits.f0Predictor, 'rmvpe');
+  assert.equal(yousa.sovits.clusterInferRatio, 0.3);
+  assert.equal(yousa.sovits.noiceScale, 0.4);
+  assert.equal(yousa.sovits.f0UpKey, 0);
+  assert.equal(yousa.sovits.autoPredictF0, false);
+  assert.equal(yousa.sovits.padSeconds, 0.5);
+  assert.equal(yousa.sovits.sliceDb, -40);
+  assert.equal(yousa.sovits.clipSeconds, 20);
+  assert.equal(matchVoiceProfile(profiles, 'yousa').id, 'yousa');
+  assert.equal(matchVoiceProfile(profiles, 'YOUSA').id, 'yousa');
+  assert.equal(matchVoiceProfile(profiles, '泠鸢').id, 'yousa');
+  assert.equal(matchVoiceProfile(profiles, '泠鸢yousa').id, 'yousa');
+  assert.equal(matchVoiceProfile(profiles, '冷鸟').id, 'yousa');
+  assert.equal(matchVoiceProfile(profiles, '阿鸢').id, 'yousa');
+  assert.equal(matchVoiceProfile(profiles, 'lingyuan yousa').id, 'yousa');
+  const other = profiles.find((profile) => profile.id === 'other');
+  assert.equal(other.backend, 'sovits');
+  assert.equal(other.builtin, false);
+  assert.equal(other.clusterPath, '');
+  assert.match(voiceProfileCacheKey(yousa), /^yousa@sovits:rmvpe,0\.3,0\.4,0,0,0\.5,-40,20$/);
+  assert.notEqual(voiceProfileCacheKey(yousa), voiceProfileCacheKey(other));
+
+  // voice.json 可覆盖 So-VITS 参数并自动失效旧缓存键
+  fs.writeFileSync(
+    path.join(modelsDir, 'yousa', 'voice.json'),
+    JSON.stringify({
+      sovits: { clusterInferRatio: 0.55, f0Predictor: 'CREPE', f0UpKey: 99, sliceDb: -100, noiceScale: 2 },
+    }),
+    'utf8',
+  );
+  const overridden = discoverVoiceProfiles({ modelsDir }).find((profile) => profile.id === 'yousa');
+  assert.equal(overridden.sovits.f0Predictor, 'crepe');
+  assert.equal(overridden.sovits.clusterInferRatio, 0.55);
+  assert.equal(overridden.sovits.f0UpKey, 24);
+  assert.equal(overridden.sovits.sliceDb, -60);
+  assert.equal(overridden.sovits.noiceScale, 1);
+  assert.notEqual(voiceProfileCacheKey(overridden), voiceProfileCacheKey(yousa));
+  assert.match(voiceProfileCacheKey(overridden), /^yousa@sovits:crepe,0\.55,1,24,0,0\.5,-60,20$/);
+});
+
+test('VoiceService 支持 So-VITS yousa 声线：环境校验、worker 参数与切换持久化', async () => {
+  const env = makeEnv();
+  writeDummy(path.join(env.modelsDir, 'yousa', 'yousa.pth'));
+  writeDummy(path.join(env.modelsDir, 'yousa', 'config.json'), '{}');
+  writeDummy(path.join(env.modelsDir, 'yousa', 'kmeans_10000.pt'));
+  const sovitsRoot = path.join(env.tmp, 'sovits-root');
+  writeDummy(path.join(sovitsRoot, 'inference', 'infer_tool.py'));
+  const service = makeService(env, { sovitsRoot });
+  const yousa = service.resolveProfile('yousa');
+  assert.ok(yousa);
+  assert.equal(service.getDefaultProfile().id, 'hanser');
+  assert.equal(service.assertAvailable(yousa), yousa);
+
+  const args = service.buildWorkerArgs(yousa);
+  const argValue = (name) => args[args.indexOf(name) + 1];
+  assert.equal(argValue('--backend'), 'sovits');
+  assert.equal(argValue('--model-path'), yousa.modelPath);
+  assert.equal(argValue('--config-path'), yousa.configPath);
+  assert.equal(argValue('--cluster-path'), yousa.clusterPath);
+  assert.equal(argValue('--sovits-root'), path.resolve(sovitsRoot));
+  assert.equal(argValue('--device'), 'cuda:0');
+  assert.equal(argValue('--f0-predictor'), 'rmvpe');
+  assert.equal(argValue('--cluster-infer-ratio'), '0.3');
+  assert.equal(argValue('--noice-scale'), '0.4');
+  assert.equal(argValue('--f0-up-key'), '0');
+  assert.equal(argValue('--pad-seconds'), '0.5');
+  assert.equal(argValue('--slice-db'), '-40');
+  assert.equal(argValue('--clip-seconds'), '20');
+  assert.equal(args.includes('--f0-method'), false);
+  assert.equal(args.includes('--auto-predict-f0'), false);
+
+  const hanserArgs = service.buildWorkerArgs(service.resolveProfile('hanser'));
+  assert.equal(hanserArgs[hanserArgs.indexOf('--backend') + 1], 'rvc');
+  assert.equal(hanserArgs[hanserArgs.indexOf('--f0-method') + 1], 'crepe');
+  assert.equal(hanserArgs[hanserArgs.indexOf('--index-rate') + 1], '0.1');
+  assert.equal(hanserArgs.includes('--config-path'), false);
+  assert.equal(hanserArgs.includes('--f0-predictor'), false);
+
+  // 切换/恢复全局默认音色（yousa 走通用音色状态持久化）
+  assert.equal((await service.setDefaultVoice('冷鸟')).id, 'yousa');
+  const service2 = makeService(env, { sovitsRoot });
+  assert.equal(service2.getDefaultProfile().id, 'yousa');
+  assert.equal((await service2.resetDefaultVoice()).id, 'hanser');
+
+  // 缺少 So-VITS 运行环境 / 聚类模型时给出明确不可用错误
+  const noRoot = makeService(env, { sovitsRoot: path.join(env.tmp, 'missing-sovits') });
+  assert.throws(
+    () => noRoot.assertAvailable(yousa),
+    (err) => err instanceof VoiceError && err.code === 'VOICE_UNAVAILABLE' && err.message.includes('So-VITS 运行环境'),
+  );
+  fs.rmSync(path.join(env.modelsDir, 'yousa', 'kmeans_10000.pt'));
+  const noCluster = makeService(env, { sovitsRoot });
+  assert.throws(
+    () => noCluster.assertAvailable(noCluster.resolveProfile('yousa')),
+    (err) => err instanceof VoiceError && err.code === 'VOICE_UNAVAILABLE' && err.message.includes('So-VITS 聚类模型'),
   );
 });

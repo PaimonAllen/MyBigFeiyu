@@ -74,6 +74,7 @@ export function createCoreServices({ config, logger }) {
         modelPath: config.voice.modelPath,
         indexPath: config.voice.indexPath,
         modelsDir: config.voice.modelsDir,
+        sovitsRoot: config.voice.sovitsRoot,
         defaultVoice: config.voice.defaultVoice,
         device: config.voice.device,
         maxSeconds: config.voice.maxSeconds,

@@ -2574,7 +2574,8 @@ test('指令菜单与状态展示 /唱歌 与翻唱语音', async () => {
   const { brain } = makeBrain({ voice });
   const menu = await brain.handle(c2cEvent('/菜单'));
   assert.match(menu.reply, /\/唱歌 <歌名>/);
-  assert.match(menu.reply, /大肥鱼声线翻唱/);
+  assert.match(menu.reply, /用当前唱歌音色翻唱/);
+  assert.match(menu.reply, /yousa/);
   const status = await brain.handle(c2cEvent('/status'));
   assert.match(status.reply, /翻唱语音：开/);
 });
