@@ -204,6 +204,37 @@ test('指令：私聊切换修改全局默认；/唱歌 按全局或群覆盖音
   assert.match(unknown.reply, /没有找到「不存在」这个唱歌音色/);
 });
 
+test('指令：/唱歌 网易云曲库兜底时展示实际歌名与来源', async () => {
+  const voice = makeFakeVoice({
+    async sing(song, options = {}) {
+      return {
+        path: 'C:/data/voice/cache/ne3340112782.silk',
+        title: '星降る海',
+        artist: 'Aqu3ra / 月見ヤチヨ(cv.早見沙織)',
+        source: 'netease',
+        neteaseId: '3340112782',
+        durationSec: 44.98,
+        full: Boolean(options.full),
+        cached: false,
+        voiceId: options.voice || 'hanser',
+        voiceName: 'hanser',
+        voiceLabel: 'hanser 声线',
+      };
+    },
+  });
+  const { brain } = makeBrain({ voice });
+  const result = await brain.handle(c2cEvent('/唱歌 超时空辉夜姬'));
+  assert.equal(result.meta.command, 'sing');
+  assert.equal(result.meta.song, '超时空辉夜姬');
+  assert.equal(result.meta.source, 'netease');
+  assert.equal(result.meta.neteaseId, '3340112782');
+  assert.match(result.reply, /星降る海/);
+  assert.match(result.reply, /网易云曲库/);
+  assert.match(result.reply, /hanser 声线/);
+  assert.equal(result.voice.id, 'voice/netease-3340112782');
+  assert.match(result.voice.name, /星降る海/);
+});
+
 test('指令：/音色 关闭时提示，/status 展示当前唱歌音色', async () => {
   const voice = makeFakeVoice();
   const disabled = makeBrain({

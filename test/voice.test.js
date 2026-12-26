@@ -397,6 +397,7 @@ test('VoiceService.sing 无结果/环境缺失/换声失败返回明确错误码
 
   const notFound = makeService().service;
   notFound.searchBilibili = async () => [];
+  notFound.searchNetEase = async () => [];
   await assert.rejects(
     () => notFound.sing('不存在的歌'),
     (err) => err instanceof VoiceError && err.code === 'NOT_FOUND',

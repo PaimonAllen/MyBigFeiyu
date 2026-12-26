@@ -18,6 +18,16 @@ export const BILIBILI_HEADERS = Object.freeze({
   'Accept-Language': 'zh-CN,zh;q=0.9',
 });
 
+const NETEASE_HEADERS = Object.freeze({
+  'User-Agent': BILIBILI_UA,
+  Referer: 'https://music.163.com/',
+  Origin: 'https://music.163.com',
+  Accept: 'application/json, text/plain, */*',
+  'Accept-Language': 'zh-CN,zh;q=0.9',
+});
+const NETEASE_SEARCH_URL = 'https://music.163.com/api/search/get/web';
+const NETEASE_AUDIO_URL = 'https://music.163.com/song/media/outer/url';
+
 const BILIBILI_MIXIN_KEY_TAB = [
   46, 47, 18, 2, 53, 8, 23, 32, 15, 50, 10, 31, 58, 3, 45, 35, 27, 43, 5, 49, 33, 9, 42, 19, 29, 28, 14, 39, 12,
   38, 41, 13, 37, 48, 7, 16, 24, 55, 40, 61, 26, 17, 0, 1, 60, 51, 30, 4, 22, 25, 54, 21, 56, 59, 6, 63, 57, 62, 11,
@@ -82,47 +92,174 @@ export function cleanBilibiliTitle(raw) {
     .trim();
 }
 
-// 不合适的音频源：伴奏/教程/片段/鬼畜/翻唱/其他 AI 声库等
-const BLOCKED_TITLE_RE =
-  /(伴奏|纯音乐|instrumental|karaoke|\bktv\b|消音|去人声|翻唱|翻自|cover|鬼畜|恶搞|音mad|音MAD|教学|教程|简谱|五线谱|乐谱|吉他谱|钢琴谱|指弹|弹唱|铃声|片段|试听|短版|倍速|变速|0\.8x|1\.2x|\d\.\d+x|加速版|减速版|降调|升调|remix|dj版|\bdj\b|串烧|合集|循环|一小时|1小时|助眠|白噪音|reaction|解说|分析|乐评|鉴赏|ai翻唱|ai cover|ai singing|大鲸鱼|大肥鱼版|司凤|虚拟歌手|synthesizer|vocaloid|utau|男声版|女声版|男版|女版|男生版|女生版|现场版|live版|演唱会|音乐节|清唱|哼唱|八音盒|music box)/i;
+// 硬屏蔽：无论用户点名什么版本都不适合当翻唱源（伴奏/教学/片段/谱子/乐器演奏/纯音乐等）
+const HARD_BLOCKED_TITLE_RE =
+  /(伴奏|纯音乐|instrumental|karaoke|\bktv\b|消音|去人声|教学|教程|简谱|五线谱|乐谱|吉他谱|钢琴谱|琴谱|鼓谱|叠谱|指弹|弹唱|铃声|片段|试听|短版|倍速|变速|0\.8x|1\.2x|\d\.\d+x|串烧|合集|循环|一小时|1小时|助眠|白噪音|reaction|解说|分析|乐评|鉴赏|编舞|翻跳|翻奏|演奏|synthesizer|vocaloid|utau|八音盒|music box|直播|录播)/i;
 
-function basicScoreCandidate(item, query, index) {
-  const title = cleanBilibiliTitle(item.title);
-  const lower = title.toLowerCase();
-  const compactTitle = lower.replace(/\s+/g, '');
-  const compactQuery = normalizeVoiceQuery(query).toLowerCase().replace(/\s+/g, '');
-  const tokens = normalizeVoiceQuery(query)
-    .split(/\s+/)
-    .map((token) => token.toLowerCase())
+// 版本/翻唱类标题：普通点歌时默认降级；用户点名版本（如「司凤版 / 大鲸鱼版 / AI翻唱 / 翻唱」）且命中时放行并优先
+const VERSION_BLOCKED_TITLE_RE =
+  /(翻唱|翻自|cover|鬼畜|恶搞|音mad|音MAD|加速版|减速版|降调|升调|remix|dj版|\bdj\b|ai翻唱|ai cover|ai singing|大鲸鱼|大肥鱼版|司凤|虚拟歌手|男声版|女声版|男版|女版|男生版|女生版|现场版|live版|\blive\b|演唱会|音乐节|清唱|哼唱)/i;
+
+// 用户在歌名里显式点名“版本/翻唱/具体梗版本”的标记（司风/司凤等同音错字都算版本意图）
+const VERSION_QUERY_MARKER_RE =
+  /(版|翻唱|翻自|cover|ai翻唱|ai cover|ai singing|大鲸鱼|大肥鱼|司凤|司风|活凤|live|现场|清唱|dj|remix|鬼畜|恶搞|音mad)/i;
+
+const VERSION_TITLE_MARKER_RE =
+  /(版|翻唱|翻自|cover|ai翻唱|aicover|aisinging|大鲸鱼|大肥鱼|司凤|司风|活凤|live|现场|清唱|dj|remix|鬼畜|恶搞|音mad)/i;
+
+// B 站分区：音乐相关分区可提高候选可信度；非音乐分区（游戏/日常/影视杂谈/reaction 等）降权且不作为首选音源
+const MUSIC_TYPE_IDS = new Set([3, 24, 28, 29, 30, 31, 59, 130, 193, 243, 266, 267]);
+const MUSIC_TYPE_NAME_RE = /(音乐|翻唱|演奏|MV|MAD|AMV|VOCALOID|UTAU|电台|乐评盘点|原创音乐|音乐现场|粉丝饭拍)/i;
+
+function compactMatchText(value) {
+  return String(value ?? '')
+    .toLowerCase()
+    .replace(/[\s\p{P}\p{S}]+/gu, '');
+}
+
+function splitQueryTokens(query) {
+  return normalizeVoiceQuery(query)
+    .split(/[\s,，、/|()（）【】\[\]《》「」"'“”‘’]+/)
+    .map(compactMatchText)
     .filter(Boolean);
+}
+
+function uniqueChars(text) {
+  return [...new Set([...text])];
+}
+
+/** B 站热门版本常带空格/括号/同音错字（司风版 vs 司凤版）：按字符+相邻二元组覆盖度做模糊匹配 */
+function fuzzyTokenCoverage(token, haystack) {
+  if (!token || !haystack) return 0;
+  if (haystack.includes(token)) return 1;
+  if (token.length < 2) return 0;
+  const chars = uniqueChars(token);
+  const matchedChars = chars.filter((ch) => haystack.includes(ch)).length;
+  const charCoverage = chars.length > 0 ? matchedChars / chars.length : 0;
+  const bigrams = [];
+  for (let i = 0; i < token.length - 1; i += 1) bigrams.push(token.slice(i, i + 2));
+  const matchedBigrams = bigrams.filter((gram) => haystack.includes(gram)).length;
+  const bigramCoverage = bigrams.length > 0 ? matchedBigrams / bigrams.length : 0;
+  return charCoverage * 0.6 + bigramCoverage * 0.4;
+}
+
+function extractVersionHints(tokens, query) {
+  const hints = [];
+  for (const token of tokens) {
+    if (token.length < 2) continue;
+    if (!VERSION_QUERY_MARKER_RE.test(token)) continue;
+    if (token === '版本') continue;
+    hints.push(token);
+  }
+  if (hints.length === 0) {
+    const compactQuery = compactMatchText(query);
+    if (compactQuery.length >= 2 && /版$/.test(compactQuery)) hints.push(compactQuery);
+  }
+  return [...new Set(hints)];
+}
+
+function titleVersionMatch(titleCompact, hints) {
+  if (hints.length === 0) return 0;
+  if (!VERSION_TITLE_MARKER_RE.test(titleCompact)) return 0;
+  let total = 0;
+  for (const hint of hints) {
+    if (titleCompact.includes(hint)) {
+      total += 1;
+      continue;
+    }
+    const chars = uniqueChars(hint);
+    const matched = chars.filter((ch) => titleCompact.includes(ch)).length;
+    total += chars.length > 0 ? matched / chars.length : 0;
+  }
+  return total / hints.length;
+}
+
+function basicScoreCandidate(item, queryInfo, index) {
+  const title = cleanBilibiliTitle(item.title);
+  const author = String(item.author || '').trim();
+  const titleCompact = compactMatchText(title);
+  const authorCompact = compactMatchText(author);
+  const haystack = `${titleCompact}|${authorCompact}`;
+  const { tokens = [], compact: compactQuery = '', hints = [] } = queryInfo || {};
   const duration = parseBilibiliDuration(item.duration);
   const play = Number(item.play) || 0;
   let score = 0;
-  if (tokens.length > 0) {
-    const hits = tokens.filter((token) => lower.includes(token)).length;
-    if (hits === 0) score -= 300;
-    score += hits * 28;
-    if (hits === tokens.length) score += 45;
+  let exactHits = 0;
+  let partialHits = 0;
+  let authorHits = 0;
+  for (const token of tokens) {
+    if (titleCompact.includes(token)) {
+      exactHits += 1;
+      score += 28;
+      continue;
+    }
+    if (authorCompact.includes(token)) {
+      exactHits += 1;
+      authorHits += 1;
+      score += 28;
+      continue;
+    }
+    const coverage = fuzzyTokenCoverage(token, haystack);
+    if (coverage >= 0.35) {
+      partialHits += coverage;
+      score += Math.round(coverage * 26);
+    }
   }
-  if (compactQuery && compactTitle.includes(compactQuery)) score += 70;
+  if (tokens.length > 0) {
+    if (exactHits === 0 && partialHits < 0.35) score -= 300;
+    if (exactHits === tokens.length) score += 45;
+    if (authorHits > 0) score += Math.min(20, authorHits * 10);
+  }
+  if (compactQuery && haystack.includes(compactQuery)) score += 70;
+
+  const hasTypeInfo =
+    Boolean(String(item.typename || '').trim()) ||
+    (item.typeid !== undefined &&
+      item.typeid !== null &&
+      String(item.typeid).trim() !== '' &&
+      Number.isFinite(Number(item.typeid)));
+  const typeid = Number(item.typeid);
+  const typename = String(item.typename || '').trim();
+  const musicType = !hasTypeInfo || MUSIC_TYPE_NAME_RE.test(typename) || MUSIC_TYPE_IDS.has(typeid);
+  if (hasTypeInfo) score += musicType ? 20 : -80;
+
+  const hardBlocked = HARD_BLOCKED_TITLE_RE.test(title);
+  const versionBlocked = VERSION_BLOCKED_TITLE_RE.test(title);
+  const versionMatch = titleVersionMatch(titleCompact, hints);
+  // 用户点名版本且标题命中（含司风→司凤这种同音近似）；或上传者本身就是点名的歌手/UP（如 hanser 原唱自己的「中文翻唱」）
+  const allowVersion =
+    versionBlocked &&
+    !hardBlocked &&
+    (versionMatch >= 0.5 || (authorHits > 0 && /(翻唱|翻自|cover)/i.test(title)));
+  const blocked = hardBlocked || (versionBlocked && !allowVersion);
+  if (versionMatch > 0) score += Math.round(versionMatch * 70);
+  const confident = !blocked && musicType && (exactHits > 0 || partialHits >= 0.5 || authorHits > 0);
+
   if (duration >= 120 && duration <= 330) score += 35;
   else if (duration >= 70 && duration <= 420) score += 18;
   if (duration < 45) score -= 160;
   if (duration > 600) score -= 100;
-  score += Math.min(60, Math.log10(play + 1) * 10);
-  if (/无损|hi-?res|高音质|高保真|官方|原版|完整版|mv|动态歌词|lyrics|纯享/i.test(title)) score += 15;
+  score += Math.min(75, Math.log10(play + 1) * 10);
+  if (/无损|hi-?res|高音质|高保真|官方|动态歌词|lyrics|纯享/i.test(title)) score += 15;
+  else if (hints.length === 0 && /原版|完整版|mv/i.test(title)) score += 15;
   if (/直播|录播/i.test(title)) score -= 80;
-  if (BLOCKED_TITLE_RE.test(title)) score -= 600;
+  if (blocked) score -= 600;
   score -= index * 0.05;
-  return { score, duration, title, blocked: BLOCKED_TITLE_RE.test(title) };
+  return { score, duration, title, blocked, confident, musicType };
 }
 
 /**
- * 对 B 站视频搜索结果排序，优先原曲/高音质/完整版，排掉伴奏、翻唱、切片等。
- * 返回按优先级排列的候选数组；无合适候选时返回空数组。
+ * 对 B 站视频搜索结果排序：
+ * - 普通点歌（如「雨爱 杨丞琳」）优先原曲/高音质/完整版，排掉伴奏、翻唱、切片等；
+ * - 点名版本（如「雨爱司风版 / 雨爱 司凤版 / 大鲸鱼版 / AI翻唱」）时放行并优先命中的热门版本（支持同音错字/无空格/括号）；
+ * - 把 UP 主名字也纳入匹配（如「室内系的TrackMaker hanser」命中 hanser 原唱视频）。
  */
 export function rankBilibiliCandidates(results, query, limit = 6) {
   if (!Array.isArray(results)) return [];
+  const tokens = splitQueryTokens(query);
+  const compact = compactMatchText(query);
+  const hints = extractVersionHints(tokens, query);
+  const queryInfo = { tokens, compact, hints };
   const seen = new Set();
   const scored = [];
   results.forEach((item, index) => {
@@ -130,7 +267,7 @@ export function rankBilibiliCandidates(results, query, limit = 6) {
     if (item.type && item.type !== 'video') return;
     const bvid = String(item.bvid || '').trim();
     if (!/^BV[0-9A-Za-z]+$/.test(bvid) || seen.has(bvid)) return;
-    const meta = basicScoreCandidate(item, query, index);
+    const meta = basicScoreCandidate(item, queryInfo, index);
     if (meta.duration > 0 && meta.duration < 30) return;
     if (meta.duration > 1200) return;
     seen.add(bvid);
@@ -142,14 +279,103 @@ export function rankBilibiliCandidates(results, query, limit = 6) {
       duration: meta.duration,
       play: Number(item.play) || 0,
       pic: typeof item.pic === 'string' ? item.pic : '',
+      source: 'bilibili',
       blocked: meta.blocked,
+      confident: meta.confident,
+      musicType: meta.musicType,
       score: meta.score,
     });
   });
   if (scored.length === 0) return [];
-  const preferred = scored.filter((item) => !item.blocked).sort((a, b) => b.score - a.score);
-  const fallback = scored.filter((item) => item.blocked).sort((a, b) => b.score - a.score);
+  const byScore = (a, b) => b.score - a.score;
+  const preferred = scored
+    .filter((item) => !item.blocked)
+    .sort((a, b) => Number(b.confident) - Number(a.confident) || byScore(a, b));
+  const fallback = scored.filter((item) => item.blocked).sort(byScore);
   return [...preferred, ...fallback].slice(0, limit);
+}
+
+function normalizeNetEaseSong(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const id = raw.id ?? raw.songId;
+  if (id === undefined || id === null || String(id).trim() === '') return null;
+  const title = cleanBilibiliTitle(raw.name || raw.title || '');
+  if (!title) return null;
+  const rawArtists = Array.isArray(raw.artists) ? raw.artists : Array.isArray(raw.ar) ? raw.ar : [];
+  const artists = rawArtists.map((item) => String(item?.name || item || '').trim()).filter(Boolean);
+  const artist = artists.join(' / ');
+  const album = cleanBilibiliTitle(raw.album?.name || raw.al?.name || raw.album || '');
+  const durationMs = Number(raw.duration ?? raw.dt ?? 0);
+  const durationSec = durationMs > 0 ? Math.round(durationMs / 1000) : 0;
+  const feeRaw = raw.fee ?? raw.privilege?.fee;
+  const fee = feeRaw === undefined || feeRaw === null ? 0 : Number(feeRaw);
+  const stRaw = raw.privilege?.st ?? raw.st;
+  const st = stRaw === undefined || stRaw === null ? null : Number(stRaw);
+  return {
+    source: 'netease',
+    id: String(id),
+    title,
+    artist,
+    artists,
+    album,
+    durationSec,
+    duration: durationSec,
+    fee,
+    st,
+  };
+}
+
+/**
+ * 网易云曲库搜索排序：
+ * - 保持网易云 API 自身的相关度顺序（API 对中文/日文译名/角色专辑通常比本地字面匹配更准）；
+ * - 过滤 VIP/付费不可直出、伴奏/纯音乐/片段等不适合翻唱的条目，以及未点名却带翻唱/鬼畜标签的版本；
+ * - 优先时长完整、歌名/歌手/专辑命中查询词的条目。
+ */
+export function rankNetEaseCandidates(rawSongs, query, limit = 5) {
+  if (!Array.isArray(rawSongs)) return [];
+  const tokens = splitQueryTokens(query);
+  const compactQueryText = compactMatchText(query);
+  const hints = extractVersionHints(tokens, query);
+  const seen = new Set();
+  const scored = [];
+  rawSongs.forEach((raw, index) => {
+    const song = normalizeNetEaseSong(raw);
+    if (!song || seen.has(song.id)) return;
+    if (song.durationSec > 0 && (song.durationSec < 30 || song.durationSec > 1200)) return;
+    // 网易云 fee: 0/8 通常可匿名播放；1（VIP）/4（付费专辑）及 st<0 会跳到 404
+    if (song.fee === 1 || song.fee === 4 || (song.st !== null && song.st < 0)) return;
+    const titleWithAlbum = `${song.title} ${song.album}`;
+    if (HARD_BLOCKED_TITLE_RE.test(titleWithAlbum)) return;
+    const titleCompact = compactMatchText(song.title);
+    const artistCompact = compactMatchText(song.artist);
+    const albumCompact = compactMatchText(song.album);
+    const haystack = `${titleCompact}|${artistCompact}|${albumCompact}`;
+    const versionBlocked = VERSION_BLOCKED_TITLE_RE.test(titleWithAlbum);
+    const versionMatch = titleVersionMatch(titleCompact, hints);
+    if (versionBlocked && !(hints.length > 0 && versionMatch >= 0.5)) return;
+    let score = Math.max(10, 120 - index * 6);
+    let matchScore = 0;
+    for (const token of tokens) {
+      if (haystack.includes(token)) {
+        matchScore += 18;
+      } else {
+        const coverage = fuzzyTokenCoverage(token, haystack);
+        if (coverage >= 0.4) matchScore += Math.round(coverage * 14);
+      }
+    }
+    score += matchScore;
+    if (compactQueryText && haystack.includes(compactQueryText)) score += 30;
+    if (versionMatch > 0) score += Math.round(versionMatch * 50);
+    if (song.durationSec >= 70 && song.durationSec <= 420) score += 15;
+    else if (song.durationSec < 45) score -= 20;
+    if (song.fee === 0) score += 3;
+    seen.add(song.id);
+    scored.push({ ...song, score, index });
+  });
+  return scored
+    .sort((a, b) => b.score - a.score || a.index - b.index)
+    .slice(0, limit)
+    .map(({ index: _index, ...song }) => song);
 }
 
 /** 从整首歌里截取候选窗口：约 20% 处开始，通常能覆盖主歌后段/副歌。 */
@@ -374,6 +600,9 @@ export class VoiceService {
         voiceId: typeof info.voiceId === 'string' ? info.voiceId : '',
         voiceName: typeof info.voiceName === 'string' ? info.voiceName : '',
         voiceLabel: typeof info.voiceLabel === 'string' ? info.voiceLabel : '',
+        source: typeof info.source === 'string' ? info.source : 'bilibili',
+        neteaseId: typeof info.neteaseId === 'string' ? info.neteaseId : '',
+        album: typeof info.album === 'string' ? info.album : '',
         cached: true,
       };
     } catch {
@@ -518,6 +747,37 @@ export class VoiceService {
     return outcome.results;
   }
 
+  /** 网易云曲库搜索（第二优先级音源）：只返回原始歌曲条目，过滤/排序由 rankNetEaseCandidates 处理 */
+  async searchNetEase(query, { signal } = {}) {
+    const params = new URLSearchParams({ s: query, type: '1', limit: '10', offset: '0' });
+    let response;
+    try {
+      response = await this.fetchImpl(NETEASE_SEARCH_URL, {
+        method: 'POST',
+        headers: {
+          ...NETEASE_HEADERS,
+          'Content-Type': 'application/x-www-form-urlencoded',
+        },
+        body: params.toString(),
+        signal: withTimeoutSignal(signal, SEARCH_TIMEOUT_MS),
+      });
+    } catch (err) {
+      if (signal?.aborted) throw new VoiceError('ABORT', '已取消');
+      throw new VoiceError('NETEASE_SEARCH', `网易云搜索失败：${errorSnippet(err)}`);
+    }
+    if (!response?.ok) throw new VoiceError('NETEASE_SEARCH', `网易云搜索返回 HTTP ${response?.status ?? '?'}`);
+    let payload;
+    try {
+      payload = await response.json();
+    } catch {
+      throw new VoiceError('NETEASE_SEARCH', '网易云搜索返回非 JSON');
+    }
+    if (payload?.code !== 200) {
+      throw new VoiceError('NETEASE_SEARCH', `网易云搜索失败 code=${payload?.code ?? '?'}`);
+    }
+    return Array.isArray(payload?.result?.songs) ? payload.result.songs : [];
+  }
+
   async getVideoInfo(bvid, { signal } = {}) {
     const params = new URLSearchParams({ bvid });
     const url = `https://api.bilibili.com/x/web-interface/view?${params.toString()}`;
@@ -626,6 +886,49 @@ export class VoiceService {
     }
     await fsp.writeFile(destPath, buffer);
     return buffer.length;
+  }
+
+  /** 下载网易云外链音频到本地（匿名可播的 0/8 fee 曲目；VIP 会跳到 404 页面，校验后抛错换下一首） */
+  async downloadNetEaseSong(song, destPath, { signal } = {}) {
+    const url = `${NETEASE_AUDIO_URL}?id=${encodeURIComponent(song.id)}.mp3`;
+    let lastError = null;
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      try {
+        const response = await this.fetchImpl(url, {
+          redirect: 'follow',
+          headers: { ...NETEASE_HEADERS, Accept: '*/*' },
+          signal: withTimeoutSignal(signal, DOWNLOAD_TIMEOUT_MS),
+        });
+        if (!response?.ok) throw new Error(`HTTP ${response?.status ?? '?'}`);
+        const contentType = String(response.headers?.get?.('content-type') || '').toLowerCase();
+        const declared = Number(response.headers?.get?.('content-length') || 0);
+        if (declared > MAX_SOURCE_BYTES) {
+          throw new VoiceError('NETEASE_DOWNLOAD', `网易云音频文件过大（${Math.round(declared / 1048576)}MB）`);
+        }
+        const buffer = Buffer.from(await response.arrayBuffer());
+        if (buffer.length === 0) throw new Error('下载到的音频为空');
+        if (buffer.length > MAX_SOURCE_BYTES) {
+          throw new VoiceError('NETEASE_DOWNLOAD', `网易云音频文件过大（${Math.round(buffer.length / 1048576)}MB）`);
+        }
+        const headText = buffer.subarray(0, 128).toString('utf8').toLowerCase();
+        if (/text\/html/i.test(contentType) || headText.includes('<!doctype html') || headText.includes('<html')) {
+          throw new Error('网易云返回了不可播放页面（可能需要 VIP 或无版权）');
+        }
+        const looksMp3 =
+          (buffer[0] === 0x49 && buffer[1] === 0x44 && buffer[2] === 0x33) ||
+          (buffer[0] === 0xff && (buffer[1] & 0xe0) === 0xe0) ||
+          /audio\/|application\/octet-stream|mpeg/i.test(contentType);
+        if (!looksMp3) throw new Error(`返回内容不是音频（content-type=${contentType || '?'}）`);
+        await fsp.writeFile(destPath, buffer);
+        return buffer.length;
+      } catch (err) {
+        if (err instanceof VoiceError && err.code === 'NETEASE_DOWNLOAD') throw err;
+        lastError = err;
+        if (signal?.aborted) throw new VoiceError('ABORT', '已取消');
+        if (attempt < 2) await new Promise((resolve) => setTimeout(resolve, 400 * (attempt + 1)));
+      }
+    }
+    throw new VoiceError('NETEASE_DOWNLOAD', `下载网易云音频失败：${errorSnippet(lastError)}`);
   }
 
   /** 用 ffmpeg 从源音频截取候选窗口（windowSec=0 表示整首不截断）并转成 44.1kHz 双声道 WAV。 */
@@ -952,6 +1255,9 @@ export class VoiceService {
       title,
       requestedTitle: query,
       artist,
+      source: 'bilibili',
+      neteaseId: '',
+      album: '',
       bvid: candidate.bvid,
       cid: info.cid,
       sourceUrl: info.sourceUrl,
@@ -974,6 +1280,9 @@ export class VoiceService {
       title,
       requestedTitle: query,
       artist,
+      source: 'bilibili',
+      neteaseId: '',
+      album: '',
       bvid: candidate.bvid,
       cid: info.cid,
       sourceUrl: info.sourceUrl,
@@ -988,28 +1297,144 @@ export class VoiceService {
     };
   }
 
+  async generateFromNetEase(song, query, key, { workDir, signal, full = false, profile = null } = {}) {
+    const activeProfile = profile || this.getDefaultProfile();
+    const title = song.title || query;
+    const artist = song.artist || '';
+    const duration = Number(song.durationSec) || 0;
+    this.logger?.info?.(
+      `[voice] 选中网易云曲库 id=${song.id} duration=${duration}s mode=${full ? 'full' : 'clip'} voice=${activeProfile.id} title=${title.slice(0, 60)} artist=${artist.slice(0, 40)}`,
+    );
+    const sourcePath = path.join(workDir, `netease-${song.id}.mp3`);
+    const bytes = await this.downloadNetEaseSong(song, sourcePath, { signal });
+    this.logger?.info?.(`[voice] 已下载网易云音频 ${(bytes / 1024 / 1024).toFixed(2)}MB id=${song.id}`);
+
+    const windowSec = full
+      ? 0
+      : Math.max(this.maxSeconds, Math.min(this.maxSeconds + 10, duration > 0 ? duration : this.maxSeconds + 10));
+    const clipStart = full ? 0 : chooseClipStart(duration, windowSec);
+    const candidateWav = path.join(workDir, 'candidate.wav');
+    await this.prepareAudio(sourcePath, candidateWav, clipStart, windowSec, { signal });
+
+    const mixWav = path.join(workDir, 'mix.wav');
+    const workerResult = await this.runPythonJob(
+      { inputPath: candidateWav, outputPath: mixWav, maxSeconds: this.maxSeconds, full: Boolean(full) },
+      { signal, profile: activeProfile },
+    );
+    if (!workerResult?.ok) throw new VoiceError('WORKER_FAILED', '歌声合成工作进程未返回成功结果');
+    this.logger?.info?.(
+      `[voice] 换声混音完成 mode=${full ? 'full' : 'clip'} voice=${activeProfile.id} duration=${workerResult.durationSec || '?'}s timings=${JSON.stringify(workerResult.timings || {})}`,
+    );
+
+    const { silk: silkPath } = this.cachePaths(key);
+    const encoded = await this.encodeSilkFromWav(mixWav, silkPath, { signal });
+    const sourceUrl = `https://music.163.com/song?id=${song.id}`;
+    const meta = {
+      query,
+      title,
+      requestedTitle: query,
+      artist,
+      source: 'netease',
+      neteaseId: song.id,
+      album: song.album || '',
+      bvid: '',
+      cid: 0,
+      sourceUrl,
+      full: Boolean(full),
+      durationSec: Number(workerResult.durationSec) || encoded.durationSec || 0,
+      clipStartSec: clipStart,
+      clipWindowSec: windowSec,
+      vocalStartSec: Number(workerResult.vocalStartSec) || 0,
+      silkBytes: encoded.bytes,
+      createdAt: new Date(this.now()).toISOString(),
+      cacheVersion: this.cacheVersion,
+      voiceId: activeProfile.id,
+      voiceName: activeProfile.name,
+      voiceLabel: activeProfile.label,
+      model: activeProfile.modelFile,
+    };
+    await this.writeCache(key, meta);
+    return {
+      path: silkPath,
+      title,
+      requestedTitle: query,
+      artist,
+      source: 'netease',
+      neteaseId: song.id,
+      album: song.album || '',
+      sourceUrl,
+      bvid: '',
+      cid: 0,
+      full: Boolean(full),
+      durationSec: meta.durationSec,
+      clipStartSec: clipStart,
+      createdAt: meta.createdAt,
+      cached: false,
+      voiceId: activeProfile.id,
+      voiceName: activeProfile.name,
+      voiceLabel: activeProfile.label,
+    };
+  }
+
   async generate(query, key, { signal, full = false, profile = null } = {}) {
     const activeProfile = profile || this.getDefaultProfile();
-    const results = await this.searchBilibili(query, { signal });
-    const candidates = rankBilibiliCandidates(results, query, 5);
-    if (candidates.length === 0) {
-      throw new VoiceError('NOT_FOUND', `没有找到「${query}」可用的歌曲视频`);
-    }
     const workDir = path.join(this.workRoot, `${key}-${this.now()}-${process.pid}`);
     await fsp.mkdir(workDir, { recursive: true });
+    const envFailureCodes = ['VOICE_UNAVAILABLE', 'WORKER_FAILED', 'FFMPEG_FAILED', 'ENCODE_FAILED'];
     let lastError = null;
     try {
-      for (const candidate of candidates.slice(0, 3)) {
+      // 1) B 站优先：流行曲/二创版本（如「雨爱司风版」）只看可信的音乐分区候选
+      let biliCandidates = [];
+      try {
+        const results = await this.searchBilibili(query, { signal });
+        const ranked = rankBilibiliCandidates(results, query, 6);
+        biliCandidates = ranked.filter((candidate) => candidate.confident && !candidate.blocked).slice(0, 3);
+        if (ranked.length > 0 && biliCandidates.length === 0) {
+          this.logger?.info?.('[voice] B 站结果里没有可信的音乐候选（可能只是影视/杂谈/无关视频），改查网易云曲库');
+        }
+      } catch (err) {
+        if (err?.code === 'ABORT' || signal?.aborted) throw err || new VoiceError('ABORT', '已取消');
+        lastError = err;
+        this.logger?.warn?.(`[voice] B 站搜索失败，改查网易云曲库：${errorSnippet(err)}`);
+      }
+      for (const candidate of biliCandidates) {
         try {
           return await this.generateFromCandidate(candidate, query, key, { workDir, signal, full, profile: activeProfile });
         } catch (err) {
           lastError = err;
           if (err?.code === 'ABORT' || err?.code === 'TIMEOUT') throw err;
-          const envFailure = ['VOICE_UNAVAILABLE', 'WORKER_FAILED', 'FFMPEG_FAILED', 'ENCODE_FAILED'].includes(err?.code);
           this.logger?.warn?.(
-            `[voice] 候选 bvid=${candidate.bvid} 生成失败 code=${err?.code || '?'}：${errorSnippet(err)}`,
+            `[voice] B 站候选 bvid=${candidate.bvid} 生成失败 code=${err?.code || '?'}：${errorSnippet(err)}`,
           );
-          if (envFailure) throw err;
+          if (envFailureCodes.includes(err?.code)) throw err;
+        }
+      }
+
+      // 2) 网易云曲库兜底：B 站没有可信候选或全部失败时，用官方/翻唱曲库搜歌
+      let neteaseCandidates = [];
+      try {
+        const rawSongs = await this.searchNetEase(query, { signal });
+        neteaseCandidates = rankNetEaseCandidates(rawSongs, query, 4);
+        if (neteaseCandidates.length > 0) {
+          this.logger?.info?.(
+            `[voice] 网易云曲库命中 ${neteaseCandidates.length} 首候选，优先 id=${neteaseCandidates[0].id} title=${neteaseCandidates[0].title.slice(0, 40)} artist=${(neteaseCandidates[0].artist || '').slice(0, 30)}`,
+          );
+        }
+      } catch (err) {
+        if (err?.code === 'ABORT' || signal?.aborted) throw err || new VoiceError('ABORT', '已取消');
+        this.logger?.warn?.(`[voice] 网易云搜索失败：${errorSnippet(err)}`);
+        if (!lastError) lastError = err;
+      }
+      for (const song of neteaseCandidates.slice(0, 3)) {
+        try {
+          return await this.generateFromNetEase(song, query, key, { workDir, signal, full, profile: activeProfile });
+        } catch (err) {
+          lastError = err;
+          if (err?.code === 'ABORT' || err?.code === 'TIMEOUT') throw err;
+          this.logger?.warn?.(
+            `[voice] 网易云候选 id=${song.id} 生成失败 code=${err?.code || '?'}：${errorSnippet(err)}`,
+          );
+          if (envFailureCodes.includes(err?.code)) throw err;
         }
       }
     } finally {

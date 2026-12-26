@@ -1753,16 +1753,22 @@ export class BigFeiyuBrain {
           const voiceId = result.voiceId || activeVoice?.id || '';
           const voiceLabel = result.voiceLabel || this.voiceLabelFor(activeVoice);
           const specialVoice = voiceId && voiceId !== 'feiyu' && voiceLabel ? `用 ${voiceLabel} ` : '';
+          const source = result.source === 'netease' ? 'netease' : 'bilibili';
+          const actualSong =
+            source === 'netease' && result.title
+              ? truncateText(`${result.title}${result.artist ? ` - ${result.artist}` : ''}`, 60)
+              : song;
+          const sourceNote = source === 'netease' ? '（网易云曲库）' : '';
           const reply = full
-            ? `🎤 全曲唱好啦～大肥鱼${specialVoice}翻唱《${song}》完整版${secs ? `（约 ${formatVoiceDuration(secs)}）` : ''}，快听听看！${cachedHint}`
-            : `🎤 唱好啦～大肥鱼${specialVoice}翻唱《${song}》${secs ? `（约 ${secs} 秒）` : ''}，快听听看！${cachedHint}`;
+            ? `🎤 全曲唱好啦～大肥鱼${specialVoice}翻唱《${actualSong}》完整版${sourceNote}${secs ? `（约 ${formatVoiceDuration(secs)}）` : ''}，快听听看！${cachedHint}`
+            : `🎤 唱好啦～大肥鱼${specialVoice}翻唱《${actualSong}》${sourceNote}${secs ? `（约 ${secs} 秒）` : ''}，快听听看！${cachedHint}`;
           return {
             reply,
             voice: {
-              id: `voice/${result.bvid || 'song'}`,
+              id: `voice/${result.bvid || (result.neteaseId ? `netease-${result.neteaseId}` : 'song')}`,
               name: full
-                ? `大肥鱼全曲翻唱-${truncateText(song, 16)}`
-                : `大肥鱼翻唱-${truncateText(song, 20)}`,
+                ? `大肥鱼全曲翻唱-${truncateText(actualSong, 16)}`
+                : `大肥鱼翻唱-${truncateText(actualSong, 20)}`,
               path: result.path,
               title: result.title || song,
               artist: result.artist || '',
@@ -1776,6 +1782,8 @@ export class BigFeiyuBrain {
               song,
               durationSec: secs,
               bvid: result.bvid || '',
+              source,
+              neteaseId: result.neteaseId || '',
               full: Boolean(full),
               cached: Boolean(result.cached),
               title: result.title || '',
@@ -1790,7 +1798,7 @@ export class BigFeiyuBrain {
           if (code === 'ABORT') return null;
           if (code === 'NOT_FOUND') {
             return {
-              reply: `没找到《${song}》能用的歌曲音频呢…加上歌手名再试试（例如 /唱歌${full ? '全曲' : ''} 雨爱 杨丞琳）？`,
+              reply: `没找到《${song}》能用的歌曲音频呢…加上歌手名或版本名再试试（例如 /唱歌${full ? '全曲' : ''} 雨爱 杨丞琳、/唱歌 雨爱司风版）？`,
               meta: { command: commandName, found: false, song, full, code },
             };
           }
