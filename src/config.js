@@ -271,6 +271,11 @@ export function loadConfig({ env = process.env, rootDir = ROOT_DIR } = {}) {
         rootDir,
         str(env, 'VOICE_INDEX_PATH', path.join('bot/assets/voice/models/feiyu', 'FeiyuVoice-RVC-v1.index')),
       ),
+      modelsDir: path.resolve(
+        rootDir,
+        str(env, 'VOICE_MODELS_DIR', 'bot/assets/voice/models') || 'bot/assets/voice/models',
+      ),
+      defaultVoice: str(env, 'VOICE_DEFAULT_VOICE', 'hanser') || 'hanser',
       pythonPath: voicePython,
       workerScript: path.resolve(rootDir, str(env, 'VOICE_WORKER_SCRIPT', 'scripts/voice/sing_worker.py')),
       dataDir: path.resolve(

@@ -7,7 +7,7 @@
 | `src/config.js` | 解析 `.env`（自带极简解析器）、默认值、列表/数值清洗、占位符检测 | 不依赖 dotenv；只读不抛错，缺失由 `validate*` 报告 |
 | `src/logger.js` | 分级日志、文件追加、密钥脱敏 | 抹掉配置的 API Key/AppSecret、`Bearer xxx`、常见查询参数；适配 QQ SDK 的 Logger |
 | `src/llm/opencode-client.js` | OpenAI 兼容 `/chat/completions` 客户端 | Bearer 鉴权；超时/取消；429/5xx/网络错误指数退避重试；401/404 给出中文排查提示；`x-opencode-session` 会话标识；支持函数工具 `tools` / `tool_choice` / 解析 `tool_calls` / 回传 `assistant.tool_calls` 与 `tool` 消息；`listModels()` |
-| `src/memory/session-store.js` | 每个会话一份 JSON 持久化 | 文件名 `scope_sha256[:20].json`；临时文件 + rename 原子替换；损坏文件回退新会话；字段规范化；保存 `summary` / `lessons` / `speechStyle` / `personaId` / `emojiProfile` / `stats` |
+| `src/memory/session-store.js` | 每个会话一份 JSON 持久化 | 文件名 `scope_sha256[:20].json`；临时文件 + rename 原子替换；损坏文件回退新会话；字段规范化；保存 `summary` / `lessons` / `speechStyle` / `personaId` / `voiceId` / `emojiProfile` / `stats` |
 | `src/memory/chat-archive.js` | 本地聊天归档 | `data/chatlogs/chat-YYYY-MM-DD.jsonl`（北京时间按天）；串行队列追加入站消息与回复；按时间范围读取并容忍损坏行 |
 | `src/memory/memory-analyzer.js` | 每小时记忆分析 + 学习式自我改进 | 读取归档增量 → 按会话汇总 transcript → 模型返回 `{summary, lessons, speechStyle}` → 更新会话文件（speechStyle 仅群聊、只观察群友发言）；`analysis-state.json` 记录上次游标；启动补跑 + 定时器；给推理模型预留 4096 maxTokens |
 | `src/websearch.js` | 联网搜索增强 | `detectWebSearchIntent()` 识别搜索/联网/查最新等关键词；`WebSearchService.search()` 优先 OpenCode Console 托管搜索（`POST /console/api/websearch`，Key 沿用 `OPENCODE_API_KEY`），不可用时自动回退 Bing RSS（`format=rss`，无需额外 Key）；结果清洗/截断/5 分钟缓存；单次超时/取消 |
@@ -17,7 +17,8 @@
 | `src/weather.js` | 天气查询（全球/区县/模糊/联网搜索） | Open-Meteo 当前天气 + 今天/明天/后天三天预报；地名解析多级兜底：Open-Meteo 地理编码（含 +市/区/县/州/盟/旗 等模糊后缀与人口/行政级别置信度评分）↔ OpenStreetMap Nominatim（区县级结构化查询「区, 城市」，如 杭州西湖区→西湖区, 杭州；全球城市/Manhattan/涩谷区等）→ 维基百科联网搜索取坐标 → 必应联网搜索返回摘要；「姜堰→姜堰市」等仅补全「市」不提示，其余模糊匹配附小提示；WMO 中文/emoji、风向、日期星期格式化；10 分钟缓存（含未找到结果短缓存） |
 | `src/wallpaper.js` | `/图图` 清晰壁纸搜索与下载 | 中文标签映射为 Wallhaven 英文 tag（星空→starry sky、赛博朋克→cyberpunk 等）；未收录中文词先查萌娘百科（优先，二次元为主，API 摘要 + HTML 信息框外文名/本名）与维基百科（英文 langlinks + 摘要罗马字，支持 converttitles），提取英文名/日文罗马字（长音 ō→ou 兼容 Wallhaven 标签，短名优先、同长度萌娘百科优先）；精确条目缺失时用两站 `list=search` 模糊搜索候选（只接受标题包含/被包含或摘要命中关键词的候选）再补查条目；两站命中消歧义词时结合关键词上下文先定位实体：解析萌娘百科消歧义列表 + 维基百科上下文搜索/消歧义页链接得候选，再逐一到两站交叉校验上下文命中与译名重合（原神 哥伦比亚→哥伦比娅/Columbina），定位成功后才用于 Wallhaven 多候选查询与百度/必应补充英文变体；24 小时证据/译名缓存，无法定位时跳过 Wallhaven 避免错配；画师名搜索：支持中文、日文假名、英文及多词画师名（如 鬼针草、せんちゃ、藤ちょこ、Mika Pikazo），先走 Pixiv 公开作品搜索找名字精确匹配的 userId（再以必应中文网页搜索 + pixivfind 链接/ID 兜底，如 鬼针草→user 6049901），按其它关键词标签筛选画师 SFW 原创作品（过滤 xRestrict/动图、分辨率不足；猫娘→猫耳/ねこみみ/catgirl 等同义词；过滤 R-18）；知识库解析为 ACG 角色/作品时优先 Wallhaven/百科标签，画师被精确确认时优先返回该画师作品；二次元角色/作品（萌娘/维基解析或含假名/ACG 关键词）在 Wallhaven 无结果时增加 Pixiv 公开标签搜索（Pixiv 搜索来源排在百度/必应之前）；画师已确认时优先复用该画师旧图、不回退同名植物误配；`findImages(keyword,count)` 支持 `/图图N张` 批量（1~10 张，循环调用 findImage 依赖 history 去重，最多 10 张，重复/耗尽即停，返回 results 数组）；多源广度检索：Pixiv 画师（确认后最优先）→ Wallhaven（SFW，先 `atleast=1920x1080` 后 `1280x720`）→ Pixiv 标签（二次元/ACG）→ 百度图片（多查询变体/翻页、修复非法 JSON 转义、按每个查询变体自身关键词过滤标题、按元数据分辨率优先排序）→ 必应图片（strict 过滤与无 adlt 回退）；文件头解析 PNG/JPEG/GIF/WebP/BMP 真实分辨率，优先 1080P+、最低 1280×720 清晰图、≤15MB；每次成功检索保存 `data/image-search/tutu-*.ext` 并写入 `history.json`（URL/SHA-256/关键词/路径），优先跳过已用图片防止重复，候选耗尽才优先复用历史中成功下载过的最久未用图；图片 7 天/100 张清理；候选缓存 5 分钟 |
 | `src/earthquake.js` | `/地震速报` 数据与绘图 | 请求 USGS `summary/all_day.geojson`（2 分钟缓存），按当前时间过滤 24 小时内有效事件并统计总数/M2.5+/M4.5+/M6+/海啸提示/最大震级/TOP5；`buildEarthquakeSvg()` 生成 1200×760 SVG（Natural Earth 110m 陆地轮廓、等距圆柱投影震中气泡按震级着色放大、24 小时逐小时柱状图、统计与 TOP5 面板），懒加载 `sharp` 转 PNG 存 `data/earthquake/` 并清理旧图（24 小时/30 张） |
-| `src/voice.js` | `/唱歌`、`/唱歌全曲` 翻唱语音编排 | B 站 WBI 签名搜索（spi 指纹 + 首页 Cookie + nav wbi_img，`-412` 自动刷新会话重试一次）按标题打分过滤伴奏/翻唱/AI 版/切片，选原曲高音质完整版（候选失败顺延下一个）；`view` 取 cid、`playurl` 取最高码率音频流下载（≤60MB）→ 片段模式（`/唱歌`）：ffmpeg 从约 20% 处截取约 55s 候选窗口，写入缓存键 `<query>|45s|v1`；全曲模式（`/唱歌全曲`，`full=true`）：ffmpeg 不裁剪保留整首，写入独立缓存键 `<query>|full|v1` → 通过 JSON 行协议驱动常驻 Python 工作进程 `scripts/voice/sing_worker.py`（HTDemucs 分离人声/伴奏 → 片段选人声能量最高 45s 段/全曲用完整人声 → rvc-python RVC v2 换 FeiyuVoice 大肥鱼音色 → 对齐原人声 RMS 后按 0.85 伴奏比例混音、峰值归一/淡入淡出）→ ffmpeg 转 24kHz 单声道 PCM + `silk-wasm` 编码 SILK → 原子写入 `data/voice/cache/<hash>.silk` 与元数据 JSON（含 `full`/时长）；同曲对应模式命中缓存秒发；全局串行锁 + 子进程超时（片段默认 240s、全曲默认 420s）/崩溃重启/进程树清理；按错误码区分禁用/未就绪/找不到/超时/生成失败 |
+| `src/voice.js` | `/唱歌`、`/唱歌全曲` 翻唱语音编排（多音色） | B 站 WBI 签名搜索（spi 指纹 + 首页 Cookie + nav wbi_img，`-412` 自动刷新会话重试一次）按标题打分过滤伴奏/翻唱/AI 版/切片，选原曲高音质完整版（候选失败顺延下一个）；`view` 取 cid、`playurl` 取最高码率音频流下载（≤60MB）→ 片段模式（`/唱歌`）：ffmpeg 从约 20% 处截取约 55s 候选窗口，缓存键 `<query>|45s|v1|voice=<音色id>`；全曲模式（`/唱歌全曲`，`full=true`）：ffmpeg 不裁剪保留整首，独立缓存键 `<query>|full|v1|voice=<音色id>` → 通过 JSON 行协议驱动常驻 Python 工作进程 `scripts/voice/sing_worker.py`（HTDemucs 分离人声/伴奏 → 片段选人声能量最高 45s 段/全曲用完整人声 → rvc-python RVC v2 换当前音色：默认 hanser，可切 feiyu；同一 worker 只加载一个音色，切换音色时杀旧 worker 重启 → 对齐原人声 RMS 后按 0.85 伴奏比例混音、峰值归一/淡入淡出）→ ffmpeg 转 24kHz 单声道 PCM + `silk-wasm` 编码 SILK → 原子写入 `data/voice/cache/<hash>.silk` 与元数据 JSON（含 `full`/`voiceId`/`voiceName`/时长）；同曲同音色同模式命中缓存秒发；默认音色：`data/voice/state.json` 持久化覆盖 > `VOICE_DEFAULT_VOICE`（默认 hanser，缺模型回退 feiyu）> 第一个可用音色；全局串行锁 + 子进程超时（片段默认 240s、全曲默认 420s）/崩溃重启/进程树清理；按错误码区分禁用/未就绪/找不到/超时/生成失败 |
+| `src/voice-profiles.js` | 唱歌音色扫描/匹配 | 扫描 `VOICE_MODELS_DIR` 子目录（每个目录找 `.pth` 与可选 `.index`，按目录名生成音色 id；feiyu 兼容旧 `VOICE_MODEL_PATH`/`VOICE_INDEX_PATH`）；内置 feiyu（大肥鱼）/hanser 显示名与别名；`matchVoiceProfile` 支持 id/显示名/别名与简短包含匹配 |
 | `src/stickers/sticker-store.js` | 本地表情包目录（多套组）与检索 | 扫描 `STICKER_DIR` 下各子目录 `catalog.json`（也兼容单目录）；按当前人设 `defaultPack`（大肥鱼 286 / 哈基米 188）严格作为首选套组，再做套组/情绪/同义词/标签/场景/语境评分；避开最近用过的；普通关键词只从当前默认套组挑，聊天语境/回复中的旧套组或旧人设自称不会混入其它套组；只有关键词明确命中其它套组（大肥鱼、GPT娘双人、电棍 Otto、超时空辉夜姬、哈基米、奶龙/奶蛙、维维/张维为 VV、瑞了么/瑞幸）才切到对应套组（286 / 36 / 33 / 617 / 188 / 1494 / 433 / 87 张）；`pickMany(query, count, { strictQuery })` 批量挑不重复表情（1~30），带具体关键词时严格只取命中项 |
 | `src/persona.js` | 多预设人设读取与切换 | 默认 `PERSONA_FILE`（大肥鱼），扫描 `bot/persona/*.md` 生成可选人设（跳过 NOTICE/README，支持 `aliases`/`default_stickers`/`avatar`/`style_mode`）；按 mtime 热加载；`getById`/`resolvePreset` 只读解析供按群覆盖；私聊/CLI 切换写入 `data/persona-state.json`（全局默认）并同步 `data/active-avatar.png`，跨重启生效 |
 | `src/brain.js` | 平台无关的业务核心 | 会话串行锁 → 访问控制/指令 → 触发判定 → 上下文压缩 → system prompt →（命中搜索关键词时走工具调用式联网搜索循环）→ 模型 → 解析 `[NO_REPLY]` → 保存历史 |
@@ -30,7 +31,7 @@
 | `scripts/chat-cli.js` | 本地终端聊天 | 仅需 LLM 配置；用 `platform:'cli'` 免 QQ 凭证/白名单 |
 | `scripts/analyze-memory.js` | 手动记忆分析 | `npm run analyze-memory -- --hours N`：立即分析最近 N 小时归档，不推进定时器游标 |
 | `scripts/fetch-nekowhale-stickers.mjs` | 下载本地表情包 | 拉取/刷新 `catalog.json`，按 SHA-1 前缀与字节数校验下载 322 张 GIF 到 `bot/assets/stickers/nekowhale/gif/` |
-| `scripts/setup-voice.ps1` / `scripts/fetch-voice-assets.mjs` / `scripts/voice/sing_worker.py` | `/唱歌` 环境与推理工作进程 | setup 脚本创建 `runtime/voice-venv`（复用基础 Python CUDA torch 或装 cu121 wheel）并调用 fetch 脚本下载 FeiyuVoice-RVC v2 权重/索引（SHA-256 校验）与 HuBERT/RMVPE 基础模型到 gitignored 目录；sing_worker 常驻 stdin/stdout JSON 行协议，stdout 协议与 stderr 日志隔离，加载一次模型后连续处理任务 |
+| `scripts/setup-voice.ps1` / `scripts/fetch-voice-assets.mjs` / `scripts/voice/sing_worker.py` | `/唱歌` 环境与推理工作进程 | setup 脚本创建 `runtime/voice-venv`（复用基础 Python CUDA torch 或装 cu121 wheel）并调用 fetch 脚本下载 FeiyuVoice-RVC v2 权重/索引、hanser 声线（`Ranzee/SilverWolf` zip 解压为 `hanser.pth`/`hanser.index`，个人本地非商用）与 HuBERT/RMVPE 基础模型到 gitignored 目录（全部 SHA-256 校验）；sing_worker 常驻 stdin/stdout JSON 行协议，stdout 协议与 stderr 日志隔离，加载一次模型后连续处理任务（音色由 `--model-path/--index-path` 启动参数决定） |
 
 ## 一条消息的处理流程
 
@@ -47,7 +48,7 @@
    ├─ 2. 访问控制：isAllowed() / isOwner()
    │      私聊：open 或 OWNER_OPENID 或 QQ_C2C_ALLOWLIST
    │      群聊：open 或 QQ_GROUP_ALLOWLIST
-   ├─ 3. /菜单 /learn /lessons /reset /ping /status /贴吧笑话 /今日新闻 /今日核爆 /修改人设 /频率 /表情（含 /表情N张 批量原图）/ /瑞了么（随机/批量瑞了么套组）/ /图图（含 /图图N张 批量原图）/ /唱歌 歌名 /唱歌全曲 歌名
+   ├─ 3. /菜单 /learn /lessons /reset /ping /status /贴吧笑话 /今日新闻 /今日核爆 /修改人设 /音色 /频率 /表情（含 /表情N张 批量原图）/ /瑞了么（随机/批量瑞了么套组）/ /图图（含 /图图N张 批量原图）/ /唱歌 歌名 /唱歌全曲 歌名
    │      （/learn /lessons 与群 /reset 仅主人；/贴吧笑话 用独立系统提示词生成贴吧抽象段子；
    │       /今日新闻、/今日核爆 先由 NewsFetcher 抓取真实 RSS 新闻，再让模型改写并附来源；
    │       /天气 城市名 由 WeatherFetcher 多级解析地名（区县级/Nominatim、模糊匹配、维基/必应联网搜索）并查当前+三天天气后直接格式化回复（不调用模型）；
@@ -55,7 +56,8 @@
    │       /地震速报 由 EarthquakeReporter 拉取 USGS 近24小时地震（2分钟缓存）、统计并绘制 1200×760 震中分布+逐小时柱状图 PNG 到 data/earthquake/，返回文字摘要 + image 富媒体发送；
    │       /表情N张 批量挑 1~30 张（最多 30）→ 返回 stickers 原图数组 → 运行时逐张以原文件 msg_type=7 发送（官方协议不支持一条消息多张原图）；/瑞了么（别名 /瑞了吗 /瑞幸 /ruileme）把关键词映射为「瑞了么 [N张] [关键词]」复用同一套表情检索/批量原图发送逻辑；
    │       /图图N张 关键词（1~10 张）批量调用 findImages 逐张找不同图 → 返回 images 原图数组 → 运行时逐张以 msg_type=7 发送并在日志记录批量图片完成；
-   │       /唱歌 歌名（别名 /点歌 /翻唱 /sing）与 /唱歌 全曲 歌名、/唱歌全曲 歌名（别名 /唱歌完整版 /唱歌整首 /singfull，也兼容无空格）由 VoiceService 调 B 站搜索下载原曲：片段模式 ffmpeg 裁剪候选段/全曲模式不截断整首 → 常驻 Python 进程（HTDemucs+RVC FeiyuVoice 大肥鱼换声+混音）→ silk-wasm 编码并缓存到 data/voice/cache/（片段与全曲独立缓存键）；返回 { reply, voice }，运行时先发提示文本再用 sendReplyVoice 以 msg_type=7 发送 SILK 语音；
+   │       /唱歌 歌名（别名 /点歌 /翻唱 /sing）与 /唱歌 全曲 歌名、/唱歌全曲 歌名（别名 /唱歌完整版 /唱歌整首 /singfull，也兼容无空格）由 VoiceService 调 B 站搜索下载原曲：片段模式 ffmpeg 裁剪候选段/全曲模式不截断整首 → 常驻 Python 进程（HTDemucs+RVC 换当前唱歌音色：默认 hanser，可切 feiyu 大肥鱼+混音）→ silk-wasm 编码并缓存到 data/voice/cache/（片段/全曲/音色均独立缓存键）；返回 { reply, voice }，运行时先发提示文本再用 sendReplyVoice 以 msg_type=7 发送 SILK 语音；
+   │       /音色（/切换音色 /修改音色 /声线 /voice）查看/切换唱歌音色：列出当前生效/全局默认/可用音色；私聊/CLI 修改全局默认（data/voice/state.json，持久化）；群内只写该群会话 voiceId，/音色 跟随全局 清除本群覆盖；仅主人可改；
    │       /修改人设（/切换人设）仅主人可切换：私聊/CLI 修改全局默认人设（data/persona-state.json，联动默认表情包与本地头像）；群内只写该群会话的 personaId（按群分别生效，/切换人设 跟随全局 清除本群覆盖）；「拟人（群友口吻）」人设（style_mode=mimic_group）按本群 speechStyle 模仿群友集体口吻，不串群、不冒充具体群友，不清记忆；
    │       /频率 所有群成员均可调节，按群写入 session.activityLevel）
    ├─ 4. 入站消息写入本地聊天归档（platform != cli）；追加本轮 user 消息（带身份标签）
@@ -122,8 +124,9 @@
   主人可用 `/learn <内容>` 手动添加经验、`/lessons` 查看；关闭该开关后不注入、不更新经验与 speechStyle、`/learn` 拒绝。
 - **按群人设**：`session.personaId` 保存群内 `/切换人设` 的单群覆盖；解析时 `PersonaStore.getById()` 只读对应预设、不改全局状态/头像；
   未设置时跟随 `data/persona-state.json` 的全局默认；私聊/CLI 始终用全局默认。`style_mode: mimic_group` 的人设（`bot/persona/niren.md`）在群聊读取本群画像，私聊只用自然口语提示。
-- **清除**：`/reset` 清空 `messages`、`summary`、`chimeTimes`、`recentStickers`、`stats`，**保留 `lessons`、`speechStyle`、`personaId`、`emojiProfile` 与 `activityLevel`**；删除 `data/sessions/` 对应文件等价（需先停进程）；
-  需要彻底遗忘可同时删除该会话的 `lessons` / `speechStyle` / `emojiProfile` 字段或整个文件。
+- **清除**：`/reset` 清空 `messages`、`summary`、`chimeTimes`、`recentStickers`、`stats`，**保留 `lessons`、`speechStyle`、`personaId`、`voiceId`、`emojiProfile` 与 `activityLevel`**；删除 `data/sessions/` 对应文件等价（需先停进程）；
+  需要彻底遗忘可同时删除该会话的 `lessons` / `speechStyle` / `voiceId` / `emojiProfile` 字段或整个文件。
+- **按群唱歌音色**：`session.voiceId` 保存群内 `/音色` 的单群覆盖；解析时优先本群覆盖，否则用 `VoiceService.getDefaultProfile()`（`data/voice/state.json` 全局默认 > `VOICE_DEFAULT_VOICE`（默认 hanser）> feiyu > 第一个可用音色）；`/唱歌`/`/唱歌全曲` 把生效音色传给 `VoiceService.sing()`，缓存键含音色 id 防止串音色；`/音色` 命令仅主人可改（查看不限）。
 
 ## 联网搜索 / Think 搜索（工具调用式）
 
@@ -224,6 +227,8 @@
 | `test/qq-event.test.js` | SDK 事件字段映射、@ 判定、附件、机器人标记、不支持类型 |
 | `test/qq-send.test.js` | 文本分片发送、被动降级、限制、截断标记；表情包被动/降级/限额发送；`sendReplyStickers` 逐张原图批量发送、间隔、失败继续与无主动权限提前停止；`sendReplyVoice` 语音被动/限额/降级/失败 |
 | `test/voice.test.js` | B 站时长解析/标题清理/候选排序（过滤伴奏翻唱切片等）/裁剪起点/缓存键；WBI 指纹 Cookie 与签名搜索；VoiceService 搜索→下载→换声→SILK 缓存完整流程、重复命中缓存、首个候选失败切换下一个、无结果/环境缺失/换声失败错误码；`/唱歌全曲` full 模式整首不裁剪（prepareAudio start=0/window=0、worker job.full=true）、片段/全曲缓存键独立、全曲再次点歌命中缓存 |
+| `test/voice-profiles.test.js` | 音色目录扫描（feiyu/hanser/自定义、忽略空目录）、别名匹配、缓存键含音色、默认 hanser/缺省回退 feiyu、全局音色切换持久化与恢复默认、同音色复用 worker/切换音色杀旧 worker、按音色分别缓存与传参 |
+| `test/brain-voice.test.js` | `/音色` 指令解析/列表/群内切换（仅主人、群覆盖、跟随全局）/私聊改全局默认/恢复默认/未知音色；`/唱歌`、`/唱歌全曲` 按本群覆盖或全局音色传参及文案；`/status` 显示当前音色；VOICE_ENABLED=false 提示 |
 | `test/brain.test.js` | 私聊/群聊/别名/@、chime random/llm、冷却/上限/最短长度、`/频率` 六档（含新增极低档）与自动接话联动、`/菜单`、`/贴吧笑话`、`/今日新闻`、`/今日核爆 [关键词]`、`/天气`（城市查询/别名/用法/找不到/接口失败/群聊可用）、`/图图`（关键词/批量N张1~10/别名/用法/未找到/失败容错）、`/唱歌`（无歌名用法/成功返回文本+voice/缓存提示/功能关闭/找不到/未就绪/超时/其他错误/不进会话）/别名 `/点歌`、`/唱歌全曲`（解析含无空格与别名、用法、full=true 调用与完整版文案/时长、`/唱歌 全曲` 等价、片段仍保持 full=false、菜单与状态）、`/地震速报`（摘要/图片/别名/失败容错）、`/修改人设`（哈基米/默认/权限/持久化/默认表情包与本地头像联动，按群切换到拟人/跟随全局/其他群与私聊隔离/风格画像注入）、自然语言找图分流到 `/图图`、联网搜索关键词检测/工具循环/上限收尾/DSML 清理、`/表情N张` 批量原图数组/数量上限/关键词严格匹配、`/瑞了么` 随机/别名/批量原图、`[NO_REPLY]`、摘要、指令、归档、`/learn`、`/表情`（含哈基米/大肥鱼/电棍/超时空辉夜姬/奶龙/维维/瑞了么套组）与 `[表情:关键词]` 挑图、错误提示限频、CLI、并发串行 |
 
 后续如果平台字段或 SDK 行为变化，优先补对应离线用例，再用 `npm run doctor -- --online` 与真实机器人冒烟。

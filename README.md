@@ -40,9 +40,9 @@
 | 今日新闻 / 今日核爆 | `/今日新闻` 自动抓一条当天有点热度的新闻并用鱼鱼口吻分享；`/今日核爆 [关键词]` 抓一条 AI 进展新闻（可带关键词检索，如 `/今日核爆 OpenAI`、`/今日核爆 机器人`），用「新智元 / 核弹瘫坐」的夸张整活风格改写并附真实来源 |
 | 天气查询 | `/天气 城市名`（也支持 `/weather`、`/查天气`）支持**全球城市与区县级**（如 `/天气 杭州西湖区`、`/天气 北京朝阳区`、`/天气 东京涩谷区`、`/天气 纽约曼哈顿`）：Open-Meteo 当前天气 + 今天/明天/后天三天预报（日期/星期、温度范围、降水概率），地名通过 Open-Meteo + OpenStreetMap Nominatim 结构化查询（`杭州西湖区 → 西湖区, 杭州`）；支持模糊匹配（`姜堰 → 姜堰市` 不提示，`姜堰 → 姜堰区`、`浦东 → 浦东新区`、`杭州西湖区 → 西湖区` 等会给小提示）；仍找不到城市时**立即联网搜索**（维基百科搜索坐标定位后继续查天气，或必应搜索结果摘要回复），带 10 分钟缓存 |
 | 图图（高清壁纸搜索） | `/图图 关键词`（也支持 `/tutu`、`/找图`、`/壁纸`）联网搜索并推送一张**清晰壁纸图**：优先 **Wallhaven**（SFW；中文标签先映射为英文 tag，如 `星空→starry sky`、`赛博朋克→cyberpunk`、`猫娘→catgirl`、`原神→Genshin Impact`；未收录的中文角色/作品名会联网查 **萌娘百科（优先，二次元为主）** 与 **维基百科**，两站条目交叉校验后再取英文名/日文罗马字（带 24 小时缓存）；关键词里的中文词还会识别 **Pixiv 画师名**（通过必应中文网页搜索核实精确画师账号，如 `鬼针草`），命中后直接取该画师 SFW 高清作品并按关键词里的其它标签筛选（如 `鬼针草 猫娘` 找画师鬼针草笔下带猫耳/猫娘标签的作品，不再误回同名植物图）；支持 `/图图N张 关键词`（也支持 `/图图 N张 关键词`、`/找图N张`、`/壁纸N张`、`/tutuN张`，N=1~10）一次发送多张不同图片（循环检索并避开本次已选图，逐张原图发送）；遇到消歧义词会用关键词里的上下文（如 `原神 哥伦比亚`）定位到「哥伦比娅 / Columbina」再搜索，而不是误用国家 Colombia；译名用于 Wallhaven 搜索并补充百度/必应英文查询变体；仍查不到译名/无法定位才跳过 Wallhaven 避免标签错配）；无结果/下载失败回退**百度图片**（多次查询变体、多页、宽松 JSON 修复、按标题过滤不相关图）与**必应图片搜索**（strict + 无过滤多次回退）；清晰度优先 1080P+，找不到时接受 **720P 清晰图（≥1280×720）**，拒绝缩略图，≤15MB，按文件头解析真实分辨率后通过 QQ 官方富媒体接口发出；**每次检索成功都会保存图片与 `data/image-search/history.json` 检索记录，后续优先避开已发过的图（URL/SHA-256）防止重复**，候选耗尽时才优先复用历史中成功下载过的最久未用图；回复带来源页面链接。**模糊匹配强化**：萌娘百科/维基百科精确条目缺失时会用两站 `list=search` 搜索候选补全译名；日文假名/英文/中文画师名（如 `せんちゃ`、`Mika Pikazo`、`鬼针草`）会先经 Pixiv 公开作品搜索 + 资料页精确校验，确认画师后优先返回该画师 SFW 作品；二次元角色/作品在 Wallhaven 无结果时先走 Pixiv 公开标签搜索再回退百度/必应（如 `/图图 せんちゃ`、`/图图10张 せんちゃ` 会得到画师 せんちゃ 的 Pixiv 作品） |
-| 翻唱语音（/唱歌、/唱歌全曲） | `/唱歌 <歌名> [歌手]`（别名 `/点歌`、`/翻唱`、`/sing`）翻唱约 45 秒副歌；`/唱歌全曲 <歌名> [歌手]`（别名 `/唱歌完整版`、`/唱歌整首`、`/singfull`，也支持 `/唱歌 全曲 歌名`、`/唱歌全曲歌名`）翻唱**整首完整版不截断**（实测《雨爱》全曲 4 分 22 秒约 32 秒生成，约 1.1MB SILK）。流程：按歌名用 B 站 WBI 搜索原曲音频（自动避开伴奏/翻唱/AI 版/切片）→ 片段模式截取约 20% 处候选段/全曲模式保留整首 → **HTDemucs** 分离人声/伴奏 → 片段选人声能量最高副歌段/全曲用完整人声 → **RVC v2** 换成大肥鱼声线（FeiyuVoice-RVC v2，RMVPE、pitch 0、index 0.3、protect 0.33）→ 对齐音量混回伴奏 → 用 ffmpeg + `silk-wasm` 编码为 24kHz SILK，通过 QQ 官方语音消息发出；片段与全曲使用独立缓存键，同曲后续直接命中 `data/voice/cache/` 缓存秒发；模型权重/缓存均 gitignore，仅限个人非商业使用（详见 [`bot/assets/voice/ATTRIBUTION.md`](bot/assets/voice/ATTRIBUTION.md)） |
+| 翻唱语音（/唱歌、/唱歌全曲、/音色） | `/唱歌 <歌名> [歌手]`（别名 `/点歌`、`/翻唱`、`/sing`）翻唱约 45 秒副歌；`/唱歌全曲 <歌名> [歌手]`（别名 `/唱歌完整版`、`/唱歌整首`、`/singfull`，也支持 `/唱歌 全曲 歌名`、`/唱歌全曲歌名`）翻唱**整首完整版不截断**（实测《雨爱》全曲 4 分 22 秒约 32 秒生成，约 1.1MB SILK）。流程：按歌名用 B 站 WBI 搜索原曲音频（自动避开伴奏/翻唱/AI 版/切片）→ 片段模式截取约 20% 处候选段/全曲模式保留整首 → **HTDemucs** 分离人声/伴奏 → 片段选人声能量最高副歌段/全曲用完整人声 → **RVC v2** 换成当前唱歌音色（**默认 hanser 声线**，可 `/音色 大肥鱼` 切回 FeiyuVoice-RVC v2；RMVPE、pitch 0、index 0.3、protect 0.33）→ 对齐音量混回伴奏 → 用 ffmpeg + `silk-wasm` 编码为 24kHz SILK，通过 QQ 官方语音消息发出；缓存键含音色，片段/全曲/不同音色各自独立，同曲同音色后续直接命中 `data/voice/cache/` 缓存秒发；`/音色`（`/切换音色`）查看/切换唱歌音色：私聊改全局默认（持久化到 `data/voice/state.json`），群里只写该群会话 `voiceId`，`/音色 跟随全局` 清除本群覆盖，`/音色 恢复默认` 还原默认；`models/<音色id>/` 下放 `.pth`（+可选 `.index`）会自动发现新音色。模型权重/缓存均 gitignore，仅限个人非商业使用（hanser 声线为第三方粉丝二创、未获本人授权，仅本地自用；详见 [`bot/assets/voice/ATTRIBUTION.md`](bot/assets/voice/ATTRIBUTION.md)） |
 | 地震速报（/地震速报） | `/地震速报`（也支持 `/地震`、`/地震信息`、`/earthquake`、`/quake`）实时拉取 **USGS 过去 24 小时全球地震**数据，按北京时间统计总数、M2.5+/M4.5+/M6+ 次数、最大震级与 TOP5 地震（地点/震级/深度/时间）；使用 **sharp** 在本地绘制 `1200×760` 地震速报图（Natural Earth 世界陆地轮廓 + 震中分布气泡图 + 逐小时地震次数柱状图 + 统计面板）并推送图片与文字摘要；USGS 数据做 2 分钟缓存，绘图保存到 `data/earthquake/`（自动清理旧图，不随 Git 提交） |
-| 指令 | `/id` `/help` `/菜单` `/ping` `/status` `/reset` `/learn` `/lessons` `/表情 [N张] [关键词]` `/瑞了么 [N张] [关键词]` `/贴吧笑话 [主题]` `/今日新闻` `/今日核爆 [关键词]` `/天气 [城市名]` `/图图 [关键词]` `/唱歌 [歌名]` `/唱歌全曲 [歌名]` `/地震速报` `/修改人设 [人设名]`（`/切换人设`） `/频率 [档位]` |
+| 指令 | `/id` `/help` `/菜单` `/ping` `/status` `/reset` `/learn` `/lessons` `/表情 [N张] [关键词]` `/瑞了么 [N张] [关键词]` `/贴吧笑话 [主题]` `/今日新闻` `/今日核爆 [关键词]` `/天气 [城市名]` `/图图 [关键词]` `/唱歌 [歌名]` `/唱歌全曲 [歌名]` `/音色 [音色名]` `/地震速报` `/修改人设 [人设名]`（`/切换人设`） `/频率 [档位]` |
 | 本地工具 | `npm run doctor`（体检 + `--online` 真连测试）；`npm run chat`（终端里直接和大肥鱼聊天，不需要 QQ 凭证）；`node scripts/fetch-nekowhale-stickers.mjs`（下载大肥鱼表情包） |
 | 安全 | 私聊/群聊白名单（默认关闭陌生人）；日志密钥脱敏；`.env` / `data/` / `logs/` / 大体积素材全部 gitignore |
 
@@ -61,13 +61,13 @@ QQ 官方开放平台（WebSocket / Webhook 事件）
    ▼
 MyBigFeiyu（Node.js）
    ├─ 访问控制：/id、/help、/菜单 免鉴权；其余按白名单 / 主人
-   ├─ 指令：/reset、/ping、/status、/learn、/lessons、/表情、/瑞了么、/贴吧笑话、/今日新闻、/今日核爆、/天气、/图图（含 /图图N张 1~10 张批量）、/唱歌、/地震速报、/修改人设、/频率
+   ├─ 指令：/reset、/ping、/status、/learn、/lessons、/表情、/瑞了么、/贴吧笑话、/今日新闻、/今日核爆、/天气、/图图（含 /图图N张 1~10 张批量）、/唱歌、/唱歌全曲、/音色、/地震速报、/修改人设、/频率
    ├─ 触发：@ / 叫名字 / random 或 llm 自动接话（冷却 + 每 3 小时上限）
    ├─ 记忆：data/sessions/*.json；超过上限自动生成长期摘要
    ├─ 聊天归档：data/chatlogs/chat-YYYY-MM-DD.jsonl（所有放行会话入站 + 回复）
    ├─ 每小时分析：MemoryAnalyzer 定时读新归档 → 更新摘要 + 经验笔记（学习式自我改进）
    ├─ 表情包：StickerStore 扫描本地 3174 张套组目录 → 按当前人设默认套组/关键词/[表情:关键词] 检索（避开最近用过）；/表情N张、/瑞了么 批量挑选多张原图逐张发送
-   ├─ 翻唱语音：VoiceService（B 站 WBI 搜索原曲 → /唱歌 45 秒副歌片段或 /唱歌全曲 整首不截断 → HTDemucs 分离 → RVC FeiyuVoice 换声 → 混音 → SILK 编码）→ 独立缓存 data/voice/cache/ → sendReplyVoice 以官方语音消息发送
+   ├─ 翻唱语音：VoiceService（B 站 WBI 搜索原曲 → /唱歌 45 秒副歌片段或 /唱歌全曲 整首不截断 → HTDemucs 分离 → RVC 换声当前音色：默认 hanser，可切大肥鱼 → 混音 → SILK 编码）→ 按音色独立缓存 data/voice/cache/ → sendReplyVoice 以官方语音消息发送
    ├─ 人设：bot/persona/<当前人设>.md（默认 dafeiyu.md；/修改人设 同步默认表情套组与本地形象）+ 本轮运行信息 + 记忆摘要 + 经验笔记
    └─ 模型：OpenCode API（OpenAI 兼容 /chat/completions，自备 Key）
    │
@@ -99,8 +99,8 @@ node scripts/fetch-nekowhale-stickers.mjs
 # 维维/张维为/VV表情包 433 张：媒体文件需本地收集/备份到 bot/assets/stickers/weiwei/media/（不随 Git 提交）
 # 瑞了么/瑞幸联动表情包 87 张：已从 B站 BV1TYycz1Eq3 提取到 bot/assets/stickers/ruileme/media/（不随 Git 提交）
 
-# 2.6（可选）准备 /唱歌 大肥鱼翻唱语音：需要 Python 3.10 + CUDA 显卡（推荐）+ ffmpeg
-#     先确认 Python 已安装 CUDA 版 torch/torchaudio；脚本会创建 runtime/voice-venv 并下载约 460MB 模型
+# 2.6（可选）准备 /唱歌 大肥鱼/hanser 翻唱语音：需要 Python 3.10 + CUDA 显卡（推荐）+ ffmpeg
+#     先确认 Python 已安装 CUDA 版 torch/torchaudio；脚本会创建 runtime/voice-venv 并下载约 640MB 模型（含 hanser 声线）
 powershell -ExecutionPolicy Bypass -File scripts\setup-voice.ps1 -BasePython "python"
 #     没有 NVIDIA 显卡/暂时不想用：在 .env 设 VOICE_ENABLED=false 即可（/唱歌 会提示未开启）
 #     只想手动下载模型/基础模型：node scripts/fetch-voice-assets.mjs --base-model-dir runtime\voice-venv\Lib\site-packages\rvc_python\base_model
@@ -173,7 +173,9 @@ npm start
 | `STICKER_ENABLED` / `STICKER_DIR` | `true` / `bot/assets/stickers` | 是否启用本地表情包，以及根目录（自动扫描各套组子目录的 `catalog.json`：`nekowhale/`、`otto/`、`kaguya/`；也可直接指向单个套组目录） |
 | `STICKER_MAX_RECENT` | `8` | 每个会话记住最近用过的表情数量，避免连续重复 |
 | `VOICE_ENABLED` | `true` | 是否启用 `/唱歌` 翻唱语音；关闭后指令提示功能未开启 |
-| `VOICE_MODEL_PATH` / `VOICE_INDEX_PATH` | `bot/assets/voice/models/feiyu/FeiyuVoice-RVC-v2.pth` / `...-v1.index` | 大肥鱼 RVC 声库权重与索引（约 87MB，不随 Git 提交；`scripts/fetch-voice-assets.mjs` 下载） |
+| `VOICE_MODEL_PATH` / `VOICE_INDEX_PATH` | `bot/assets/voice/models/feiyu/FeiyuVoice-RVC-v2.pth` / `...-v1.index` | 大肥鱼（feiyu）RVC 声库权重与索引（约 87MB，不随 Git 提交；`scripts/fetch-voice-assets.mjs` 下载） |
+| `VOICE_MODELS_DIR` | `bot/assets/voice/models` | 多音色模型目录：子目录名即音色 id（如 `feiyu/`、`hanser/`），每个目录放一个 `.pth`（可选 `.index`）自动成为 `/音色` 可切换音色 |
+| `VOICE_DEFAULT_VOICE` | `hanser` | 默认唱歌音色：`hanser`（hanser 声线，未安装时自动回退 `feiyu`）或 `feiyu`；`/音色` 切换结果持久化到 `data/voice/state.json` 并优先于该配置 |
 | `VOICE_PYTHON` / `VOICE_WORKER_SCRIPT` | `runtime/voice-venv/Scripts/python.exe` / `scripts/voice/sing_worker.py` | 隔离 Python 推理环境与工作进程脚本（`scripts/setup-voice.ps1` 安装） |
 | `VOICE_DATA_DIR` | `data/voice` | 翻唱 SILK 缓存与临时工作目录（gitignore） |
 | `VOICE_DEVICE` / `VOICE_MAX_SECONDS` / `VOICE_TIMEOUT_MS` | `cuda:0` / `45` / `240000` | 推理设备、`/唱歌` 片段最长秒数（10~60；`/唱歌全曲` 不受此限制）与片段超时毫秒 |
@@ -194,7 +196,7 @@ npm start
 | `/菜单`（或 `/menu`） | 列出所有 `/xxx` 指令及简要介绍（基础/群聊/记忆分组） | 任何人 |
 | `/ping` | 返回 `pong 🐟` | 放行的会话 |
 | `/status` | 显示会话类型、模型、上下文条数、摘要长度、经验笔记数量与归档/分析开关 | 放行的会话 |
-| `/reset` | 清空当前会话上下文 + 记忆摘要（**保留经验笔记与群活跃度档位**） | 私聊：放行用户；群聊：仅主人 |
+| `/reset` | 清空当前会话上下文 + 记忆摘要（**保留经验笔记、群活跃度档位、唱歌音色设置**） | 私聊：放行用户；群聊：仅主人 |
 | `/learn <内容>` | 教鱼鱼一条本会话的相处偏好，写入经验笔记 | 仅主人 |
 | `/lessons` | 查看本会话当前的经验笔记 | 仅主人 |
 | `/表情 [关键词]`（或 `/sticker`） | 直接让鱼鱼发一张表情包：普通关键词默认只从**当前人设的默认表情套组**挑（大肥鱼人设→大肥鱼 286 张，如 `/表情 摸鱼`、`/sticker 开心`；哈基米人设→哈基米 188 张，如 `/表情 可爱`、`/表情 犯困`），不带关键词随机一张；**聊天语境/旧人设自称（如已经切到哈基米但有人提到「大肥鱼」）不会抢走当前默认套组**，避免切换人设后表情包没跟着切。要换套组需在关键词里明确写套组名：带 **`哈基米` / `hachimi` / `Gemini娘` / `Gemini` / `猫娘` / `猫猫` / `紫猫`** 时从 188 张哈基米表情里挑；带 **`大肥鱼` / `鱼鱼` / `肥鱼`** 时从 286 张大肥鱼表情里挑；带 **`GPT娘` / `GPT` / `ChatGPT` / `OpenAI` / `白龙` / `双人`** 时从 36 张双人表情里挑（如 `/表情 GPT娘 比心`）；带 **`电棍` / `Otto` / `稳健棍` / `吉吉国王` / `侯国玉`** 时从 33 张电棍表情里挑（如 `/表情 电棍 急眼`、`/表情 电棍 红温`）；带 **`超时空辉夜姬` / `辉夜姬` / `超かぐや姫` / `kaguya`** 时从 617 张辉夜姬表情里挑（如 `/表情 超时空辉夜姬 可爱`、`/表情 辉夜姬 贴贴`）；带 **`奶龙` / `乃龙` / `奶蛙` / `小奶龙` / `Naiwa` / `Nailong`** 时从海量奶龙/奶蛙表情套组里挑（如 `/表情 奶龙 大笑`、`/表情 奶龙 无语`、`/表情 奶蛙 捧腹`、`/表情 奶龙`）；带 **`维维` / `VV` / `维为` / `张维为` / `张维维`** 时从 433 张维维/VV 语录表情里挑（如 `/表情 维维 自信`、`/表情 VV 迎头痛击`、`/表情 张维为 震撼`、`/表情 维维`）；带 **`瑞了么` / `瑞了吗` / `瑞幸` / `ruileme` / `ruilema`** 时从 87 张瑞了么表情里挑（如 `/表情 瑞了么`、`/表情 瑞了么 原神`） | 放行的会话 |
@@ -205,8 +207,9 @@ npm start
 | `/瑞了么 [N张] [关键词]`（或 `/瑞了吗`、`/瑞幸`、`/ruileme`、`/瑞了么5张`） | 从「瑞了么」瑞幸联动表情包合集（87 张）发图：`/瑞了么` 随机发一张；`/瑞了么 原神` 按套组内标签/关键词挑；`/瑞了么 5张` 或 `/瑞了么5张` 逐张发最多 30 张原图（与原图批量逻辑一致，N=1~30）；也可 `/表情 瑞了么 [关键词]`、`/表情N张 瑞了么`。该套组不会被普通聊天语境抢用，需通过本指令或显式套组名触发 | 放行的会话 |
 | `/天气 <城市名>`（或 `/weather`、`/查天气`） | 查询**全球城市/区县级**当前天气与未来三天预报：显示当前日期（月日+星期）、天气现象/图标、当前气温与体感温度、湿度、风向风速、当前降水，以及**今天、明天、后天**三天的日期/星期、天气、最低~最高温、降水概率。**智能地名匹配**：① 支持区县级结构化查询（`杭州西湖区`、`北京朝阳区`、`东京涩谷区`、`纽约曼哈顿`、`巴黎第五区` 等）；② 模糊匹配（`姜堰` 可自动匹配 `姜堰市` 且不提示，匹配到 `姜堰区` / `浦东新区` / `西湖区` 等会附「（小提示：已按「…」自动匹配）」）；③ 仍找不到时**立即联网搜索**：先用维基百科搜索定位坐标再查天气，失败则用必应联网搜索返回结果摘要；数据来自 Open-Meteo（免密钥，10 分钟缓存，失败有友好提示）。示例：`/天气 北京`、`/weather 上海`、`/查天气 东京`、`/天气 杭州西湖区`、`/天气 姜堰`；不带城市名会返回用法提示 | 放行的会话 |
 | `/图图 <关键词>`（也支持 `/tutu`、`/找图`、`/壁纸`；批量写法 `/图图N张 [关键词]` / `/图图 N张 [关键词]`，N=1~10） | 联网搜索并推送清晰壁纸图：如 `/图图 星空 4K`、`/图图 赛博朋克 壁纸`、`/图图 超时空辉夜姬`、`/图图 芙宁娜 coser`、`/图图 后藤一里 猫耳`、`/图图 猫娘`、`/图图 原神`、`/图图 鬼针草`；**批量找图** `/图图3张 鬼针草` 会逐张找 3 张不同图片并逐条发送原图（区间 1~10 张，一次回复先列出每张尺寸与来源链接，再按间隔逐张发图；QQ 官方 API 单条富媒体只能带一张图）。**标签准确 + 中文译名扩展**：常见中文标签映射到 Wallhaven 英文 tag（如 星空→starry sky、原神→Genshin Impact）；未收录的中文角色/作品名会联网查询**萌娘百科（优先，二次元为主，API 摘要 + 信息框「外文名/本名」）**与**维基百科（英文跨语言链接 + 摘要罗马字）**，两站交叉校验词条后再取译名（长音 ō→ou 兼容 Wallhaven 标签）；命中消歧义词时结合关键词上下文先定位实体（例如 `原神 哥伦比亚` → 萌娘百科消歧义与维基百科上下文搜索交叉确认「哥伦比娅 / Columbina」，不再误搜国家 Colombia；无上下文时才按明确国家词条 Colombia），用于 Wallhaven 多查询候选（组合标签过严时回退纯译名）并作为百度/必应补充的英文查询变体；译名带 24 小时缓存，仍查不到译名或无法消歧时跳过 Wallhaven 改走中文图片搜索；**画师名搜索**：关键词中的中文词会检索必应中文网页核实 Pixiv 画师（精确匹配画师名，如 `鬼针草` → Pixiv 6049901），命中后从该画师作品列表取原创 SFW 高清插画（过滤 R-18/动图、≥1280×720、带来源作品页），并可结合其它标签筛选（如 `鬼针草 猫娘` 只取含猫耳/猫娘等标签的作品）；画师作品全部发过时优先复用该画师旧图，不因同名植物/无关百度结果误配；**多源广度搜索优先保证有图**：Wallhaven（优先≥1920×1080，无则≥1280×720）→ Pixiv 画师 → 百度图片（多查询变体/翻页/宽松 JSON 解析/按标题过滤无关图）→ 必应图片（strict 与无 adlt 兜底）；下载后按 PNG/JPEG/GIF/WebP/BMP 文件头校验真实分辨率，优先 1080P+、最低 720P 清晰图（≥1280×720 或竖屏 720×1280），≤15MB。**每次成功检索都会把图片保存到 `data/image-search/` 并写入 `history.json`**（记录关键词、URL、SHA-256、分辨率、本地文件），之后同/跨关键词优先避开已用过的图片（URL 与内容哈希双重去重），候选全部用过才优先复用历史中成功下载过的最久未用图；图片保留 7 天或最多 100 张（不随 Git 提交）；回复带来源页面链接，请仅个人非商业使用并尊重原作者版权 | 放行的会话 |
-| `/唱歌 <歌名> [歌手]`（别名 `/点歌`、`/翻唱`、`/sing`） | 用大肥鱼声线翻唱约 45 秒（可在 `.env` 用 `VOICE_MAX_SECONDS` 设 10~60 秒）：如 `/唱歌 雨爱 杨丞琳`、`/唱歌 晴天 周杰伦`。流程：B 站搜索原曲（WBI 签名+指纹 Cookie，过滤伴奏/翻唱/AI 版/切片/短片段）→ 下载音频 → 从约 20% 处截取候选段 → HTDemucs 分离人声/伴奏 → 选取人声能量最高片段 → RVC v2 换成 FeiyuVoice 大肥鱼音色 → 对齐音量混回伴奏 → `silk-wasm` 编码为 24kHz SILK → QQ 官方语音富媒体消息发送（同样支持被动回复/降级主动）。首次生成约 15~30 秒（工作进程常驻，模型热加载），同曲再次点歌直接命中 `data/voice/cache/` 缓存秒发；失败/找不到时给友好提示。仅限个人非商业娱乐二创，模型与原始声源署名见 [`bot/assets/voice/ATTRIBUTION.md`](bot/assets/voice/ATTRIBUTION.md) | 放行的会话 |
-| `/唱歌全曲 <歌名> [歌手]`（别名 `/唱歌完整版`、`/唱歌整首`、`/singfull`；也支持 `/唱歌 全曲 歌名`、`/唱歌全曲歌名`） | 用大肥鱼声线翻唱**整首完整版**（不裁剪、不挑副歌）：如 `/唱歌全曲 雨爱 杨丞琳`、`/唱歌 全曲 晴天 周杰伦`。保留原曲前奏/主歌/副歌/尾奏完整时长；流程同 `/唱歌`，但整首送去 HTDemucs 分离与 RVC 换声。首次生成约 30~90 秒（4 分半钟歌曲实测约 32 秒，SILK 约 1.1MB），超时默认 7 分钟（`VOICE_FULL_TIMEOUT_MS`）；全曲缓存与 45 秒片段缓存独立，重复点同曲直接秒发。仅限个人非商业娱乐二创，模型与原始声源署名见 [`bot/assets/voice/ATTRIBUTION.md`](bot/assets/voice/ATTRIBUTION.md) | 放行的会话 |
+| `/唱歌 <歌名> [歌手]`（别名 `/点歌`、`/翻唱`、`/sing`） | 用**当前唱歌音色**（默认 hanser，可 `/音色` 查看/切换）翻唱约 45 秒（可在 `.env` 用 `VOICE_MAX_SECONDS` 设 10~60 秒）：如 `/唱歌 雨爱 杨丞琳`、`/唱歌 晴天 周杰伦`。流程：B 站搜索原曲（WBI 签名+指纹 Cookie，过滤伴奏/翻唱/AI 版/切片/短片段）→ 下载音频 → 从约 20% 处截取候选段 → HTDemucs 分离人声/伴奏 → 选取人声能量最高片段 → RVC v2 换成当前音色（默认 hanser 声线，`/音色 大肥鱼` 切回 FeiyuVoice 大肥鱼音色）→ 对齐音量混回伴奏 → `silk-wasm` 编码为 24kHz SILK → QQ 官方语音富媒体消息发送（同样支持被动回复/降级主动）。首次某音色生成约 15~30 秒（工作进程按音色复用，模型热加载），同曲同音色再次点歌直接命中 `data/voice/cache/` 缓存秒发；失败/找不到时给友好提示。仅限个人非商业娱乐二创，模型与原始声源署名见 [`bot/assets/voice/ATTRIBUTION.md`](bot/assets/voice/ATTRIBUTION.md) | 放行的会话 |
+| `/唱歌全曲 <歌名> [歌手]`（别名 `/唱歌完整版`、`/唱歌整首`、`/singfull`；也支持 `/唱歌 全曲 歌名`、`/唱歌全曲歌名`） | 用**当前唱歌音色**翻唱**整首完整版**（不裁剪、不挑副歌）：如 `/唱歌全曲 雨爱 杨丞琳`、`/唱歌 全曲 晴天 周杰伦`。保留原曲前奏/主歌/副歌/尾奏完整时长；流程同 `/唱歌`，但整首送去 HTDemucs 分离与 RVC 换声。首次生成约 30~90 秒（4 分半钟歌曲实测约 32 秒，SILK 约 1.1MB），超时默认 7 分钟（`VOICE_FULL_TIMEOUT_MS`）；全曲缓存与 45 秒片段缓存、不同音色缓存互相独立，重复点同曲同音色直接秒发。仅限个人非商业娱乐二创，模型与原始声源署名见 [`bot/assets/voice/ATTRIBUTION.md`](bot/assets/voice/ATTRIBUTION.md) | 放行的会话 |
+| `/音色 [音色名]`（别名 `/切换音色`、`/修改音色`、`/声线`、`/voice`） | 查看/切换**唱歌音色**：`/音色` 列出当前本群/私聊生效音色、全局默认音色与可用音色（默认 `hanser`，另有 `大肥鱼`/`feiyu`；`models/` 下放入自备声库会自动出现）；`/音色 hanser`、`/切换音色 憨色`、`/音色 大肥鱼` 切换。私聊切换修改**全局默认音色**（持久化 `data/voice/state.json`，所有未单独设置的群跟随）；群里切换只影响本群（写入该群会话 `voiceId`），不会清空记忆/缓存；`/音色 跟随全局`（或群里的 `/音色 默认`）清除本群覆盖，私聊 `/音色 恢复默认` 还原默认。切换后旧音色缓存仍保留但不会混用：缓存键包含音色 id，首次用新音色唱同一首歌会重新合成。hanser 声线为第三方粉丝二创模型，仅个人本地非商用 | 查看：放行的会话；修改：仅主人 |
 | `/地震速报`（或 `/地震`、`/地震信息`、`/earthquake`、`/quake`） | 获取过去 24 小时全球地震信息并绘图推送：实时请求 USGS `all_day.geojson`（过滤 24 小时内有效事件），文字摘要含总数、M2.5+/M4.5+/M6+ 次数、海啸提示、最大震级与主要 M4.5+ 地震（地点/北京时间/深度）；同时生成一张 `1200×760` PNG 速报图（Natural Earth 世界陆地轮廓 + 震中分布气泡（按震级着色/放大）+ 24 小时逐小时地震次数柱状图 + 最大震级/TOP5/图例统计面板），通过 QQ 官方富媒体接口发出；数据缓存 2 分钟，速报图保存在 `data/earthquake/`（最多保留 30 张/24 小时，不随 Git 提交） | 放行的会话 |
 | `/修改人设 [人设名]`（别名 `/切换人设`、`/人设`、`/persona`） | 查看/切换人设（**按群分别切换**）：`/修改人设` 查看当前人设、默认表情包与可选列表；私聊里切换会修改**全局默认人设**（未单独设置的群跟随全局），并同步默认表情包与本地形象头像；在群里切换**只影响本群**（写入该群会话 `personaId`），不会改动私聊/其他群。示例：`/修改人设 默认` 还原大肥鱼；`/修改人设 哈基米`（也支持 `hachimi` 等别名）切换为「哈基米（Gemini 拟人态 · 紫猫猫娘）」；`/切换人设 拟人`（别名 `拟人化`/`niren` 等）切换为「拟人（群友口吻）」——按本群每小时持续学习的群友说话风格画像（句长/语气词/emoji/梗/接梗节奏）模仿本群集体口吻，不冒充具体群友、不串群，私聊只保持自然口语；群内 `/切换人设 跟随全局`（或 `/修改人设 默认`/`清除`/`reset`）清除本群单独设置、恢复跟随全局默认。切换人设不会清空会话记忆、聊天归档、经验笔记、群友口吻画像或群活跃度；全局默认选择持久化在 `data/persona-state.json`，本群覆盖随群会话持久化。`bot/persona/` 下新增 `*.md`（frontmatter 可带 `name`/`aliases`/`default_stickers`/`avatar`/`style_mode`）会自动出现在列表。注：QQ 官方机器人 API **不能**自动修改 QQ 资料头像/昵称，实际 QQ 头像需自行在开放平台手动上传对应图片 | 查看：放行的会话；修改：仅主人 |
 | `/频率 [档位]` | 查看/设置本群大肥鱼活跃度六档：`1 安静`（不自动接话）、`2 极低`（冷却90s·4次/3小时·判断40s·最短4字，频率约为低档一半）、`3 低`（45s·8次/3小时·20s·4字）、`4 中`（25s·15次/3小时·12s·3字）、`5 高`（15s·25次/3小时·6s·2字）、`6 拉满`（6s·50次/3小时·3s·1字）；支持数字/中文档位名/别名（如 `/频率 极低`、`/频率 6`、`/频率 高`、`/频率 拉满`、`/频率 话痨`）；`/频率 默认` 恢复跟随 `.env` 全局配置。旧版五档会话（原 2 低 / 3 中 / 4 高 / 5 拉满）会自动迁移为新版 3 低 / 4 中 / 5 高 / 6 拉满，保持原实际频率不变。**只调节不 @ 时的自动接话**：@、叫名字、斜线指令始终不受频率限制，也不影响聊天归档和每小时记忆分析；设置按群保存在会话文件里，重启不丢，`/reset` 不清活跃度 | 查看：放行的会话；修改：所有群成员（群内任何人都可以调节本群活跃度档位） |
@@ -237,15 +240,15 @@ npm run analyze-memory -- --hours 1
 ## 数据与隐私
 
 - `.env`：只放本机，已被 `.gitignore` 排除；`doctor` / 日志都会对密钥脱敏。
-- `data/sessions/`：每个私聊用户 / 每个群一个 JSON 文件，保存最近上下文、摘要、经验笔记、群友说话风格画像（`speechStyle`）、本群人设覆盖（`personaId`）与群友 emoji/小黄脸学习记录（`emojiProfile`）；删除某个文件即可清空对应记忆（或发 `/reset`，保留经验/画像/人设/emoji 记录/活跃度）。
+- `data/sessions/`：每个私聊用户 / 每个群一个 JSON 文件，保存最近上下文、摘要、经验笔记、群友说话风格画像（`speechStyle`）、本群人设覆盖（`personaId`）、本群唱歌音色覆盖（`voiceId`）与群友 emoji/小黄脸学习记录（`emojiProfile`）；删除某个文件即可清空对应记忆（或发 `/reset`，保留经验/画像/人设/音色/emoji 记录/活跃度）。
 - `data/chatlogs/chat-YYYY-MM-DD.jsonl`：**本地完整聊天归档**（放行会话的入站消息 + 鱼鱼回复，按北京时间分天，每行一条 JSON）。它不会参与对话上下文裁剪，只用于本地留存和每小时记忆分析；已被 `.gitignore` 排除，不会上传到 Git。注意：入站消息本身会按原流程发给模型（以及 QQ 官方服务器），归档只是多一份本机记录；不想要可在 `.env` 设 `CHAT_ARCHIVE_ENABLED=false`。
 - `data/memory/analysis-state.json`：每小时分析的上次运行时间（游标），删除后会重新分析最近一个周期。
 - `logs/mybigfeiyu.log`：默认只记录元信息（会话、字数、触发方式、耗时等），`LOG_CONTENT=false` 不写聊天正文。
 - 你发送的消息、记忆摘要与经验笔记会发给你配置的 OpenCode 接口（以及 QQ 官方服务器），请按各自隐私政策与群规使用。
-- `data/sessions/` 里的会话文件还会保存最近用过的表情 ID（`recentStickers`）、群活跃度档位（`activityLevel`）、每个群独立学习的群友说话风格画像（`speechStyle` / `speechStyleUpdatedAt`，仅群聊）、本群人设覆盖（`personaId`）以及群友 emoji / QQ 小黄脸学习记录（`emojiProfile`：按群与成员记录 Unicode emoji / QQ 小黄脸次数、常见项、按消息计数，只记录不自动发送）；`/reset` 会清空 `recentStickers`，但保留 `activityLevel`、经验笔记、`speechStyle`、`personaId` 与 `emojiProfile`。
+- `data/sessions/` 里的会话文件还会保存最近用过的表情 ID（`recentStickers`）、群活跃度档位（`activityLevel`）、每个群独立学习的群友说话风格画像（`speechStyle` / `speechStyleUpdatedAt`，仅群聊）、本群人设覆盖（`personaId`）、本群唱歌音色覆盖（`voiceId`）以及群友 emoji / QQ 小黄脸学习记录（`emojiProfile`：按群与成员记录 Unicode emoji / QQ 小黄脸次数、常见项、按消息计数，只记录不自动发送）；`/reset` 会清空 `recentStickers`，但保留 `activityLevel`、经验笔记、`speechStyle`、`personaId`、`voiceId` 与 `emojiProfile`。
 - `data/persona-state.json`：保存私聊 `/修改人设` 选择的**全局默认人设**（如 `hachimi`、`niren`，默认/大肥鱼为 `null`）以及对应的 `default_stickers`、`avatar`、`name`；`data/active-avatar.png` 是全局默认人设本地形象头像的副本，供外部脚本/部署同步使用。各群在群内 `/切换人设` 的单独选择保存在该群会话的 `personaId` 中，不影响全局默认和其他群；群内 `/切换人设 跟随全局` 清除覆盖。删除状态文件或发 `/修改人设 默认` 可还原全局默认大肥鱼。人设文件在 `bot/persona/`，可放入新的 `.md` 人设文件并配 frontmatter `aliases` / `default_stickers` / `avatar` / `style_mode` 扩展。
 - 表情包分八套：**大肥鱼单人 286 张**（默认人设大肥鱼的默认套组）、**哈基米 188 张**（默认人设哈基米的默认套组；166 GIF + 22 PNG）、**瑞了么 87 张**（瑞幸联动大眼表情包合集，`/瑞了么` 指令或关键词显式触发）、**维维（张维为 / VV）433 张**（关键词明确提到 `维维`/`VV`/`维为`/`张维为`/`张维维` 时启用）、**奶龙/奶蛙 1494 张**（关键词明确提到 `奶龙`/`乃龙`/`奶蛙`/`小奶龙`/`naiwa`/`nailong` 时启用）、**大肥鱼和 GPT娘双人 36 张**（关键词明确提到 `GPT娘`/`GPT`/`ChatGPT`/`OpenAI`/`白龙`/`双人` 时启用）、**电棍（Otto）33 张**（关键词明确提到 `电棍`/`Otto`/`稳健棍`/`吉吉国王`/`侯国玉` 等时启用）、**超时空辉夜姬 617 张**（关键词明确提到 `超时空辉夜姬`/`辉夜姬`/`超かぐや姫`/`かぐや`/`kaguya` 时启用）。普通关键词只从当前人设默认套组挑；聊天语境/旧人设自称不会抢走当前默认套组；大肥鱼两套由脚本下载；只补双人套组可运行 `node scripts/fetch-nekowhale-stickers.mjs --pack "大肥鱼和GPT娘"`。
-- `data/voice/`：`/唱歌` 生成的 SILK 语音缓存（`cache/<hash>.silk` + 来源/时长元数据 JSON）与临时工作目录（自动清理）；已被 `.gitignore` 排除。模型权重放在同样被 gitignore 的 `bot/assets/voice/models/`，不随仓库分发。
+- `data/voice/`：`/唱歌` 生成的 SILK 语音缓存（`cache/<hash>.silk` + 来源/时长/音色元数据 JSON，缓存键含音色 id）与临时工作目录（自动清理）；`state.json` 保存私聊 `/音色` 选择的全局默认唱歌音色（默认 hanser，未安装自动回退 feiyu）；已被 `.gitignore` 排除。各群在群内 `/音色` 的单独选择保存在该群会话的 `voiceId` 中，不影响全局默认和其他群。模型权重放在同样被 gitignore 的 `bot/assets/voice/models/`，不随仓库分发；`hanser/` 下为第三方粉丝二创的 hanser 声线（仅个人本地非商用，未获本人授权，详见 [`bot/assets/voice/ATTRIBUTION.md`](bot/assets/voice/ATTRIBUTION.md)）；`feiyu/` 下为大肥鱼 FeiyuVoice-RVC 声库。
 - 表情包素材分别从 `bot/assets/stickers/nekowhale/gif/`、`bot/assets/stickers/hachimi/media/`、`bot/assets/stickers/weiwei/media/`、`bot/assets/stickers/nailong/media/`、`bot/assets/stickers/otto/media/` 与 `bot/assets/stickers/kaguya/media/` 读取（均被 `.gitignore` 忽略，仅在机器人本机使用）。大肥鱼素材请遵守作者的非商业分享许可（详见 [`bot/assets/stickers/nekowhale/ATTRIBUTION.md`](bot/assets/stickers/nekowhale/ATTRIBUTION.md)）；哈基米素材角色原设归 ZipZipPipe，动态/静态表情分别来自 YuAiXi0914 与 Pixel-fish-123（CC BY-NC-SA 4.0），详见 [`bot/assets/stickers/hachimi/ATTRIBUTION.md`](bot/assets/stickers/hachimi/ATTRIBUTION.md)；维维/VV 素材来自 VVQuest 与 MemeMeow 去重合并，节目截图与二创版权归原权利人所有，仅限个人非商业本地使用，详见 [`bot/assets/stickers/weiwei/ATTRIBUTION.md`](bot/assets/stickers/weiwei/ATTRIBUTION.md)；奶龙/奶蛙素材来自 NaiwaHub 社区档案与 NaiWa-Wallpaper，角色版权归原权利人所有，仅限个人非商业本地使用，详见 [`bot/assets/stickers/nailong/ATTRIBUTION.md`](bot/assets/stickers/nailong/ATTRIBUTION.md)；电棍素材见 [`bot/assets/stickers/otto/ATTRIBUTION.md`](bot/assets/stickers/otto/ATTRIBUTION.md)；超时空辉夜姬素材整理自 B 站公开合集，版权归电影制作委员会/原作者所有，详见 [`bot/assets/stickers/kaguya/ATTRIBUTION.md`](bot/assets/stickers/kaguya/ATTRIBUTION.md)。
 - 建议只在自己的可信群使用；机器人输出由模型生成，平台要求开发者对内容负责，请遵守 QQ 机器人运营规范并做好内容管理。
 
@@ -287,12 +290,13 @@ npm run analyze-memory -- --hours 1
 | 回复发送失败 `40034128`/`40034005` | 被动回复过期或超次；程序会自动降级为主动消息，需群主开启「机器人主动在群内发言」 |
 | 主动消息失败 `40034105` | 群主没有开启机器人主动发言权限；被动回复正常时不受影响 |
 | 日志乱码（PowerShell） | 切 UTF-8 终端，或用 `Get-Content logs\mybigfeiyu.log -Encoding UTF8` |
-| 想重新开始记忆 | 私聊/群里发 `/reset`（保留经验笔记）；或删 `data/sessions/` 下对应文件（先停进程）；想清空原始归档就删 `data/chatlogs/` 对应日期文件 |
+| 想重新开始记忆 | 私聊/群里发 `/reset`（保留经验笔记、群活跃度、人设与唱歌音色设置）；或删 `data/sessions/` 下对应文件（先停进程）；想清空原始归档就删 `data/chatlogs/` 对应日期文件 |
 | 想看/改经验笔记 | 主人私聊或群里发 `/lessons` 查看、`/learn 内容` 手动添加；自动总结由每小时分析更新 |
 | 定时分析没跑 | 检查 `.env` 里 `MEMORY_ANALYSIS_ENABLED=true`，看日志中 `[memory]` 行；也可手动 `npm run analyze-memory` |
 | 表情包没发出/日志提示未加载 | 大肥鱼套组先跑 `node scripts/fetch-nekowhale-stickers.mjs` 下载 GIF；哈基米/瑞了么/维维/奶龙/电棍/辉夜姬套组需确认 `bot/assets/stickers/hachimi/media/`、`bot/assets/stickers/ruileme/media/`、`bot/assets/stickers/weiwei/media/`、`bot/assets/stickers/nailong/media/`、`bot/assets/stickers/otto/media/`、`bot/assets/stickers/kaguya/media/` 有文件；看日志 `[sticker] 表情包已加载：3174 张（哈基米 188 / 超时空辉夜姬 617 / 奶龙 1494 / 大肥鱼 286 / 大肥鱼和GPT娘 36 / 电棍 33 / 维维 433 / 瑞了么 87）`（顺序按目录扫描顺序）；若提示上传/发送失败，检查日志中的 `bizCode`（群主是否允许机器人发言/主动消息） |
 | 想关闭或更换表情包 | `.env` 设 `STICKER_ENABLED=false` 重启即可；或替换 `STICKER_DIR` 下各套组的 `catalog.json` 与媒体文件 |
-| `/唱歌` 提示声卡没装好/失败 | 先看启动日志 `[voice]`：确认 `scripts/setup-voice.ps1` 已装好 `runtime/voice-venv` 且 `FeiyuVoice-RVC-v2.pth`/`.index` 存在；`ffmpeg` 在 PATH（或配 `VOICE_FFMPEG`）；`torch.cuda.is_available()` 应为 True，否则设 `VOICE_DEVICE=cpu` 极慢；看 `logs/mybigfeiyu.log` 里 `[voice]` 行（会记录工作进程退出/超时信息）。首次运行会自动下载 HTDemucs 权重并缓存到 Hugging Face 本地缓存 |
+| `/唱歌` 提示声卡没装好/失败 | 先看启动日志 `[voice]`（会打印默认音色与可用音色 `[feiyu, hanser]`）：确认 `scripts/setup-voice.ps1` 已装好 `runtime/voice-venv` 且 `bot/assets/voice/models/` 下模型存在（feiyu：`FeiyuVoice-RVC-v2.pth`/`.index`；hanser：`hanser.pth`/`hanser.index`，可单独重跑 `node scripts/fetch-voice-assets.mjs` 补下载）；`ffmpeg` 在 PATH（或配 `VOICE_FFMPEG`）；`torch.cuda.is_available()` 应为 True，否则设 `VOICE_DEVICE=cpu` 极慢；看 `logs/mybigfeiyu.log` 里 `[voice]` 行（会记录工作进程退出/超时信息）。首次运行会自动下载 HTDemucs 权重并缓存到 Hugging Face 本地缓存 |
+| 想切换/确认唱歌音色 | 发 `/音色` 查看当前本群/私聊音色、全局默认与可用音色；主人发 `/切换音色 hanser` 或 `/切换音色 大肥鱼` 切换（群里只影响本群，私聊改全局默认；`/音色 跟随全局` 清除本群覆盖，私聊 `/音色 恢复默认` 还原默认）。切换后同一首歌首次会用新音色重新合成；若日志提示 hanser 模型缺失，运行 `node scripts/fetch-voice-assets.mjs` 下载后再试。hanser 声线为第三方粉丝二创，仅个人本地非商用 |
 | `/唱歌` 找不到歌曲 | 歌名尽量带歌手（如 `/唱歌 雨爱 杨丞琳`），B 站搜索会过滤伴奏/翻唱/AI 版/短切片；仍失败多试一两次（B 站接口偶发限流时会自动刷新 WBI 会话重试） |
 | 想关掉 `/唱歌` | `.env` 设 `VOICE_ENABLED=false` 并重启，指令会回复「唱歌功能现在没开」 |
 | `/唱歌全曲` 很慢或超时 | 整首需要完整分离+换声，通常 30~90 秒；超时可调 `.env` 的 `VOICE_FULL_TIMEOUT_MS`（默认 420000ms）；生成完成后同曲会缓存秒发。若 B 站返回的视频只有片段，换带「完整版/原版」或歌手名的搜索词再试 |
@@ -319,7 +323,8 @@ MyBigFeiyu/
 │   ├── emoji-learning.js        群友 emoji / QQ 小黄脸学习记录（解析 faceType 标签、Unicode 提取、按群/成员统计与摘要；只记录不自动贴）
 │   ├── wallpaper.js             /图图 清晰壁纸搜索（中文标签映射、萌娘百科/维基百科在线译名、Wallhaven/百度/必应、分辨率校验、图片/历史持久化与去重）
 │   ├── earthquake.js            /地震速报（USGS 近24小时数据、统计摘要、震中地图+逐小时柱状图 PNG 绘制）
-│   ├── voice.js                 /唱歌 翻唱语音（B 站 WBI 搜索/截取、Python 常驻工作进程调度、SILK 编码、缓存与错误分级）
+│   ├── voice.js                 /唱歌 翻唱语音（B 站 WBI 搜索/截取、Python 常驻工作进程调度、按音色切换 worker、SILK 编码、缓存与错误分级）
+│   ├── voice-profiles.js        唱歌音色扫描/别名匹配（feiyu 大肥鱼、hanser 声线、自定义 models/<id>/）
 │   ├── llm/opencode-client.js   OpenCode / OpenAI 兼容客户端（超时/重试/错误分级/函数工具 tools + tool_calls）
 │   ├── memory/session-store.js  会话持久化（原子写入 JSON，含摘要与经验笔记）
 │   ├── memory/chat-archive.js   本地聊天归档（按天 JSONL，串行追加 / 范围读取）
@@ -335,7 +340,7 @@ MyBigFeiyu/
 │   ├── chat-cli.js              本地终端对话（npm run chat）
 │   ├── analyze-memory.js        手动立即分析最近 N 小时聊天归档（npm run analyze-memory）
 │   ├── setup-voice.ps1          安装 /唱歌 Python 推理环境（runtime/voice-venv）与基础模型
-│   ├── fetch-voice-assets.mjs   下载 FeiyuVoice-RVC 声库与 HuBERT/RMVPE 基础模型（校验 SHA-256）
+│   ├── fetch-voice-assets.mjs   下载 FeiyuVoice-RVC 与大肥鱼/hanser 声库及 HuBERT/RMVPE 基础模型（校验 SHA-256）
 │   ├── voice/sing_worker.py     Python 常驻工作进程：HTDemucs 分离 + RVC 换声 + 混音（JSON 行协议）
 │   ├── fetch-nekowhale-stickers.mjs 下载 322 张大肥鱼 GIF 表情包并校验 SHA-1
 │   ├── fetch-little-whale-3d.mjs 下载社区现成 Little Whale V39 Blender 模型并校验 SHA-256（约 79.4MB，gitignored）
@@ -349,7 +354,7 @@ MyBigFeiyu/
 │   ├── assets/avatar.png        可爱大肥鱼头像（640×640，由上游 regular.png 去底合成）
 │   ├── assets/personas/hachimi/ 哈基米紫猫猫娘头像（640×640）、NOTICE.md（CC BY-NC-SA 4.0 署名链）
 │   ├── assets/geo/              ne_110m_land.geojson（Natural Earth 公有领域世界陆地轮廓，用于 /地震速报 绘图）与 NOTICE.md
-│   ├── assets/voice/            ATTRIBUTION.md（/唱歌 大肥鱼声库来源、许可与第三方组件；models/ 为 gitignore 本地权重）
+│   ├── assets/voice/            ATTRIBUTION.md（/唱歌 大肥鱼/hanser 声库来源、许可与第三方组件；models/ 为 gitignore 本地权重）
 │   ├── assets/big-blue-fish/    上游立绘/冬装/图标/预览图/动作清单/人设原文与许可；3d/ 社区现成 Little Whale V39 Blender 模型说明、预览图、许可（.blend 本地按需下载）
 │   │   └── animations/          （gitignore）完整 440 段 WebM，按需运行脚本下载
 │   ├── assets/stickers/nekowhale/ 大肥鱼表情包（322 张）catalog.json + ATTRIBUTION.md；gif/（gitignore，按需脚本下载）
@@ -387,7 +392,7 @@ MyBigFeiyu/
 - **奶龙 / 奶蛙表情包（1494 张）**：本地收集的奶龙、奶蛙（Naiwa）社区表情包（327 GIF + 519 WebP + 496 JPG + 152 PNG，约 394 MB）；主要来自 **[fisher-byte/NaiwaHub](https://github.com/fisher-byte/NaiwaHub)** 公开社区档案（[naiwahub.com](https://naiwahub.com/zh)）1479 张，以及 **[Nailong-Studio/NaiWa-Wallpaper](https://github.com/Nailong-Studio/NaiWa-Wallpaper)** 去重后 15 张（含奶蛙艺术圣殿自制 MIT 素材与 TarelX/Milk-Frog MIT 素材）。**奶龙角色版权归原权利人所有，奶蛙为社区二创形象；仅限个人非商业本地使用**，媒体文件不随 Git 分发，详见 [`bot/assets/stickers/nailong/ATTRIBUTION.md`](bot/assets/stickers/nailong/ATTRIBUTION.md)。
 - **维维 / 张维为（VV）表情包（433 张）**：本地收集的「维维 / 张维为（VV）」表情包（428 PNG + 3 JPG + 1 GIF + 1 WebP，约 32.7 MB），来自 **[ArtichoKaleyard/VVQuest](https://github.com/ArtichoKaleyard/VVQuest)**（README 标注数据来源知乎回答）与 **[HMSRenown/MemeMeow](https://github.com/HMSRenown/MemeMeow)** 默认资源包，按 SHA-256 去重合并；节目截图、肖像与二创配字版权归原权利人及各位二创作者所有，**仅限个人非商业本地娱乐使用**，媒体文件不随 Git 分发，详见 [`bot/assets/stickers/weiwei/ATTRIBUTION.md`](bot/assets/stickers/weiwei/ATTRIBUTION.md)。
 - **瑞了么 / 瑞幸联动表情包（87 张）**：逐帧提取自 B 站视频 **[BV1TYycz1Eq3《瑞了吗？请你喝！大家一起瑞幸联动表情包合集！》](https://www.bilibili.com/video/BV1TYycz1Eq3/)**（UP 主 可莉小朋友，uid 45591045），按出场顺序裁去黑边保存为 `rlm-001.jpg`~`rlm-087.jpg`（高 720px，约 12.5 MB）；视频简介标注 Sandrone 原图及变体灵感来自 **[X @SavedClickGI status/2130975474285457503](https://x.com/SavedClickGI/status/2130975474285457503)**、标题灵感来自 `BV1Kz4y1V7VA`。角色与素材版权归米哈游、瑞幸咖啡、B 站 UP 主及原作者等权利人所有，本项目无关联；**仅限个人非商业本地使用**，媒体文件不随 Git 分发，详见 [`bot/assets/stickers/ruileme/ATTRIBUTION.md`](bot/assets/stickers/ruileme/ATTRIBUTION.md)。
-- **翻唱语音（/唱歌）**：大肥鱼声库 **[Esmerubphire/FeiyuVoice-RVC](https://huggingface.co/Esmerubphire/FeiyuVoice-RVC)**（W61 / v2 权重 + v1 索引；原始音频素材来自 B 站 UP 主 **星落落_oi**，发布页说明训练素材已获授权用于声库训练；模型与索引**不提供统一开源/商业许可，仅限个人非商业使用**并需保留署名/分布说明，权重不随 Git 分发）；参考音色视频为 B 站 **[BV1Baxj61ESa《【AI翻唱】雨爱（司凤版）· 大鲸鱼版》](https://www.bilibili.com/video/BV1Baxj61ESa/)**（UP 主 美味的肥鱼饭团，原曲音频二创来源 BV1faak6AEzm、原唱杨丞琳；本项目未下载/再分发参考视频音频）。推理使用 **HTDemucs**（`demucs`，MIT，模型来自 `adefossez/HTDemucs`）、**rvc-python** 0.1.5 与 ContentVec/HuBERT、RMVPE 基础模型（来自 `Daswer123/RVC_Base`，各自遵循上游许可）、`silk-wasm`（MIT）等；歌曲源音频通过 B 站公开搜索/播放接口按需临时下载，版权归原权利人所有。详见 [`bot/assets/voice/ATTRIBUTION.md`](bot/assets/voice/ATTRIBUTION.md) 与 [`CREDITS.md`](CREDITS.md)。
+- **翻唱语音（/唱歌）**：**默认 hanser 声线**来自 Hugging Face **[Ranzee/SilverWolf](https://huggingface.co/Ranzee/SilverWolf)**（`SilverWolf.zip`；元数据标题 Silver Wolf CN / Honkai Star Rail / CV hanser，RVC v2 40k 275 epochs；镜像 `jsnsbsbjwj/SilverWolf`）。该模型为**第三方粉丝二创**，训练素材来自游戏角色台词（角色/CV 权利归米哈游、hanser 等权利人所有），**未取得 hanser 本人或官方授权**；本项目仅按需求在本地**个人非商业**自用（个人翻唱娱乐），不公开分发权重、不商用、不冒充；权重不随 Git 分发，由脚本下载到 gitignored 目录。参考同款听感来自 B 站 **[BV11GsK6REZS《这一口吃了几个hanser？》](https://www.bilibili.com/video/BV11GsK6REZS)**（仅作听感参考，未下载/再分发其音频）。**大肥鱼声线（feiyu，可切换）**为 **[Esmerubphire/FeiyuVoice-RVC](https://huggingface.co/Esmerubphire/FeiyuVoice-RVC)**（W61 / v2 权重 + v1 索引；原始音频素材来自 B 站 UP 主 **星落落_oi**，发布页说明训练素材已获授权用于声库训练；模型与索引**不提供统一开源/商业许可，仅限个人非商业使用**并需保留署名/分布说明）。参考音色视频为 B 站 **[BV1Baxj61ESa《【AI翻唱】雨爱（司凤版）· 大鲸鱼版》](https://www.bilibili.com/video/BV1Baxj61ESa/)**（UP 主 美味的肥鱼饭团，原曲音频二创来源 BV1faak6AEzm、原唱杨丞琳；本项目未下载/再分发参考视频音频）。推理使用 **HTDemucs**（`demucs`，MIT，模型来自 `adefossez/HTDemucs`）、**rvc-python** 0.1.5 与 ContentVec/HuBERT、RMVPE 基础模型（来自 `Daswer123/RVC_Base`，各自遵循上游许可）、`silk-wasm`（MIT）等；歌曲源音频通过 B 站公开搜索/播放接口按需临时下载，版权归原权利人所有。详见 [`bot/assets/voice/ATTRIBUTION.md`](bot/assets/voice/ATTRIBUTION.md) 与 [`CREDITS.md`](CREDITS.md)。
 - 历史版本（v0.1）人设曾改编自 **[whyever77/dafeiyu-astrbot](https://github.com/whyever77/dafeiyu-astrbot)**（MIT）；该版本已保留在 Git 历史中。
 - 完整清单、许可原文与「大肥鱼」非官方声明见 **[CREDITS.md](CREDITS.md)**。
 

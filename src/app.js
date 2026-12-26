@@ -73,6 +73,8 @@ export function createCoreServices({ config, logger }) {
         workerScript: config.voice.workerScript,
         modelPath: config.voice.modelPath,
         indexPath: config.voice.indexPath,
+        modelsDir: config.voice.modelsDir,
+        defaultVoice: config.voice.defaultVoice,
         device: config.voice.device,
         maxSeconds: config.voice.maxSeconds,
         timeoutMs: config.voice.timeoutMs,

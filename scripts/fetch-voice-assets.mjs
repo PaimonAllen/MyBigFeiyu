@@ -1,12 +1,16 @@
 #!/usr/bin/env node
-// 下载 /唱歌 所需的大肥鱼 RVC 演唱声库与 RVC 基础模型（HTDemucs 权重由 demucs 在首次推理时自动缓存）。
-// 权重约 87MB（模型+索引）+ 370MB（HuBERT/RMVPE），均写入 gitignored 目录，不随仓库分发。
+// 下载 /唱歌 所需的大肥鱼 / hanser RVC 演唱声库与 RVC 基础模型（HTDemucs 权重由 demucs 在首次推理时自动缓存）。
+// 权重约 87MB（大肥鱼模型+索引）+ 约 180MB（hanser 声线 pth+index）+ 370MB（HuBERT/RMVPE），
+// 均写入 gitignored 目录，不随仓库分发。
 // 用法：node scripts/fetch-voice-assets.mjs [--base-model-dir <dir>]
-// 注意：FeiyuVoice-RVC 仅允许个人非商业使用并需保留署名，详见 CREDITS.md 与模型 NOTICE/COPYRIGHT。
+// 注意：FeiyuVoice-RVC 与 hanser 声线均仅允许个人非商业使用；hanser 声线为第三方粉丝二创模型，
+// 未取得 hanser 本人授权，仅限本地自用，禁止公开分发/商用/冒充。详见 bot/assets/voice/ATTRIBUTION.md。
 
+import { execFileSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -20,10 +24,37 @@ function argValue(name, fallback) {
 const defaultBaseDir = path.join(ROOT, 'runtime', 'voice-venv', 'Lib', 'site-packages', 'rvc_python', 'base_model');
 const baseModelDir = path.resolve(ROOT, argValue('--base-model-dir', defaultBaseDir));
 const modelDir = path.join(ROOT, 'bot', 'assets', 'voice', 'models', 'feiyu');
+const hanserDir = path.join(ROOT, 'bot', 'assets', 'voice', 'models', 'hanser');
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) MyBigFeiyu/0.1';
 
 const HF_FE = 'https://huggingface.co/Esmerubphire/FeiyuVoice-RVC/resolve/main';
 const HF_RVC_BASE = 'https://huggingface.co/Daswer123/RVC_Base/resolve/main';
+const HF_HANSER_ZIP = 'https://huggingface.co/Ranzee/SilverWolf/resolve/main/SilverWolf.zip';
+
+// hanser 声线（Silver Wolf / Honkai Star Rail，CV hanser）RVC v2 275 epochs；个人本地非商用。
+const hanserAssets = [
+  {
+    name: 'hanser.pth',
+    dest: path.join(hanserDir, 'hanser.pth'),
+    zipEntry: 'SW_e275_s6050.pth',
+    size: 55_226_033,
+    sha256: 'd2f8769e4a77f379d43b26a2aa239389db7f4b49f48f42cb9e87e04df03a53c0',
+    label: 'hanser.pth（hanser RVC v2 声线权重）',
+  },
+  {
+    name: 'hanser.index',
+    dest: path.join(hanserDir, 'hanser.index'),
+    zipEntry: 'added_IVF1016_Flat_nprobe_1_SW_v2.index',
+    size: 125_279_139,
+    sha256: '6419a49d854d228ca9073644fd81149f584f91e769b690f2dcc309e276a5e197',
+    label: 'hanser.index（hanser 声线检索索引）',
+  },
+];
+const hanserZip = {
+  url: HF_HANSER_ZIP,
+  size: 129_458_908,
+  sha256: 'be4cb1d9b049620cc882aed1363c878854708c096c442db14c3ba3f6d0a1c007',
+};
 
 const assets = [
   {
@@ -175,8 +206,109 @@ async function downloadParallel(asset, { workers = 6, chunkSize = 4 * 1024 * 102
   return total;
 }
 
+function extractZip(zipPath, destDir) {
+  const psQuote = (value) => `'${String(value).replace(/'/g, "''")}'`;
+  const attempts =
+    process.platform === 'win32'
+      ? [
+          ['tar', ['-xf', zipPath, '-C', destDir]],
+          [
+            'powershell.exe',
+            [
+              '-NoProfile',
+              '-NonInteractive',
+              '-Command',
+              `Expand-Archive -LiteralPath ${psQuote(zipPath)} -DestinationPath ${psQuote(destDir)} -Force`,
+            ],
+          ],
+        ]
+      : [
+          ['unzip', ['-o', zipPath, '-d', destDir]],
+          ['tar', ['-xf', zipPath, '-C', destDir]],
+        ];
+  let lastError = null;
+  for (const [command, args] of attempts) {
+    try {
+      execFileSync(command, args, { stdio: 'ignore', windowsHide: true });
+      return;
+    } catch (err) {
+      lastError = err;
+    }
+  }
+  throw new Error(`解压 hanser 声线压缩包失败：${lastError?.message || lastError || 'unknown'}`);
+}
+
+async function findFileByName(dir, name) {
+  const entries = await fsp.readdir(dir, { withFileTypes: true });
+  for (const entry of entries) {
+    const full = path.join(dir, entry.name);
+    if (entry.isFile() && entry.name === name) return full;
+    if (entry.isDirectory()) {
+      const nested = await findFileByName(full, name);
+      if (nested) return nested;
+    }
+  }
+  return null;
+}
+
+const HANSER_NOTICE = `# hanser 声线（本地自用）
+
+- 模型来源：Hugging Face \`Ranzee/SilverWolf\`（Silver Wolf CN / Honkai Star Rail，CV hanser），RVC v2 · 40k · 275 epochs。
+- 镜像：\`jsnsbsbjwj/SilverWolf\`；模型文件经本脚本下载到本地 gitignored 目录 \`bot/assets/voice/models/hanser/\`，不随 Git 分发。
+- 仅限个人本地非商业使用（个人翻唱/娱乐）；未取得 hanser 本人或米哈游/相关权利人的授权。
+- 禁止公开分发模型/商用/冒充他人/制作违法或侵权内容；如权利人要求请删除本地文件。
+- 如需替换为其它自备 hanser 声线，请保持同名文件：\`hanser.pth\` + \`hanser.index\`。
+`;
+
+async function ensureHanserVoice() {
+  const missing = [];
+  for (const asset of hanserAssets) {
+    if (await alreadyValid(asset)) {
+      console.log(`✓ 已存在 ${asset.label}`);
+    } else {
+      missing.push(asset);
+    }
+  }
+  if (missing.length === 0) {
+    await fsp.mkdir(hanserDir, { recursive: true });
+    await fsp.writeFile(path.join(hanserDir, 'NOTICE.md'), HANSER_NOTICE, 'utf8');
+    return;
+  }
+
+  await fsp.mkdir(hanserDir, { recursive: true });
+  const zipPath = path.join(hanserDir, 'SilverWolf.zip.download');
+  const tmpDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'mbf-hanser-'));
+  try {
+    console.log('↓ 下载 hanser 声线压缩包（Silver Wolf / RVC v2，129MB）...');
+    const res = await fetch(hanserZip.url, { headers: { 'User-Agent': UA }, redirect: 'follow' });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const buf = Buffer.from(await res.arrayBuffer());
+    if (buf.length !== hanserZip.size) throw new Error(`压缩包大小不符：${buf.length} != ${hanserZip.size}`);
+    const zipHash = crypto.createHash('sha256').update(buf).digest('hex');
+    if (zipHash !== hanserZip.sha256) throw new Error(`压缩包 SHA-256 校验失败：${zipHash}`);
+    await fsp.writeFile(zipPath, buf);
+    extractZip(zipPath, tmpDir);
+    for (const asset of missing) {
+      const extracted = await findFileByName(tmpDir, asset.zipEntry);
+      if (!extracted) throw new Error(`压缩包里找不到 ${asset.zipEntry}`);
+      await fsp.copyFile(extracted, asset.dest);
+      if (!(await alreadyValid(asset))) {
+        await fsp.rm(asset.dest, { force: true });
+        throw new Error(`${asset.name} 写入后校验失败`);
+      }
+      console.log(`✓ 完成 ${asset.label} (${(asset.size / 1048576).toFixed(2)}MB)`);
+    }
+    await fsp.writeFile(path.join(hanserDir, 'NOTICE.md'), HANSER_NOTICE, 'utf8');
+    await fsp.writeFile(path.join(hanserDir, 'metadata.json'), JSON.stringify({ source: hanserZip.url, assets: hanserAssets.map(({ name, size, sha256 }) => ({ name, size, sha256 })) }, null, 2), 'utf8');
+  } finally {
+    await fsp.rm(tmpDir, { recursive: true, force: true }).catch(() => {});
+    await fsp.rm(zipPath, { force: true }).catch(() => {});
+  }
+}
+
 async function main() {
-  console.log(`大肥鱼翻唱资源目标目录：\n  模型：${modelDir}\n  基础模型：${baseModelDir}`);
+  console.log(`大肥鱼翻唱资源目标目录：\n  大肥鱼模型：${modelDir}\n  hanser 声线：${hanserDir}\n  基础模型：${baseModelDir}`);
+  await ensureHanserVoice();
   for (const asset of assets) {
     if (await alreadyValid(asset)) {
       console.log(`✓ 已存在 ${asset.label}`);

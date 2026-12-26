@@ -55,9 +55,10 @@ export async function main() {
     }
     if (config.voice.enabled && voice) {
       try {
-        voice.assertAvailable();
+        const defaultProfile = voice.assertAvailable();
+        const profileIds = voice.listProfiles().map((profile) => profile.id).join(', ');
         logger.info(
-          `[voice] 翻唱语音就绪：模型=${path.basename(config.voice.modelPath)}，时长上限=${config.voice.maxSeconds}s，设备=${config.voice.device}，缓存目录=${config.voice.dataDir}`,
+          `[voice] 翻唱语音就绪：默认音色=${defaultProfile.id}（${defaultProfile.modelFile}），可用音色=[${profileIds}]，时长上限=${config.voice.maxSeconds}s，设备=${config.voice.device}，缓存目录=${config.voice.dataDir}`,
         );
       } catch (err) {
         logger.warn(`[voice] 翻唱语音暂不可用：${err?.message || err}`);

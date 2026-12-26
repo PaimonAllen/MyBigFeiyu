@@ -159,10 +159,13 @@ MyBigFeiyu 站在开源社区和官方 SDK 的肩膀上。这里列出实际使�
   - **仅限个人非商业本地使用**；媒体文件 `bot/assets/stickers/ruileme/media/` 已被 `.gitignore` 忽略，不随 Git 仓库分发；如权利人要求可删除对应目录/文件。
   - 详细来源与使用说明见 [`bot/assets/stickers/ruileme/ATTRIBUTION.md`](bot/assets/stickers/ruileme/ATTRIBUTION.md)。
 
-## 11. 大肥鱼翻唱语音（/唱歌）：FeiyuVoice-RVC 声库与推理栈
+## 11. 翻唱语音（/唱歌）：hanser / FeiyuVoice-RVC 声库与推理栈
 
-- **功能**：`/唱歌 <歌名>` 用大肥鱼音色翻唱约 45 秒副歌；`/唱歌全曲 <歌名>`（别名 `/唱歌完整版`、`/唱歌整首`、`/singfull`，也支持 `/唱歌 全曲 歌名`）翻唱整首完整版（不截断）；流程为 B 站公开搜索/播放接口按需取得原曲音频（WBI 签名 + 指纹 Cookie）→ `HTDemucs` 分离人声/伴奏 → RVC v2 换成大肥鱼声线 → 混音 → `silk-wasm` 编码为 SILK 后经 QQ 官方语音消息发送；生成结果缓存在 gitignored 的 `data/voice/cache/`（片段与全曲独立缓存键）。
-- **音色声库**：**[Esmerubphire/FeiyuVoice-RVC](https://huggingface.co/Esmerubphire/FeiyuVoice-RVC)**（Hugging Face / ModelScope 镜像）
+- **功能**：`/唱歌 <歌名>` 用当前唱歌音色（默认 **hanser 声线**，可用 `/音色` 切换为 feiyu 大肥鱼声线）翻唱约 45 秒副歌；`/唱歌全曲 <歌名>`（别名 `/唱歌完整版`、`/唱歌整首`、`/singfull`，也支持 `/唱歌 全曲 歌名`）翻唱整首完整版（不截断）；流程为 B 站公开搜索/播放接口按需取得原曲音频（WBI 签名 + 指纹 Cookie）→ `HTDemucs` 分离人声/伴奏 → RVC v2 换成当前音色 → 混音 → `silk-wasm` 编码为 SILK 后经 QQ 官方语音消息发送；生成结果缓存在 gitignored 的 `data/voice/cache/`（片段/全曲/音色分别使用独立缓存键）。`/音色`（别名 `/切换音色`、`/修改音色`、`/voice`）查看/切换音色：私聊改全局默认（`data/voice/state.json`），群里改本群会话 `voiceId`，`/音色 跟随全局` 清除本群覆盖，仅主人可改。
+- **hanser 声线（默认；仅个人本地非商业自用）**：**[Ranzee/SilverWolf](https://huggingface.co/Ranzee/SilverWolf)**（Hugging Face，镜像 `jsnsbsbjwj/SilverWolf`）
+  - 使用文件（由 `scripts/fetch-voice-assets.mjs` 从 `SilverWolf.zip` 解压并校验后保存到 gitignored 的 `bot/assets/voice/models/hanser/`）：`hanser.pth`（原 `SW_e275_s6050.pth`，55,226,033 字节，SHA-256 `d2f8769e4a77f379d43b26a2aa239389db7f4b49f48f42cb9e87e04df03a53c0`）与 `hanser.index`（原 `added_IVF1016_Flat_nprobe_1_SW_v2.index`，125,279,139 字节，SHA-256 `6419a49d854d228ca9073644fd81149f584f91e769b690f2dcc309e276a5e197`）；压缩包 129,458,908 字节（SHA-256 `be4cb1d9b049620cc882aed1363c878854708c096c442db14c3ba3f6d0a1c007`）；元数据标题 `Silver Wolf CN (Honkai Star Rail) (RVC V2) 275 Epochs RMVPE`（RVC v2 / 40kHz / 275 epochs，40k 权重，无需改 pitch）。权重与索引**未修改**。
+  - **授权与限制**：第三方粉丝二创模型，训练素材为游戏角色「银狼 / Silver Wolf」（CV hanser）语音，**未取得 hanser 本人或米哈游/相关权利人授权**；仅按需求在本地个人非商业自用（个人翻唱娱乐），不公开分发权重、不商用、不冒充；如权利人要求会删除本地文件。参考同款听感来自 B 站 `BV11GsK6REZS《这一口吃了几个hanser？》`（仅作听感参考，未下载/再分发其音频）。
+- **大肥鱼音色声库（feiyu，可切换）**：**[Esmerubphire/FeiyuVoice-RVC](https://huggingface.co/Esmerubphire/FeiyuVoice-RVC)**（Hugging Face / ModelScope 镜像）
   - 使用文件：`FeiyuVoice-RVC-v2.pth`（W61，55,172,901 字节，SHA-256 `53a0b3aa0482a327e01281a91566a3ffc04ca8dd8c9b1d2d82b4927cfb981445`）与 `FeiyuVoice-RVC-v1.index`（32,004,419 字节，SHA-256 `3821de84cf7ad3e2be40475ee06c261da03be25b0583e571f568da2658a0732a`），权重与索引**未修改**。
   - **原始音频素材 / 训练授权**：B 站 UP 主 **星落落_oi**（<https://space.bilibili.com/30584746/>）；声库 README/COPYRIGHT 声明训练素材已取得原 UP 主授权同意用于本项目声库训练。
   - **许可与限制**：模型仓库采用自定义 `feiyuvoice-distribution-notice`（见 [`NOTICE.md`](https://huggingface.co/Esmerubphire/FeiyuVoice-RVC/blob/main/NOTICE.md) 与 [`COPYRIGHT.md`](https://huggingface.co/Esmerubphire/FeiyuVoice-RVC/blob/main/COPYRIGHT.md)）：**不授予统一开源或商业使用许可**；本项目仅在本地个人非商业娱乐场景使用，不随 Git 分发权重；如再分发须遵循原发布说明并保留署名。原始音频及其中作品权利归各自权利人所有。
@@ -202,6 +205,7 @@ MyBigFeiyu 站在开源社区和官方 SDK 的肩膀上。这里列出实际使�
 | `@tencent-connect/qqbot-nodejs`（npm 依赖） | MIT，© 2026 Tencent Connect | 通过 npm 安装，不随仓库源码分发 |
 | `sharp`（npm 依赖，`/地震速报` SVG→PNG 绘图） | Apache-2.0，© 2013 Lovell Fuller 及贡献者（含 libvips 等依赖，按其各自许可） | 通过 npm 安装，不随仓库源码分发 |
 | `bot/assets/geo/ne_110m_land.geojson`（世界陆地轮廓） | Public Domain（Natural Earth） | 来自 Natural Earth 1:110m land，详见 `bot/assets/geo/NOTICE.md`；用于 `/地震速报` 地图绘制 |
+| `hanser.pth` / `hanser.index`（`/唱歌` 默认 hanser 声线，本地下载不随 Git 分发） | 第三方粉丝二创模型（`Ranzee/SilverWolf`，仓库未声明统一开源/商业许可）；训练素材为游戏角色语音，权利归米哈游 / hanser 等权利人所有，**未获本人或官方授权**；仅限个人本地非商业自用，禁止公开分发/商用/冒充 | 来自 `Ranzee/SilverWolf`（镜像 `jsnsbsbjwj/SilverWolf`）；RVC v2 40k 275 epochs（原 `SW_e275_s6050.pth` + `added_IVF1016_Flat_nprobe_1_SW_v2.index`）；`scripts/fetch-voice-assets.mjs` 下载并校验 SHA-256；详见 `bot/assets/voice/ATTRIBUTION.md`；权重不随 Git 分发 |
 | `FeiyuVoice-RVC-v2.pth` / `FeiyuVoice-RVC-v1.index`（`/唱歌` 大肥鱼音色声库，本地下载不随 Git 分发） | 自定义 `feiyuvoice-distribution-notice`：**无统一开源/商业许可，仅限个人非商业使用并需保留署名**；原始素材来自 B 站 星落落_oi（已获训练授权） | 来自 `Esmerubphire/FeiyuVoice-RVC`；参数 RMVPE / pitch 0 / index 0.3 / protect 0.33；详见 `bot/assets/voice/ATTRIBUTION.md` 与模型 `NOTICE.md`/`COPYRIGHT.md`；媒体/权重不随 Git 分发；源歌曲音频版权归原权利人所有，仅按需缓存于 `data/voice/` |
 | `silk-wasm`、`mpg123-decoder`（npm 依赖） | MIT | 通过 npm 安装；SILK 语音编码与可选音频解码 |
 | Python 翻唱推理环境（`runtime/voice-venv/`，gitignore）：demucs、rvc-python、fairseq、faiss-cpu、librosa 等 | 各上游开源许可（demucs 为 MIT）；HTDemucs 权重与 HuBERT/RMVPE 基础模型按各自上游条款使用 | 仅在本机安装与下载，不随 Git 分发；见 `scripts/setup-voice.ps1` 与 `scripts/fetch-voice-assets.mjs` |

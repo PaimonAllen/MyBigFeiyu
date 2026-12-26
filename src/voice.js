@@ -6,6 +6,7 @@ import path from 'node:path';
 import readline from 'node:readline';
 import { encode as encodeSilk } from 'silk-wasm';
 import { KeyedLock } from './util/keyed-lock.js';
+import { discoverVoiceProfiles, matchVoiceProfile, normalizeVoiceId } from './voice-profiles.js';
 
 const BILIBILI_UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36';
@@ -42,10 +43,11 @@ export function normalizeVoiceQuery(input) {
     .trim();
 }
 
-export function voiceCacheKey(query, maxSeconds = 45, cacheVersion = 'v1') {
+export function voiceCacheKey(query, maxSeconds = 45, cacheVersion = 'v1', voiceId = '') {
   const normalized = normalizeVoiceQuery(query).toLowerCase();
+  const voiceKey = normalizeVoiceId(voiceId);
   const digest = createHash('sha256')
-    .update(`${cacheVersion}|${maxSeconds}|${normalized}`)
+    .update(`${cacheVersion}|${maxSeconds}|${normalized}${voiceKey ? `|voice=${voiceKey}` : ''}`)
     .digest('hex')
     .slice(0, 32);
   return digest;
@@ -211,6 +213,8 @@ export class VoiceService {
     workerScript,
     modelPath,
     indexPath,
+    modelsDir = null,
+    defaultVoice = 'hanser',
     device = 'cuda:0',
     modelVersion = 'v2',
     maxSeconds = 45,
@@ -229,6 +233,11 @@ export class VoiceService {
     this.workerScript = workerScript;
     this.modelPath = modelPath;
     this.indexPath = indexPath;
+    this.modelsDir = modelsDir ? path.resolve(modelsDir) : null;
+    this.configuredDefaultVoice = normalizeVoiceId(defaultVoice) || 'feiyu';
+    this.stateFile = outDir ? path.join(outDir, 'state.json') : null;
+    this.stateLoaded = false;
+    this.defaultVoiceOverride = null;
     this.device = device;
     this.modelVersion = modelVersion;
     this.maxSeconds = Math.min(60, Math.max(10, Math.trunc(Number(maxSeconds) || 45)));
@@ -245,16 +254,96 @@ export class VoiceService {
     this.stopping = false;
   }
 
-  assertAvailable() {
+  ensureStateLoaded() {
+    if (this.stateLoaded) return;
+    this.stateLoaded = true;
+    if (!this.stateFile) return;
+    try {
+      const data = JSON.parse(fs.readFileSync(this.stateFile, 'utf8'));
+      if (typeof data?.defaultVoice === 'string' && data.defaultVoice.trim()) {
+        this.defaultVoiceOverride = normalizeVoiceId(data.defaultVoice);
+      }
+    } catch (err) {
+      if (err?.code !== 'ENOENT') {
+        this.logger?.warn?.(`[voice] 读取音色设置失败，使用默认音色：${err?.message || err}`);
+      }
+    }
+  }
+
+  async saveState() {
+    if (!this.stateFile) return;
+    await fsp.mkdir(path.dirname(this.stateFile), { recursive: true });
+    const tmp = `${this.stateFile}.${process.pid}.${Date.now()}.tmp`;
+    await fsp.writeFile(
+      tmp,
+      JSON.stringify(
+        {
+          defaultVoice: this.defaultVoiceOverride,
+          updatedAt: new Date(this.now()).toISOString(),
+        },
+        null,
+        2,
+      ),
+      'utf8',
+    );
+    await fsp.rename(tmp, this.stateFile);
+  }
+
+  /** 扫描当前已安装的唱歌音色（legacy feiyu + modelsDir 子目录） */
+  listProfiles() {
+    return discoverVoiceProfiles({
+      modelsDir: this.modelsDir,
+      legacyModelPath: this.modelPath,
+      legacyIndexPath: this.indexPath,
+    });
+  }
+
+  resolveProfile(query) {
+    return matchVoiceProfile(this.listProfiles(), query);
+  }
+
+  /** 当前生效的全局默认音色：已保存覆盖 > 配置默认（hanser）> feiyu > 第一个可用音色 */
+  getDefaultProfile() {
+    const profiles = this.listProfiles();
+    if (profiles.length === 0) {
+      throw new VoiceError('VOICE_UNAVAILABLE', '歌声合成环境未就绪（缺少音色模型）');
+    }
+    this.ensureStateLoaded();
+    const preferred = [this.defaultVoiceOverride, this.configuredDefaultVoice, 'feiyu'].filter(Boolean);
+    for (const id of preferred) {
+      const found = profiles.find((profile) => profile.id === id);
+      if (found) return found;
+    }
+    return profiles[0];
+  }
+
+  async setDefaultVoice(query) {
+    const profile = this.resolveProfile(query);
+    if (!profile) return null;
+    this.ensureStateLoaded();
+    this.defaultVoiceOverride = profile.id;
+    await this.saveState();
+    return profile;
+  }
+
+  async resetDefaultVoice() {
+    this.ensureStateLoaded();
+    this.defaultVoiceOverride = null;
+    await this.saveState();
+    return this.getDefaultProfile();
+  }
+
+  assertAvailable(profile = null) {
+    const resolved = profile || this.getDefaultProfile();
     const missing = [];
     if (!this.pythonPath || !fs.existsSync(this.pythonPath)) missing.push('voice-python');
     if (!this.workerScript || !fs.existsSync(this.workerScript)) missing.push('sing_worker.py');
-    if (!this.modelPath || !fs.existsSync(this.modelPath)) missing.push('FeiyuVoice-RVC-v2.pth');
-    if (!this.indexPath || !fs.existsSync(this.indexPath)) missing.push('FeiyuVoice-RVC-v1.index');
+    if (!resolved?.modelPath || !fs.existsSync(resolved.modelPath)) missing.push('音色模型');
     if (!this.outDir) missing.push('voice-out-dir');
     if (missing.length > 0) {
       throw new VoiceError('VOICE_UNAVAILABLE', `歌声合成环境未就绪（缺少 ${missing.join(' / ')}）`);
     }
+    return resolved;
   }
 
   cachePaths(key) {
@@ -282,6 +371,9 @@ export class VoiceService {
         clipStartSec: Number(info.clipStartSec) || 0,
         full: Boolean(info.full),
         createdAt: info.createdAt || null,
+        voiceId: typeof info.voiceId === 'string' ? info.voiceId : '',
+        voiceName: typeof info.voiceName === 'string' ? info.voiceName : '',
+        voiceLabel: typeof info.voiceLabel === 'string' ? info.voiceLabel : '',
         cached: true,
       };
     } catch {
@@ -575,16 +667,16 @@ export class VoiceService {
     return { bytes: data.length, durationSec: Math.round((Number(encoded.duration) || 0) / 10) / 100 };
   }
 
-  spawnWorker() {
+  spawnWorker(profile) {
     const child = spawn(
       this.pythonPath,
       [
         '-u',
         this.workerScript,
         '--model-path',
-        this.modelPath,
+        profile.modelPath,
         '--index-path',
-        this.indexPath,
+        profile.indexPath || '',
         '--device',
         this.device,
         '--version',
@@ -596,6 +688,7 @@ export class VoiceService {
           OMP_NUM_THREADS: '1',
           MKL_NUM_THREADS: '1',
           OPENBLAS_NUM_THREADS: '1',
+          KMP_DUPLICATE_LIB_OK: process.env.KMP_DUPLICATE_LIB_OK || 'TRUE',
           PYTHONUNBUFFERED: '1',
           PYTHONIOENCODING: 'utf-8',
         },
@@ -605,6 +698,8 @@ export class VoiceService {
     );
     const worker = {
       child,
+      profileId: profile.id,
+      voiceName: profile.name,
       pending: new Map(),
       stderrTail: '',
       ready: false,
@@ -630,7 +725,7 @@ export class VoiceService {
       }
       if (message?.event === 'ready') {
         worker.ready = true;
-        this.logger?.info?.('[voice] 歌声合成工作进程已就绪');
+        this.logger?.info?.(`[voice] 歌声合成工作进程已就绪（音色 ${profile.id}）`);
         worker.resolveReady();
         return;
       }
@@ -713,13 +808,13 @@ export class VoiceService {
     return worker;
   }
 
-  ensureWorker() {
+  ensureWorker(profile) {
     if (this.stopping) throw new VoiceError('ABORT', '服务正在停止');
-    if (!this.worker || this.worker.exited) {
-      const worker = this.spawnWorker();
-      this.worker = worker;
-    }
-    return this.worker;
+    if (this.worker && !this.worker.exited && this.worker.profileId === profile.id) return this.worker;
+    if (this.worker) this.killWorker(this.worker);
+    const worker = this.spawnWorker(profile);
+    this.worker = worker;
+    return worker;
   }
 
   killWorker(worker = this.worker) {
@@ -759,9 +854,10 @@ export class VoiceService {
     worker.pending.clear();
   }
 
-  runPythonJob(job, { signal } = {}) {
+  runPythonJob(job, { signal, profile = null } = {}) {
     if (signal?.aborted) return Promise.reject(new VoiceError('ABORT', '已取消'));
-    const worker = this.ensureWorker();
+    const activeProfile = profile || this.getDefaultProfile();
+    const worker = this.ensureWorker(activeProfile);
     return new Promise((resolve, reject) => {
       let settled = false;
       let timer = null;
@@ -818,13 +914,14 @@ export class VoiceService {
     });
   }
 
-  async generateFromCandidate(candidate, query, key, { workDir, signal, full = false } = {}) {
+  async generateFromCandidate(candidate, query, key, { workDir, signal, full = false, profile = null } = {}) {
+    const activeProfile = profile || this.getDefaultProfile();
     const info = await this.getVideoInfo(candidate.bvid, { signal });
     const title = info.title || candidate.title;
     const artist = info.owner || candidate.author || '';
     const duration = info.duration || candidate.duration || 0;
     this.logger?.info?.(
-      `[voice] 选中音频来源 bvid=${candidate.bvid} cid=${info.cid} duration=${duration}s mode=${full ? 'full' : 'clip'} title=${title.slice(0, 60)}`,
+      `[voice] 选中音频来源 bvid=${candidate.bvid} cid=${info.cid} duration=${duration}s mode=${full ? 'full' : 'clip'} voice=${activeProfile.id} title=${title.slice(0, 60)}`,
     );
     const audioUrl = await this.resolveAudioUrl(candidate.bvid, info.cid, { signal });
     const sourcePath = path.join(workDir, 'source.m4a');
@@ -841,11 +938,11 @@ export class VoiceService {
     const mixWav = path.join(workDir, 'mix.wav');
     const workerResult = await this.runPythonJob(
       { inputPath: candidateWav, outputPath: mixWav, maxSeconds: this.maxSeconds, full: Boolean(full) },
-      { signal },
+      { signal, profile: activeProfile },
     );
     if (!workerResult?.ok) throw new VoiceError('WORKER_FAILED', '歌声合成工作进程未返回成功结果');
     this.logger?.info?.(
-      `[voice] 换声混音完成 mode=${full ? 'full' : 'clip'} duration=${workerResult.durationSec || '?'}s timings=${JSON.stringify(workerResult.timings || {})}`,
+      `[voice] 换声混音完成 mode=${full ? 'full' : 'clip'} voice=${activeProfile.id} duration=${workerResult.durationSec || '?'}s timings=${JSON.stringify(workerResult.timings || {})}`,
     );
 
     const { silk: silkPath } = this.cachePaths(key);
@@ -866,7 +963,10 @@ export class VoiceService {
       silkBytes: encoded.bytes,
       createdAt: new Date(this.now()).toISOString(),
       cacheVersion: this.cacheVersion,
-      model: 'FeiyuVoice-RVC-v2',
+      voiceId: activeProfile.id,
+      voiceName: activeProfile.name,
+      voiceLabel: activeProfile.label,
+      model: activeProfile.modelFile,
     };
     await this.writeCache(key, meta);
     return {
@@ -882,10 +982,14 @@ export class VoiceService {
       clipStartSec: clipStart,
       createdAt: meta.createdAt,
       cached: false,
+      voiceId: activeProfile.id,
+      voiceName: activeProfile.name,
+      voiceLabel: activeProfile.label,
     };
   }
 
-  async generate(query, key, { signal, full = false } = {}) {
+  async generate(query, key, { signal, full = false, profile = null } = {}) {
+    const activeProfile = profile || this.getDefaultProfile();
     const results = await this.searchBilibili(query, { signal });
     const candidates = rankBilibiliCandidates(results, query, 5);
     if (candidates.length === 0) {
@@ -897,7 +1001,7 @@ export class VoiceService {
     try {
       for (const candidate of candidates.slice(0, 3)) {
         try {
-          return await this.generateFromCandidate(candidate, query, key, { workDir, signal, full });
+          return await this.generateFromCandidate(candidate, query, key, { workDir, signal, full, profile: activeProfile });
         } catch (err) {
           lastError = err;
           if (err?.code === 'ABORT' || err?.code === 'TIMEOUT') throw err;
@@ -915,25 +1019,42 @@ export class VoiceService {
     throw new VoiceError('NOT_FOUND', `没有成功生成「${query}」的歌声`);
   }
 
-  async sing(songQuery, { signal, full = false } = {}) {
+  async sing(songQuery, { signal, full = false, voice = null, voiceId = null } = {}) {
     const query = normalizeVoiceQuery(songQuery);
     if (!query) throw new VoiceError('EMPTY', '没有提供歌名');
-    this.assertAvailable();
+    const requested = normalizeVoiceId(voice ?? voiceId);
+    let profile;
+    if (requested) {
+      profile = this.resolveProfile(requested);
+      if (!profile) {
+        throw new VoiceError('VOICE_UNAVAILABLE', `音色「${String(voice ?? voiceId).slice(0, 30)}」还没有安装`);
+      }
+    } else {
+      profile = this.getDefaultProfile();
+    }
+    this.assertAvailable(profile);
     if (!this.outDir) throw new VoiceError('VOICE_UNAVAILABLE', '没有配置语音缓存目录');
     const isFull = Boolean(full);
-    const key = voiceCacheKey(query, isFull ? 'full' : this.maxSeconds, this.cacheVersion);
+    const key = voiceCacheKey(query, isFull ? 'full' : this.maxSeconds, this.cacheVersion, profile.id);
+    const withVoice = (result) => ({
+      ...result,
+      full: isFull,
+      voiceId: result.voiceId || profile.id,
+      voiceName: result.voiceName || profile.name,
+      voiceLabel: result.voiceLabel || profile.label,
+    });
     const cached = await this.readCache(key);
     if (cached) {
-      this.logger?.info?.(`[voice] 命中缓存 query=${query} mode=${isFull ? 'full' : 'clip'} key=${key}`);
-      return { ...cached, full: isFull };
+      this.logger?.info?.(`[voice] 命中缓存 query=${query} mode=${isFull ? 'full' : 'clip'} voice=${profile.id} key=${key}`);
+      return withVoice(cached);
     }
     return this.lock.run('voice-generation', async () => {
       const again = await this.readCache(key);
-      if (again) return { ...again, full: isFull };
-      this.logger?.info?.(`[voice] 开始生成翻唱 query=${query} mode=${isFull ? 'full' : 'clip'} key=${key}`);
-      const result = await this.generate(query, key, { signal, full: isFull });
+      if (again) return withVoice(again);
+      this.logger?.info?.(`[voice] 开始生成翻唱 query=${query} mode=${isFull ? 'full' : 'clip'} voice=${profile.id} key=${key}`);
+      const result = await this.generate(query, key, { signal, full: isFull, profile });
       this.logger?.info?.(
-        `[voice] 翻唱已生成 query=${query} mode=${isFull ? 'full' : 'clip'} bvid=${result.bvid} duration=${result.durationSec}s cached=${result.cached}`,
+        `[voice] 翻唱已生成 query=${query} mode=${isFull ? 'full' : 'clip'} voice=${profile.id} bvid=${result.bvid} duration=${result.durationSec}s cached=${result.cached}`,
       );
       return result;
     });

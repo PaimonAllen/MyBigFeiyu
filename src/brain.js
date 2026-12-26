@@ -136,6 +136,14 @@ const COMMAND_ALIASES = new Map([
   ['切换人设', 'persona'],
   ['人设', 'persona'],
   ['persona', 'persona'],
+  ['音色', 'voice'],
+  ['切换音色', 'voice'],
+  ['修改音色', 'voice'],
+  ['声线', 'voice'],
+  ['唱歌音色', 'voice'],
+  ['音色列表', 'voice'],
+  ['voice', 'voice'],
+  ['voices', 'voice'],
   ['频率', 'activity'],
   ['活跃度', 'activity'],
   ['活跃', 'activity'],
@@ -343,6 +351,36 @@ export class BigFeiyuBrain {
       return this.personaStore.get(session.personaId.trim());
     }
     return this.personaStore.get();
+  }
+
+  async resolveVoiceFor(event, session) {
+    const service = this.voice;
+    if (!service || typeof service.resolveProfile !== 'function' || typeof service.getDefaultProfile !== 'function') {
+      return null;
+    }
+    const override =
+      event?.scope === 'group' && typeof session?.voiceId === 'string' && session.voiceId.trim()
+        ? session.voiceId.trim()
+        : '';
+    if (override) {
+      try {
+        const scoped = await service.resolveProfile(override);
+        if (scoped) return scoped;
+      } catch {
+        // 回退全局默认音色
+      }
+      this.logger?.warn?.(`[voice] 本群音色「${override}」不可用，回退全局默认音色`);
+    }
+    try {
+      return (await service.getDefaultProfile()) || null;
+    } catch {
+      return null;
+    }
+  }
+
+  voiceLabelFor(profile) {
+    if (!profile) return '';
+    return profile.label || (profile.id === 'feiyu' ? '大肥鱼声线' : `${profile.name || profile.id} 声线`);
   }
 
   async getActivePersonaSafe(event = null, session = null) {
@@ -854,8 +892,8 @@ export class BigFeiyuBrain {
       : '不能自己直接调用联网搜索、查看图片/视频、发送语音或操作设备等工具';
     lines.push(
       this.stickersAvailable()
-        ? `- 你的实际能力：可以收发文字消息，也能通过程序发送本地表情包（蓝色大肥鱼、哈基米/Gemini猫猫娘、奶龙/奶蛙、维维/张维为VV、GPT娘、电棍、超时空辉夜姬、瑞了么等 GIF/梗图），靠对话与下方记忆思考。${searchAbility}（/天气、/今日新闻、/今日核爆、/图图、/地震速报${this.config.voice?.enabled && this.voice ? '、/唱歌 歌名 或 /唱歌全曲 歌名（程序生成并发送大肥鱼翻唱语音）' : ''} 等指令由程序联网查询或合成后返回）；不要声称做了这些事，也不要假装自己画了表情包、发了别的图片或凭空发了语音。`
-        : `- 你的实际能力：只能收发纯文本消息（可使用普通 emoji 或颜文字），靠对话与下方记忆思考。${webSearchEnabled ? '本轮可通过 web_search 工具联网搜索（见上方联网搜索说明）；但仍没有语音、图片、QQ 空间、查看图片/视频或操作设备等工具' : '没有语音、图片、QQ 空间、可自由调用的联网搜索、查看图片/视频或操作设备等工具'}${this.config.voice?.enabled && this.voice ? '（/唱歌 歌名 或 /唱歌全曲 歌名 指令由程序生成并发送大肥鱼翻唱语音）' : ''}；不要声称做了这些事。`,
+        ? `- 你的实际能力：可以收发文字消息，也能通过程序发送本地表情包（蓝色大肥鱼、哈基米/Gemini猫猫娘、奶龙/奶蛙、维维/张维为VV、GPT娘、电棍、超时空辉夜姬、瑞了么等 GIF/梗图），靠对话与下方记忆思考。${searchAbility}（/天气、/今日新闻、/今日核爆、/图图、/地震速报${this.config.voice?.enabled && this.voice ? '、/唱歌 歌名 或 /唱歌全曲 歌名（程序生成并发送大肥鱼翻唱语音）、/音色（查看或切换唱歌音色）' : ''} 等指令由程序联网查询或合成后返回）；不要声称做了这些事，也不要假装自己画了表情包、发了别的图片或凭空发了语音。`
+        : `- 你的实际能力：只能收发纯文本消息（可使用普通 emoji 或颜文字），靠对话与下方记忆思考。${webSearchEnabled ? '本轮可通过 web_search 工具联网搜索（见上方联网搜索说明）；但仍没有语音、图片、QQ 空间、查看图片/视频或操作设备等工具' : '没有语音、图片、QQ 空间、可自由调用的联网搜索、查看图片/视频或操作设备等工具'}${this.config.voice?.enabled && this.voice ? '（/唱歌 歌名 或 /唱歌全曲 歌名 指令由程序生成并发送大肥鱼翻唱语音；/音色 可查看或切换唱歌音色）' : ''}；不要声称做了这些事。`,
       `- 长期记忆摘要（程序保存，来自更早的对话；自然使用，不要逐条复述，也不要当作本轮新消息）：\n${session.summary || '（暂无）'}`,
     );
     if (this.stickersAvailable()) {
@@ -927,11 +965,12 @@ export class BigFeiyuBrain {
       '/今日核爆 [关键词] — 自动扒一条 AI 进展新闻（可带关键词检索，如 /今日核爆 OpenAI、/今日核爆 机器人），用「新智元 / 核弹瘫坐」的夸张整活风格改写（附真实来源）',
       '/天气 城市名 — 查询全球城市/区县当前天气与今天/明天/后天预报（支持模糊匹配与联网搜索兜底，如 /天气 北京、/天气 杭州西湖区、/天气 姜堰；也支持 /weather 城市名）',
       '/图图 <关键词> — 联网搜索并推送清晰壁纸图（模糊匹配优先萌娘百科/维基百科在线译名与交叉消歧义，条目缺失时用百科搜索候选补全；日文假名/英文/中文画师名自动识别 Pixiv 画师并优先返回该画师 SFW 作品；二次元角色/作品在 Wallhaven 无结果时增加 Pixiv 标签搜索；再搜百度/必应图片；清晰度优先 1080P+、至少 720P；每次检索自动保存并尽量不重复；支持 /图图3张 鬼针草 一次发多张（1~10 张），如 /图图 星空 4K、/图图 原神 哥伦比亚、/图图 せんちゃ、/图图 鬼针草 猫娘、/图图 芙宁娜 coser、/图图 超时空辉夜姬）',
-      '/唱歌 <歌名> [歌手] — 用可爱的大肥鱼声线翻唱一段副歌语音（B 站找原曲音频 → 分离人声 → RVC 换声 → 混音）约 45 秒；首次生成需等待十几秒，同曲之后直接发缓存语音，如 /唱歌 雨爱 杨丞琳、/唱歌 晴天',
-      '/唱歌全曲 <歌名> [歌手] — 用大肥鱼声线翻唱整首完整版（不截断，约 3~5 分钟；也支持 /唱歌 全曲 歌名、/唱歌完整版 歌名）；首次整首合成约 30~90 秒，同曲之后直接发缓存语音，如 /唱歌全曲 雨爱 杨丞琳',
+      '/唱歌 <歌名> [歌手] — 用大肥鱼声线翻唱一段副歌语音（当前唱歌音色默认 hanser，可用 /音色 查看或 /切换音色 切换；B 站找原曲音频 → 分离人声 → RVC 换声 → 混音）约 45 秒；首次生成需等待十几秒，同曲同音色之后直接发缓存语音，如 /唱歌 雨爱 杨丞琳、/唱歌 晴天',
+      '/唱歌全曲 <歌名> [歌手] — 用当前唱歌音色翻唱整首完整版（不截断，约 3~5 分钟；也支持 /唱歌 全曲 歌名、/唱歌完整版 歌名）；首次整首合成约 30~90 秒，同曲同音色之后直接发缓存语音，如 /唱歌全曲 雨爱 杨丞琳',
+      '/音色（或 /切换音色）[音色名] — 查看/切换唱歌音色：默认 hanser 声线，可切换大肥鱼（feiyu）声线；私聊切换改全局默认，群里切换只影响本群，/音色 跟随全局 清除本群设置，/音色 恢复默认 还原默认；只有主人能修改',
       '/地震速报 — 获取过去 24 小时全球地震信息（USGS），绘制全球震中分布图 + 逐小时统计图并推送（如 /地震速报、/地震）',
       '/修改人设 [人设名]（或 /切换人设）— 主人专用：私聊切换全局默认人设，群里切换只影响本群；/切换人设 拟人 使用本群群友口吻模仿模式，/切换人设 跟随全局 清除本群单独设置；同步默认表情包与本地形象（不清空记忆）',
-      '/reset — 清空当前会话上下文与记忆摘要（保留经验笔记和群活跃度；群聊仅主人可用）',
+      '/reset — 清空当前会话上下文与记忆摘要（保留经验笔记、群活跃度和唱歌音色设置；群聊仅主人可用）',
       '',
       '【记忆与自我改进】',
       '/learn <内容> — 主人专用：教鱼鱼一条本会话的相处偏好，写入经验笔记',
@@ -999,6 +1038,7 @@ export class BigFeiyuBrain {
     let personaPackLine = null;
     let speechStyleLine = null;
     let emojiLine = null;
+    let voiceLine = null;
     let statusTitle = '大肥鱼状态 🐟';
     try {
       const persona = await this.resolvePersonaFor(event, session);
@@ -1019,6 +1059,26 @@ export class BigFeiyuBrain {
       speechStyleLine = `- 本群说话风格画像：${session.speechStyle ? `${session.speechStyle.length} 字${styleUpdated}` : '待学习'}`;
       emojiLine = `- 群友 emoji/小黄脸学习记录：${formatEmojiProfileSummary(session.emojiProfile)}`;
     }
+    if (this.config.voice?.enabled && this.voice) {
+      let voiceTag = '';
+      try {
+        const profile = await this.resolveVoiceFor(event, session);
+        if (profile) {
+          const scopeTag =
+            event.scope === 'group' && session.voiceId
+              ? '，本群单独设置'
+              : event.scope === 'group'
+                ? '，跟随全局默认'
+                : '';
+          voiceTag = `（当前音色 ${profile.name}（${profile.id}${scopeTag}））`;
+        }
+      } catch {
+        // 音色信息拿不到时保留基础状态行
+      }
+      voiceLine = `- 翻唱语音：开${voiceTag}（RVC 换声；/唱歌 约 ${this.config.voice.maxSeconds || 45} 秒/首，/唱歌全曲 整首完整版，同曲同音色缓存）`;
+    } else {
+      voiceLine = '- 翻唱语音：关';
+    }
     return [
       statusTitle,
       `- 会话：${scopeLabel}`,
@@ -1031,7 +1091,7 @@ export class BigFeiyuBrain {
       `- 记忆：最近上下文 ${session.messages.length} 条；长期摘要 ${session.summary.length} 字${summaryUpdated}`,
       `- 经验笔记：${Array.isArray(session.lessons) ? session.lessons.length : 0} 条；聊天本地归档=${this.config.chatArchiveEnabled ? '开' : '关'}；每小时分析=${this.config.memoryAnalysisEnabled ? '开' : '关'}`,
       `- 表情包：${this.config.stickerEnabled ? `开（已加载 ${this.stickers?.count || 0} 张）` : '关'}`,
-      `- 翻唱语音：${!this.config.voice?.enabled || !this.voice ? '关' : `开（大肥鱼 RVC 音色；/唱歌 约 ${this.config.voice.maxSeconds || 45} 秒/首，/唱歌全曲 整首完整版，同曲缓存）`}`,
+      voiceLine,
       `- 群聊自动接话：${label}（${detail}）`,
     ].join('\n');
   }
@@ -1249,6 +1309,153 @@ export class BigFeiyuBrain {
             avatar: switchedAvatar || null,
           },
         };
+      }
+      if (cmd.name === 'voice') {
+        const arg = (cmd.rest || '').trim();
+        const inGroup = event.scope === 'group';
+        const service = this.voice;
+        if (!this.config.voice?.enabled || !service) {
+          return { reply: '唱歌功能现在没开哦…等主人把鱼鱼的声卡接好再调音色吧。', meta: { command: 'voice', disabled: true } };
+        }
+        if (typeof service.listProfiles !== 'function' || typeof service.getDefaultProfile !== 'function') {
+          return { reply: '现在还没有可切换的唱歌音色呢…', meta: { command: 'voice' } };
+        }
+        let profiles = [];
+        try {
+          profiles = service.listProfiles();
+        } catch {
+          profiles = [];
+        }
+        let globalProfile = null;
+        try {
+          globalProfile = await service.getDefaultProfile();
+        } catch {
+          globalProfile = null;
+        }
+        if (!arg) {
+          if (profiles.length === 0 || !globalProfile) {
+            return {
+              reply: '唱歌音色还没安装好…先运行 node scripts/fetch-voice-assets.mjs 下载声库，再发 /音色 看看吧。',
+              meta: { command: 'voice' },
+            };
+          }
+          const active = (await this.resolveVoiceFor(event, session)) || globalProfile;
+          const scopeNote = inGroup && session.voiceId ? '，本群单独设置' : inGroup ? '，跟随全局默认' : '';
+          const lines = [
+            `唱歌音色 🎤 ${inGroup ? '本群' : ''}当前：${active.name}（${active.id}${scopeNote}）`,
+          ];
+          if (inGroup) lines.push(`全局默认音色：${globalProfile.name}（${globalProfile.id}）`);
+          lines.push('', '可用音色：');
+          for (const profile of profiles) {
+            const keys = [...new Set([profile.id, profile.name, ...(profile.aliases || [])])]
+              .filter(Boolean)
+              .slice(0, 6);
+            const mark = profile.id === active.id ? ' ← 当前' : '';
+            lines.push(
+              `- ${profile.name}（${profile.id}${profile.description ? `，${profile.description}` : ''}；可用：${keys.join(' / ')}）${mark}`,
+            );
+          }
+          lines.push(
+            '',
+            '用法：/切换音色 <音色名> 或 /音色 <音色名>，例如 /音色 hanser、/切换音色 大肥鱼；/音色 跟随全局 清除本群单独设置，/音色 恢复默认 还原默认。',
+            inGroup
+              ? '群里切换只影响本群，不会清空本群记忆或其他设置；私聊切换会修改全局默认音色。只有主人能修改。'
+              : '私聊切换会修改全局默认音色（所有跟随全局的群和私聊都会生效）；不会清空记忆或其他设置。只有主人能修改。',
+          );
+          return {
+            reply: lines.join('\n'),
+            meta: {
+              command: 'voice',
+              voice: active.id,
+              globalVoice: globalProfile.id,
+              list: profiles.map((profile) => profile.id),
+            },
+          };
+        }
+        if (!isOwner) {
+          return { reply: '切换唱歌音色只有主人能用哦。', meta: { command: 'voice', denied: true } };
+        }
+        const lower = arg.toLowerCase();
+        const inheritKeys = new Set([
+          '跟随全局',
+          '跟随全局默认',
+          '继承',
+          '继承全局',
+          '清除',
+          '清除覆盖',
+          'inherit',
+        ]);
+        const resetKeys = new Set(['默认', '恢复默认', 'default', 'reset', '重置']);
+        if (inGroup && (inheritKeys.has(lower) || resetKeys.has(lower))) {
+          session.voiceId = null;
+          await this.sessions.save(session);
+          const inherited = (await this.resolveVoiceFor(event, session)) || globalProfile;
+          const name = inherited?.name || '全局默认';
+          this.logger?.info?.(`[voice] 主人清除了本群唱歌音色覆盖，跟随全局默认「${name}」`);
+          return {
+            reply: `好哒～本群唱歌音色已恢复跟随全局默认「${name}」，下次点歌生效（不会清空本群记忆和聊天记录）。`,
+            meta: {
+              command: 'voice',
+              voice: inherited?.id || '',
+              globalVoice: globalProfile?.id || '',
+              inherited: true,
+            },
+          };
+        }
+        if (resetKeys.has(lower)) {
+          let restored = null;
+          try {
+            restored =
+              typeof service.resetDefaultVoice === 'function'
+                ? await service.resetDefaultVoice()
+                : await service.setDefaultVoice?.(profiles[0]?.id);
+          } catch (err) {
+            this.logger?.warn?.(`[voice] 恢复默认唱歌音色失败：${err?.message || err}`);
+            return { reply: '恢复默认唱歌音色失败了…稍后再试试吧。', meta: { command: 'voice', error: true } };
+          }
+          const name = restored?.name || '默认音色';
+          return {
+            reply: `好哒～唱歌音色已恢复默认「${name}」，接下来点歌生效。`,
+            meta: { command: 'voice', voice: restored?.id || '', reset: true },
+          };
+        }
+        let profile = null;
+        try {
+          profile = service.resolveProfile(arg);
+        } catch {
+          profile = null;
+        }
+        if (!profile) {
+          const available = profiles.map((item) => `${item.name}（${item.id}）`).join(' / ') || '（暂无）';
+          return {
+            reply: `没有找到「${truncateText(arg, 20)}」这个唱歌音色呢…可用：${available}（例如 /音色 hanser、/音色 大肥鱼）。`,
+            meta: { command: 'voice', found: false },
+          };
+        }
+        if (inGroup) {
+          session.voiceId = profile.id;
+          await this.sessions.save(session);
+          this.logger?.info?.(`[voice] 主人将本群唱歌音色切换为「${profile.name}」（${profile.id}）`);
+          return {
+            reply: `好哒～本群唱歌音色已切换为「${profile.name}」（仅影响本群，下次点歌生效；不会清空本群记忆和聊天记录）。`,
+            meta: { command: 'voice', voice: profile.id, name: profile.name, groupOverride: true },
+          };
+        }
+        try {
+          if (typeof service.setDefaultVoice !== 'function') throw new Error('当前语音服务不支持切换音色');
+          const saved = await service.setDefaultVoice(profile.id);
+          this.logger?.info?.(`[voice] 主人将全局默认唱歌音色切换为「${saved?.name || profile.name}」`);
+          return {
+            reply: `好哒～唱歌音色已切换为「${profile.name}」，接下来所有跟随全局的群和私聊点歌都会生效（不会清空记忆和聊天记录；新音色首次点歌会重新合成）。`,
+            meta: { command: 'voice', voice: profile.id, name: profile.name },
+          };
+        } catch (err) {
+          this.logger?.error?.(`[voice] 切换唱歌音色失败：${err?.message || err}`);
+          return {
+            reply: `切换唱歌音色失败：${truncateText(err?.message || String(err), 120)}`,
+            meta: { command: 'voice', error: true },
+          };
+        }
       }
       if (cmd.name === 'hotnews' || cmd.name === 'ainuke') {
         const isNuke = cmd.name === 'ainuke';
@@ -1524,8 +1731,8 @@ export class BigFeiyuBrain {
         if (!song) {
           return {
             reply: full
-              ? `用法：/唱歌全曲 歌名 [歌手]，例如 /唱歌全曲 雨爱 杨丞琳、/唱歌全曲 晴天 周杰伦。大肥鱼会用可爱的大肥鱼声线翻唱整首完整版（首次合成需几十秒，同曲之后发缓存）～`
-              : `用法：/唱歌 歌名 [歌手]，例如 /唱歌 雨爱 杨丞琳、/唱歌 晴天 周杰伦。大肥鱼会用可爱的大肥鱼声线翻唱约 ${this.config.voice?.maxSeconds || 45} 秒副歌；想听整首可以发 /唱歌全曲 歌名 哦～`,
+              ? `用法：/唱歌全曲 歌名 [歌手]，例如 /唱歌全曲 雨爱 杨丞琳、/唱歌全曲 晴天 周杰伦。大肥鱼会用当前唱歌音色翻唱整首完整版（可用 /音色 查看或切换，默认 hanser 声线；首次合成需几十秒，同曲同音色之后发缓存）～`
+              : `用法：/唱歌 歌名 [歌手]，例如 /唱歌 雨爱 杨丞琳、/唱歌 晴天 周杰伦。大肥鱼会用当前唱歌音色翻唱约 ${this.config.voice?.maxSeconds || 45} 秒副歌（可用 /音色 查看或切换，默认 hanser 声线）；想听整首可以发 /唱歌全曲 歌名 哦～`,
             meta: { command: commandName, usage: true, full },
           };
         }
@@ -1536,13 +1743,19 @@ export class BigFeiyuBrain {
           };
         }
         try {
-          const result = await this.voice.sing(song, { full, signal });
+          const activeVoice = await this.resolveVoiceFor(event, session);
+          const singOptions = { full, signal };
+          if (activeVoice?.id) singOptions.voice = activeVoice.id;
+          const result = await this.voice.sing(song, singOptions);
           if (!result?.path) throw new Error('歌声合成未返回语音文件');
           const secs = Number(result.durationSec) > 0 ? Math.round(Number(result.durationSec)) : 0;
           const cachedHint = result.cached ? '（这首先前唱过，直接发缓存版～）' : '';
+          const voiceId = result.voiceId || activeVoice?.id || '';
+          const voiceLabel = result.voiceLabel || this.voiceLabelFor(activeVoice);
+          const specialVoice = voiceId && voiceId !== 'feiyu' && voiceLabel ? `用 ${voiceLabel} ` : '';
           const reply = full
-            ? `🎤 全曲唱好啦～大肥鱼翻唱《${song}》完整版${secs ? `（约 ${formatVoiceDuration(secs)}）` : ''}，快听听看！${cachedHint}`
-            : `🎤 唱好啦～大肥鱼翻唱《${song}》${secs ? `（约 ${secs} 秒）` : ''}，快听听看！${cachedHint}`;
+            ? `🎤 全曲唱好啦～大肥鱼${specialVoice}翻唱《${song}》完整版${secs ? `（约 ${formatVoiceDuration(secs)}）` : ''}，快听听看！${cachedHint}`
+            : `🎤 唱好啦～大肥鱼${specialVoice}翻唱《${song}》${secs ? `（约 ${secs} 秒）` : ''}，快听听看！${cachedHint}`;
           return {
             reply,
             voice: {
@@ -1567,6 +1780,8 @@ export class BigFeiyuBrain {
               cached: Boolean(result.cached),
               title: result.title || '',
               artist: result.artist || '',
+              voiceId,
+              voiceName: result.voiceName || activeVoice?.name || '',
             },
           };
         } catch (err) {
