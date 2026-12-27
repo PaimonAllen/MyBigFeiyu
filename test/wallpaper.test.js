@@ -1805,3 +1805,208 @@ test('二次元角色：Wallhaven 无结果时优先走 Pixiv 标签搜索再回
   assert.ok(calls.some((u) => u.includes('/ajax/search/artworks/') && u.includes('word=furina')));
   assert.equal(calls.some((u) => u.startsWith('https://baidu.test/')), false);
 });
+
+test('/图图 日系 Galgame 制作社：夜羊社/やひつじしゃ/八月社 优先走日文品牌标签 Pixiv，不再误搜 Wallhaven/百度', async () => {
+  const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mbf-tutu-galgame-brand-'));
+  const calls = [];
+  const pixivWords = [];
+  let offlineLookupCalls = 0;
+  const fetchImpl = async (url) => {
+    const u = String(url);
+    calls.push(u);
+    const parsed = new URL(u);
+    if (
+      u.startsWith('https://moegirl.test') ||
+      u.startsWith('https://wiki.test') ||
+      u.startsWith('https://wallhaven.test') ||
+      u.startsWith('https://baidu.test') ||
+      u.startsWith('https://bing.test') ||
+      u.startsWith('https://websearch.test')
+    ) {
+      offlineLookupCalls += 1;
+      throw new Error(`Galgame 制作社不应触发该查询：${u}`);
+    }
+    if (u.startsWith('https://pixiv.test/ajax/search/artworks/')) {
+      const word = parsed.searchParams.get('word');
+      pixivWords.push(word);
+      if (word === '夜のひつじ' || word === '夜羊社') {
+        return makeRes({
+          jsonBody: {
+            error: false,
+            body: {
+              illustManga: {
+                data: [{ id: '8801', userId: '11', userName: '绘师', xRestrict: 0, width: 2400, height: 3400 }],
+              },
+            },
+          },
+        });
+      }
+      return makeRes({ jsonBody: { error: false, body: { illustManga: { data: [] } } } });
+    }
+    if (u.startsWith('https://pixiv.test/ajax/illust/8801')) {
+      return makeRes({
+        jsonBody: {
+          body: {
+            illustId: '8801',
+            illustTitle: '夜のひつじ 作品',
+            xRestrict: 0,
+            restrict: 0,
+            illustType: 0,
+            sl: 2,
+            width: 2400,
+            height: 3400,
+            tags: { tags: [{ tag: '夜のひつじ' }, { tag: '夜羊社' }] },
+            description: '',
+            urls: { original: 'https://i.pximg.test/8801.jpg' },
+          },
+        },
+      });
+    }
+    if (u === 'https://i.pximg.test/8801.jpg') return makeRes({ buffer: pngBuffer(2400, 3400, 13) });
+    throw new Error(`unexpected ${u}`);
+  };
+  const fetcher = new WallpaperFetcher({
+    fetchImpl,
+    outDir,
+    random: () => 0,
+    moegirlApiUrl: 'https://moegirl.test/api.php',
+    wikipediaApiUrl: 'https://wiki.test/w/api.php',
+    wallhavenApiUrl: 'https://wallhaven.test/api',
+    baiduImagesUrl: 'https://baidu.test/acjson',
+    bingImagesUrl: 'https://bing.test/images',
+    webSearchUrl: 'https://websearch.test/search',
+    pixivAjaxBaseUrl: 'https://pixiv.test/ajax',
+    pixivWorksPageUrl: 'https://pixiv.test/artworks',
+  });
+
+  const resolved = await fetcher.resolveKeywordForWallhaven('夜羊社');
+  assert.equal(resolved.brandFocused, true);
+  assert.deepEqual(resolved.wallQueries, []);
+  assert.equal(resolved.primaryKeyword, '夜のひつじ');
+  assert.equal(resolved.searchTerms[0], '夜のひつじ');
+  assert.ok(resolved.searchTerms.includes('夜羊社'));
+  assert.ok(resolved.extraVariants.includes('夜羊社'));
+  assert.equal(resolved.acgEvidence, true);
+
+  // 常见误读「やひつじしゃ」也映射到 夜のひつじ，避免百度按错误假名搜出无关图
+  const typo = await fetcher.resolveKeywordForWallhaven('やひつじしゃ');
+  assert.equal(typo.brandFocused, true);
+  assert.equal(typo.primaryKeyword, '夜のひつじ');
+  assert.equal(typo.searchTerms[0], '夜のひつじ');
+
+  // 八月社 → 日文正式品牌名 オーガスト / AUGUST，不查 Wallhaven 的月份词 august
+  const august = await fetcher.resolveKeywordForWallhaven('八月社');
+  assert.equal(august.brandFocused, true);
+  assert.deepEqual(august.wallQueries, []);
+  assert.equal(august.primaryKeyword, 'オーガスト');
+  assert.equal(august.searchTerms[0], 'オーガスト');
+  assert.ok(august.searchTerms.includes('AUGUST'));
+  assert.ok(august.extraVariants.includes('八月社'));
+
+  const result = await fetcher.findImage('夜羊社');
+  assert.equal(result.found, true);
+  assert.equal(result.source, 'pixiv');
+  assert.equal(result.imageUrl, 'https://i.pximg.test/8801.jpg');
+  assert.equal(result.width, 2400);
+  assert.equal(pixivWords[0], '夜のひつじ');
+  assert.equal(calls.some((u) => u.includes('/user/')), false);
+  assert.equal(offlineLookupCalls, 0);
+});
+
+test('日文二次元识别：未收录日文词通过百科提取日文原生名（不以拉丁译名为前提）并走 Pixiv 标签', async () => {
+  const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mbf-tutu-jp-native-'));
+  const calls = [];
+  const pixivWords = [];
+  const fetchImpl = async (url) => {
+    const u = String(url);
+    calls.push(u);
+    const parsed = new URL(u);
+    if (u.startsWith('https://moegirl.test/api.php')) {
+      return makeRes({
+        jsonBody: {
+          query: {
+            pages: [
+              {
+                pageid: 1,
+                title: '某日文新作',
+                extract: '某日文新作（日文：アマカノ）是日本Galgame作品，属于美少女游戏。',
+              },
+            ],
+          },
+        },
+      });
+    }
+    if (u.startsWith('https://moegirl.test/')) return makeRes({ textBody: '<div></div>' });
+    if (u.startsWith('https://wiki.test/w/api.php')) {
+      return makeRes({ textBody: JSON.stringify({ query: { pages: [{ title: '某日文新作', missing: true }], search: [] } }) });
+    }
+    if (u.startsWith('https://pixiv.test/ajax/search/artworks/')) {
+      const word = parsed.searchParams.get('word');
+      pixivWords.push(word);
+      if (word === 'アマカノ') {
+        return makeRes({
+          jsonBody: {
+            error: false,
+            body: {
+              illustManga: {
+                data: [{ id: '9901', userId: '22', userName: '绘师', xRestrict: 0, width: 1920, height: 1080 }],
+              },
+            },
+          },
+        });
+      }
+      return makeRes({ jsonBody: { error: false, body: { illustManga: { data: [] } } } });
+    }
+    if (u.startsWith('https://pixiv.test/ajax/illust/9901')) {
+      return makeRes({
+        jsonBody: {
+          body: {
+            illustId: '9901',
+            illustTitle: 'アマカノ 作品',
+            xRestrict: 0,
+            restrict: 0,
+            illustType: 0,
+            sl: 2,
+            width: 1920,
+            height: 1080,
+            tags: { tags: [{ tag: 'アマカノ' }] },
+            description: '',
+            urls: { original: 'https://i.pximg.test/9901.png' },
+          },
+        },
+      });
+    }
+    if (u === 'https://i.pximg.test/9901.png') return makeRes({ buffer: pngBuffer(1920, 1080, 14) });
+    if (u.startsWith('https://wallhaven.test') || u.startsWith('https://baidu.test') || u.startsWith('https://bing.test')) {
+      throw new Error(`日文原生名解析后应优先 Pixiv 标签，不应回退通用源：${u}`);
+    }
+    throw new Error(`unexpected ${u}`);
+  };
+  const fetcher = new WallpaperFetcher({
+    fetchImpl,
+    outDir,
+    random: () => 0,
+    moegirlApiUrl: 'https://moegirl.test/api.php',
+    moegirlBaseUrl: 'https://moegirl.test',
+    wikipediaApiUrl: 'https://wiki.test/w/api.php',
+    wallhavenApiUrl: 'https://wallhaven.test/api',
+    baiduImagesUrl: 'https://baidu.test/acjson',
+    bingImagesUrl: 'https://bing.test/images',
+    pixivAjaxBaseUrl: 'https://pixiv.test/ajax',
+    pixivWorksPageUrl: 'https://pixiv.test/artworks',
+  });
+  const resolved = await fetcher.resolveKeywordForWallhaven('某日文新作');
+  assert.equal(resolved.acgEvidence, true);
+  assert.equal(resolved.nativeResolved, true);
+  assert.deepEqual(resolved.wallQueries, []);
+  assert.ok(resolved.extraVariants.includes('アマカノ'));
+  assert.equal(resolved.primaryKeyword, 'アマカノ');
+  assert.ok(resolved.searchTerms.includes('アマカノ'));
+
+  const result = await fetcher.findImage('某日文新作');
+  assert.equal(result.found, true);
+  assert.equal(result.source, 'pixiv');
+  assert.equal(result.imageUrl, 'https://i.pximg.test/9901.png');
+  assert.ok(pixivWords.includes('アマカノ'));
+  assert.equal(calls.some((u) => /wallhaven|baidu|bing|websearch/i.test(u)), false);
+});

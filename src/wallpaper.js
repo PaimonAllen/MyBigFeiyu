@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomBytes, createHash } from 'node:crypto';
+import { resolveGalgameBrand } from './galgame-brands.js';
 
 const WALLHAVEN_API_URL = 'https://wallhaven.cc/api/v1/search';
 const BING_IMAGES_URL = 'https://www.bing.com/images/search';
@@ -136,6 +137,12 @@ const KEYWORD_TAG_MAP = new Map([
   ['蔚蓝档案', 'blue archive'],
   ['孤独摇滚', 'bocchi the rock'],
   ['芙莉莲', 'frieren'],
+  ['东方Project', 'touhou project'],
+  ['東方Project', 'touhou project'],
+  ['东方红魔乡', 'embodiment of scarlet devil'],
+  ['東方紅魔郷', 'embodiment of scarlet devil'],
+  ['东方妖妖梦', 'perfect cherry blossom'],
+  ['東方妖々夢', 'perfect cherry blossom'],
   ['火影', 'naruto'],
   ['海贼王', 'one piece'],
   ['进击的巨人', 'attack on titan'],
@@ -402,7 +409,7 @@ function pickWikiSearchTitle(results, term) {
   return null;
 }
 
-/** 从萌娘百科/维基百科纯文本摘要中提取「英语：…」「罗马字：…」等拉丁字母译名 */
+/** 从萌娘百科/维基百科纯文本摘要中提取「英语：…」「罗马字：…」等拉丁字母译名，以及开头的拉丁品牌名 */
 function extractAliasesFromWikiText(text) {
   const source = String(text ?? '');
   const out = [];
@@ -414,6 +421,83 @@ function extractAliasesFromWikiText(text) {
     for (const match of source.matchAll(re)) {
       const alias = cleanLatinAlias(match[1]);
       if (alias) out.push(alias);
+    }
+  }
+  // 「YUZU SOFT（日文：ゆずソフト…）」「AUGUST是…」这类以英文/罗马字品牌名开头的导语
+  const leading = source
+    .trim()
+    .match(/^([A-Za-z][A-Za-z0-9 .&+.'’\-]{1,40}?)(?=\s*(?:是|（|\(|，|,|\n|$|（|「|『))/);
+  if (leading) {
+    const alias = cleanLatinAlias(leading[1]);
+    if (alias) out.push(alias);
+  }
+  return out;
+}
+
+/** 清洗日文/假名原生别名（仅保留含假名或显式日文栏目的日文写法，供 Pixiv/百度检索，不作为 Wallhaven 查询） */
+function cleanJapaneseAlias(raw, term = '', { allowKanji = false } = {}) {
+  let s = decodeHtmlEntities(String(raw ?? ''))
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  s = s.replace(/^(?:名称|名稱|日文名?|日語|日语|原名|本名|外文名|正式名称)\s*[:：]\s*/i, '');
+  s = s.replace(/[!！?？。.,，;；、]+$/g, '').trim();
+  if (/^[（(][\s\S]*[）)]$/.test(s)) s = s.slice(1, -1).trim();
+  if (s.length < 2 || s.length > 60) return '';
+  if (!KANA_RE.test(s) && !(allowKanji && CHINESE_RE.test(s))) return '';
+  if (String(term ?? '').trim() && s.toLowerCase() === String(term).trim().toLowerCase()) return '';
+  return s;
+}
+
+/** 从百科摘要提取日文原生名（如「日文：ゆずソフト」「日语：戯画」「（タイプムーン）」） */
+function extractJapaneseAliasesFromWikiText(text) {
+  const source = String(text ?? '');
+  const out = [];
+  const add = (raw, allowKanji = true) => {
+    const alias = cleanJapaneseAlias(raw, '', { allowKanji });
+    if (alias && !out.some((item) => item.toLowerCase() === alias.toLowerCase())) out.push(alias);
+  };
+  for (const match of source.matchAll(/(?:日语|日語|日文名?|日本語)\s*[:：]\s*([^）)\n；;，,（(]+)/g)) {
+    add(match[1], true);
+  }
+  // 「TYPE-MOON（タイプムーン）」这类括号里的假名读音/日文写法（排除带冒号的栏目说明）
+  for (const match of source.matchAll(/[（(]([^（）()：:\n]{0,24}[ぁ-んァ-ヶー][^（）()：:\n]{0,24})[）)]/g)) {
+    add(match[1], false);
+  }
+  return out;
+}
+
+/** 从萌娘百科信息框（名称/日文名等）提取含假名的日文原生名（如 夜羊社 → 夜のひつじ） */
+function extractNativeAliasesFromMoegirlHtml(html) {
+  const source = String(html ?? '');
+  const labels = '名称|名稱|日文名|日文|日語|日语|原名|本名|外文名';
+  const cellPatterns = [
+    new RegExp(
+      `<span[^>]*>\\s*(?:${labels})\\s*<\\/span>\\s*<\\/div>\\s*<div[^>]*>([\\s\\S]{0,1600}?)<\\/div>`,
+      'g',
+    ),
+    new RegExp(
+      `<t[dh][^>]*>\\s*(?:${labels})\\s*<\\/t[dh]>\\s*<t[dh][^>]*>([\\s\\S]{0,1600}?)<\\/t[dh]>`,
+      'g',
+    ),
+  ];
+  const cells = [];
+  for (const re of cellPatterns) {
+    for (const match of source.matchAll(re)) cells.push(match[1]);
+  }
+  const out = [];
+  const add = (raw) => {
+    const text = stripHtmlTags(raw);
+    for (const match of text.matchAll(/[A-Za-z0-9\u3040-\u30ff\u3400-\u9fff\uf900-\ufaff・ー]{2,40}/g)) {
+      // 信息框里字段可能带中文名，仅收含假名的片段，避免把中文别名当日文名
+      const alias = cleanJapaneseAlias(match[0], '', { allowKanji: false });
+      if (alias && !out.some((item) => item.toLowerCase() === alias.toLowerCase())) out.push(alias);
+    }
+  };
+  for (const cell of cells) {
+    add(cell);
+    for (const match of cell.matchAll(/<span[^>]*\blang=["'](?:ja|ja-JP)["'][^>]*>([\s\S]*?)<\/span>/gi)) {
+      add(match[1]);
     }
   }
   return out;
@@ -1148,6 +1232,7 @@ export class WallpaperFetcher {
       title: cleanTerm,
       extract: '',
       aliasesRaw: [],
+      nativeAliasesRaw: [],
       isDisambig: false,
       linkEntries: [],
     };
@@ -1181,6 +1266,13 @@ export class WallpaperFetcher {
         evidence.title = page.title || cleanTerm;
         evidence.extract = typeof page.extract === 'string' ? page.extract : '';
         evidence.aliasesRaw.push(...extractAliasesFromWikiText(evidence.extract));
+        evidence.nativeAliasesRaw.push(...extractJapaneseAliasesFromWikiText(evidence.extract));
+        const titleLatin = cleanLatinAlias(page.title);
+        if (titleLatin && String(page.title || '').trim().toLowerCase() !== cleanTerm.toLowerCase()) {
+          evidence.aliasesRaw.push(titleLatin);
+        }
+        const titleNative = cleanJapaneseAlias(page.title, cleanTerm);
+        if (titleNative) evidence.nativeAliasesRaw.push(titleNative);
         evidence.isDisambig = isDisambiguationPage(page);
       } else if (cacheable) {
         evidence.status = 'missing';
@@ -1203,6 +1295,7 @@ export class WallpaperFetcher {
         const html = await res.text();
         cacheable = true;
         evidence.aliasesRaw.push(...extractAliasesFromMoegirlHtml(html));
+        evidence.nativeAliasesRaw.push(...extractNativeAliasesFromMoegirlHtml(html));
         if (isDisambiguationPage(null, html)) evidence.isDisambig = true;
         if (evidence.isDisambig) evidence.linkEntries = extractHtmlLinkEntries(html);
       } catch (err) {
@@ -1210,7 +1303,9 @@ export class WallpaperFetcher {
       }
     }
 
-    if (cacheable || evidence.aliasesRaw.length > 0) this.aliasCacheSet(cacheKey, evidence);
+    if (cacheable || evidence.aliasesRaw.length > 0 || evidence.nativeAliasesRaw.length > 0) {
+      this.aliasCacheSet(cacheKey, evidence);
+    }
     return evidence;
   }
 
@@ -1284,6 +1379,7 @@ export class WallpaperFetcher {
       title: cleanTerm,
       extract: '',
       aliasesRaw: [],
+      nativeAliasesRaw: [],
       isDisambig: false,
     };
     if (!cleanTerm) return empty;
@@ -1317,6 +1413,13 @@ export class WallpaperFetcher {
         evidence.title = page.title || cleanTerm;
         evidence.extract = typeof page.extract === 'string' ? page.extract : '';
         evidence.aliasesRaw.push(...extractWikipediaAliasesFromPage(page));
+        evidence.nativeAliasesRaw.push(...extractJapaneseAliasesFromWikiText(evidence.extract));
+        const titleLatin = cleanLatinAlias(page.title);
+        if (titleLatin && String(page.title || '').trim().toLowerCase() !== cleanTerm.toLowerCase()) {
+          evidence.aliasesRaw.push(titleLatin);
+        }
+        const titleNative = cleanJapaneseAlias(page.title, cleanTerm);
+        if (titleNative) evidence.nativeAliasesRaw.push(titleNative);
         evidence.isDisambig = isDisambiguationPage(page);
       } else if (cacheable) {
         evidence.status = 'missing';
@@ -1325,7 +1428,9 @@ export class WallpaperFetcher {
       this.logger?.debug?.(`[图图] 维基百科查询「${cleanTerm}」失败：${err?.message || err}`);
     }
 
-    if (cacheable || evidence.aliasesRaw.length > 0) this.aliasCacheSet(cacheKey, evidence);
+    if (cacheable || evidence.aliasesRaw.length > 0 || evidence.nativeAliasesRaw.length > 0) {
+      this.aliasCacheSet(cacheKey, evidence);
+    }
     return evidence;
   }
 
@@ -1337,6 +1442,31 @@ export class WallpaperFetcher {
   async lookupWikipediaAliases(term) {
     const evidence = await this.getWikipediaEvidence(term);
     return normalizeAliasResults(evidence.aliasesRaw, LOOKUP_MAX_ALIASES);
+  }
+
+  /** 本地上游证据里的日文原生名（供 Pixiv/百度/必应检索；不参与 Wallhaven 英文标签） */
+  async lookupKeywordNativeAliases(term) {
+    const cleanTerm = normalizeKeyword(term);
+    if (!cleanTerm) return [];
+    const cacheKey = `native-alias:${cleanTerm.toLowerCase()}`;
+    const cached = this.aliasCacheGet(cacheKey);
+    if (cached) return cached;
+    const [moeEv, wikiEv] = await Promise.all([
+      this.getMoegirlEvidence(cleanTerm),
+      this.getWikipediaEvidence(cleanTerm),
+    ]);
+    const out = [];
+    const add = (raw) => {
+      const alias = cleanJapaneseAlias(raw, cleanTerm, { allowKanji: true });
+      if (!alias) return;
+      const lower = alias.toLowerCase();
+      if (out.some((item) => item.toLowerCase() === lower)) return;
+      out.push(alias);
+    };
+    for (const raw of [...(moeEv.nativeAliasesRaw || []), ...(wikiEv.nativeAliasesRaw || [])]) add(raw);
+    const limited = out.slice(0, LOOKUP_MAX_ALIASES);
+    if (limited.length > 0) this.aliasCacheSet(cacheKey, limited);
+    return limited;
   }
 
   async fetchWikipediaWikitext(title) {
@@ -1943,6 +2073,24 @@ export class WallpaperFetcher {
     const cached = this.aliasCacheGet(cacheKey);
     if (cached) return cached;
 
+    // 日系 Galgame 制作社/品牌：本地字典优先，直接映射到日文正式品牌名/代表作品标签（Pixiv 优先），
+    // 避免把「夜羊社 / 柚子社 / 八月社」当普通中文词去搜百度或把制作社误认成画师。
+    const brandResolved = resolveGalgameBrand(stripped);
+    if (brandResolved) {
+      const result = {
+        wallQueries: [],
+        extraVariants: brandResolved.extraVariants.slice(0, LOOKUP_MAX_EXTRA_VARIANTS),
+        kbResolved: true,
+        searchTerms: brandResolved.pixivTerms,
+        acgEvidence: true,
+        artistEvidence: false,
+        brandFocused: true,
+        primaryKeyword: brandResolved.primaryKeyword,
+      };
+      this.aliasCacheSet(cacheKey, result);
+      return result;
+    }
+
     if (isGenericMoeAnimeKeyword(stripped)) {
       const result = {
         wallQueries: [...MOE_WALLHAVEN_QUERIES],
@@ -2056,50 +2204,69 @@ export class WallpaperFetcher {
       ];
     };
     const aliasMap = new Map();
+    const nativeAliasMap = new Map();
     await Promise.all(
       hanTerms.map(async (term) => {
-        aliasMap.set(term, await this.lookupKeywordAliases(term, contextTermsFor(term)));
+        const contextTerms = contextTermsFor(term);
+        // 先查拉丁译名（证据会进入缓存），再取同一份证据里的日文原生名
+        const latinAliases = await this.lookupKeywordAliases(term, contextTerms);
+        const nativeAliases = await this.lookupKeywordNativeAliases(term);
+        aliasMap.set(term, latinAliases);
+        nativeAliasMap.set(term, nativeAliases);
       }),
     );
     const resolvedAliasList = [
       ...new Set(hanTerms.flatMap((term) => aliasMap.get(term) || [])),
     ];
+    const nativeAliasList = [
+      ...new Set(hanTerms.flatMap((term) => nativeAliasMap.get(term) || [])),
+    ];
     const kbResolved = resolvedAliasList.length > 0;
     let acgEvidence = false;
     let artistEvidence = false;
-    if (kbResolved) {
-      const evidenceList = [];
-      await Promise.all(
-        hanTerms.map(async (term) => {
-          const [moe, wiki] = await Promise.all([this.getMoegirlEvidence(term), this.getWikipediaEvidence(term)]);
-          evidenceList.push(moe, wiki);
-        }),
-      );
-      const evidenceText = evidenceList
-        .filter((ev) => ev?.status === 'ok')
-        .map((ev) => `${ev.title || ''}\n${ev.extract || ''}`)
-        .join('\n');
-      if (evidenceText) {
-        artistEvidence =
-          /(插画家|插畫家|插画师|插畫師|漫画家|漫畫家|绘师|繪師|画师|畫師|illustrator|manga artist|イラストレーター|絵師|漫画家|画家)/i.test(
-            evidenceText,
-          );
-        acgEvidence =
-          /(动画|動畫|漫画|漫畫|动漫|動漫|游戏|遊戲|登场角色|登場角色|角色|声优|聲優|轻小说|輕小說|二次元|vocaloid|初音|原神|崩坏|星穹|明日方舟|蔚蓝档案|bang dream|偶像|vtuber|虚拟主播|anime|manga|game|アニメ|漫画|ゲーム|キャラクター)/i.test(
-            evidenceText,
-          );
-      }
+    const evidenceList = [];
+    await Promise.all(
+      hanTerms.map(async (term) => {
+        const [moe, wiki] = await Promise.all([this.getMoegirlEvidence(term), this.getWikipediaEvidence(term)]);
+        evidenceList.push(moe, wiki);
+      }),
+    );
+    const evidenceText = evidenceList
+      .filter((ev) => ev?.status === 'ok')
+      .map((ev) => `${ev.title || ''}\n${ev.extract || ''}`)
+      .join('\n');
+    if (evidenceText) {
+      artistEvidence =
+        /(插画家|插畫家|插画师|插畫師|漫画家|漫畫家|绘师|繪師|画师|畫師|illustrator|manga artist|イラストレーター|絵師|漫画家|画家)/i.test(
+          evidenceText,
+        );
+      acgEvidence =
+        /(动画|動畫|漫画|漫畫|动漫|動漫|游戏|遊戲|登场角色|登場角色|角色|声优|聲優|轻小说|輕小說|二次元|vocaloid|初音|原神|崩坏|星穹|明日方舟|蔚蓝档案|bang dream|偶像|vtuber|虚拟主播|anime|manga|game|ギャルゲ|エロゲ|アダルトゲーム|ビジュアルノベル|同人ゲーム|同人社团|同人社團|制作会社|ゲームブランド|アニメ|漫画|ゲーム|キャラクター)/i.test(
+          evidenceText,
+        );
+    }
+    if (nativeAliasList.length > 0 && /(galgame|ギャルゲ|エロゲ|美少女ゲーム|同人|ゲーム|游戏|遊戲)/i.test(evidenceText)) {
+      acgEvidence = true;
     }
     if (hanTerms.some((term) => !(aliasMap.get(term)?.length > 0))) {
-      // 有中文/日文词未查到译名时不硬搜 Wallhaven，避免标签错配；仍由 Pixiv 画师/标签与百度/必应按原词搜索
-      return {
+      // 有中文/日文词未查到拉丁译名时不硬搜 Wallhaven，避免标签错配；仍把日文原生名/拉丁译名交给 Pixiv 标签与百度/必应
+      const fallbackSearchTerms = [...new Set([stripped, ...resolvedAliasList, ...nativeAliasList])].slice(0, 4);
+      const fallbackPrimary = nativeAliasList[0] || resolvedAliasList[0] || '';
+      const fallbackExtra = [...new Set([...resolvedAliasList, ...nativeAliasList])]
+        .filter((item) => item && item.toLowerCase() !== stripped.toLowerCase())
+        .slice(0, LOOKUP_MAX_EXTRA_VARIANTS);
+      const fallbackResult = {
         wallQueries: [],
-        extraVariants: [],
+        extraVariants: fallbackExtra,
         kbResolved,
-        searchTerms: [...new Set([stripped, ...resolvedAliasList])].slice(0, 4),
+        searchTerms: fallbackSearchTerms,
         acgEvidence,
         artistEvidence,
+        ...(fallbackPrimary ? { primaryKeyword: fallbackPrimary } : {}),
+        ...(nativeAliasList.length > 0 ? { nativeResolved: true } : {}),
       };
+      if (fallbackPrimary || fallbackExtra.length > 0) this.aliasCacheSet(cacheKey, fallbackResult);
+      return fallbackResult;
     }
 
     const render = (aliasChoices, { includeRaw = true, includeTrusted = true } = {}) => {
@@ -2155,7 +2322,7 @@ export class WallpaperFetcher {
     const wallQueries = (hasRawPieces ? rawQueries : plainQueries).slice(0, LOOKUP_MAX_WALL_QUERIES);
     const extraPool = hasRawPieces ? [...rawQueries.slice(0, 1), ...plainQueries] : plainQueries;
     const extraVariants = extraPool.slice(0, LOOKUP_MAX_EXTRA_VARIANTS);
-    const searchTerms = [...new Set([stripped, ...resolvedAliasList, ...wallQueries, ...extraVariants])].slice(0, 5);
+    const searchTerms = [...new Set([stripped, ...resolvedAliasList, ...nativeAliasList, ...wallQueries, ...extraVariants])].slice(0, 5);
     const result = {
       wallQueries,
       extraVariants,
@@ -2568,6 +2735,8 @@ export class WallpaperFetcher {
     // 知识库没命中（或用户明确找画师）时先查 Pixiv 画师并把该画师作品排在其它图源之前。
     const allowArtistLookup =
       !resolution.moeFocused &&
+      !resolution.brandFocused &&
+      !resolution.nativeResolved &&
       (hasArtistCue || !resolution.kbResolved || !resolution.acgEvidence || resolution.artistEvidence);
     const artistResolved = allowArtistLookup ? await this.resolvePixivArtistForKeyword(keyword) : null;
     const sources = [];
@@ -2582,9 +2751,11 @@ export class WallpaperFetcher {
     }
     const acgHint =
       resolution.kbResolved ||
+      resolution.acgEvidence ||
+      resolution.nativeResolved ||
       resolution.moeFocused ||
       hasKanaKeyword ||
-      /(二次元|动漫|漫画|动画|acg|anime|manga|pixiv|p站|同人|角色|插画|cosplay|coser|初音|原神|崩坏|星穹|明日方舟|蔚蓝档案|东方project|fate|vtuber|虚拟主播)/i.test(keyword);
+      /(二次元|动漫|動漫|漫画|漫畫|动画|動畫|acg|anime|manga|galgame|gal game|eroge|visual novel|美少女游戏|美少女遊戲|视觉小说|視覺小說|ギャルゲ|ギャルゲー|エロゲ|エロゲー|アダルトゲーム|ビジュアルノベル|同人游戏|同人遊戲|pixiv|p站|同人|角色|插画|cosplay|coser|初音|原神|崩坏|星穹|明日方舟|蔚蓝档案|东方project|東方project|touhou|fate|vtuber|虚拟主播|游戏公司|遊戲公司|制作社|同人社团|同人社團)/i.test(keyword);
     if (!artistResolved && acgHint) {
       sources.push({
         name: 'pixiv-tag',
