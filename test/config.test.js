@@ -108,6 +108,115 @@ test('validate* 识别空值与占位符', () => {
   assert.equal(isPlaceholder('abc'), false);
 });
 
+test('loadConfig 模型服务商与请求头适配（OpenCode/OpenAI/Azure/自定义）', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mbf-config-'));
+  const defaults = loadConfig({ env: {}, rootDir: root });
+  assert.equal(defaults.llm.provider, 'opencode');
+  assert.equal(defaults.llm.authHeader, 'Authorization');
+  assert.equal(defaults.llm.authScheme, 'Bearer');
+  assert.deepEqual(defaults.llm.extraHeaders, {});
+  assert.equal(defaults.llm.sessionHeader, 'x-opencode-session');
+
+  const openai = loadConfig({
+    env: {
+      OPENCODE_PROVIDER: 'openai',
+      OPENCODE_API_KEY: 'sk-openai',
+      OPENCODE_SESSION_HEADER: '',
+      OPENCODE_EXTRA_HEADERS: '',
+    },
+    rootDir: root,
+  });
+  assert.equal(openai.llm.provider, 'openai');
+  assert.equal(openai.llm.baseUrl, 'https://api.openai.com/v1');
+  assert.equal(openai.llm.model, 'gpt-4o-mini');
+  assert.equal(openai.llm.authHeader, 'Authorization');
+  assert.equal(openai.llm.authScheme, 'Bearer');
+  assert.deepEqual(openai.llm.extraHeaders, {});
+  assert.equal(openai.llm.sessionHeader, '');
+  assert.equal(openai.webSearch.apiKey, '');
+
+  const openrouter = loadConfig({
+    env: {
+      OPENCODE_PROVIDER: 'openrouter',
+      OPENCODE_API_KEY: 'sk-or',
+      OPENCODE_BASE_URL: 'https://openrouter.ai/api/v1',
+      OPENCODE_MODEL: 'openai/gpt-4o-mini',
+    },
+    rootDir: root,
+  });
+  assert.equal(openrouter.llm.extraHeaders['X-Title'], 'MyBigFeiyu');
+  assert.match(openrouter.llm.extraHeaders['HTTP-Referer'], /github\.com\/PaimonAllen/);
+  assert.equal(openrouter.llm.sessionHeader, '');
+
+  const azure = loadConfig({
+    env: {
+      OPENCODE_PROVIDER: 'azure-openai',
+      OPENCODE_API_KEY: 'az-key',
+      OPENCODE_BASE_URL: 'https://res.openai.azure.com/openai/deployments/dep?api-version=2024-10-21',
+      OPENCODE_MODEL: 'gpt-4o-mini',
+    },
+    rootDir: root,
+  });
+  assert.equal(azure.llm.authHeader, 'api-key');
+  assert.equal(azure.llm.authScheme, '');
+  assert.equal(azure.llm.sessionHeader, '');
+
+  const custom = loadConfig({
+    env: {
+      OPENCODE_PROVIDER: 'custom',
+      OPENCODE_API_KEY: 'custom-key',
+      OPENCODE_BASE_URL: 'https://gateway.test/v1',
+      OPENCODE_MODEL: 'my-model',
+      OPENCODE_AUTH_HEADER: 'X-API-Key',
+      OPENCODE_AUTH_SCHEME: 'raw',
+      OPENCODE_EXTRA_HEADERS: '{"X-Title":"MyBigFeiyu"}',
+      OPENCODE_SESSION_HEADER: 'X-Session',
+    },
+    rootDir: root,
+  });
+  assert.equal(custom.llm.authHeader, 'X-API-Key');
+  assert.equal(custom.llm.authScheme, '');
+  assert.deepEqual(custom.llm.extraHeaders, { 'X-Title': 'MyBigFeiyu' });
+  assert.equal(custom.llm.sessionHeader, 'X-Session');
+  assert.equal(custom.webSearch.apiKey, '');
+
+  const fallback = loadConfig({
+    env: {
+      OPENCODE_PROVIDER: 'not-a-provider',
+      OPENCODE_API_KEY: 'key',
+      OPENCODE_BASE_URL: 'https://example.test/v1',
+      OPENCODE_MODEL: 'm',
+      OPENCODE_EXTRA_HEADERS: 'not-json',
+      OPENCODE_SESSION_HEADER: 'bad header',
+    },
+    rootDir: root,
+  });
+  assert.equal(fallback.llm.provider, 'opencode');
+  assert.deepEqual(fallback.llm.extraHeaders, {});
+  assert.equal(fallback.llm.sessionHeader, '');
+  assert.ok(fallback.warnings.some((w) => w.includes('OPENCODE_PROVIDER')));
+  assert.ok(fallback.warnings.some((w) => w.includes('OPENCODE_EXTRA_HEADERS')));
+  assert.ok(fallback.warnings.some((w) => w.includes('OPENCODE_SESSION_HEADER')));
+
+  const azureMissing = loadConfig({
+    env: { OPENCODE_PROVIDER: 'azure-openai', OPENCODE_API_KEY: 'az-key' },
+    rootDir: root,
+  });
+  assert.equal(azureMissing.llm.baseUrl, '');
+  assert.equal(azureMissing.llm.model, '');
+  assert.deepEqual(validateLlmConfig(azureMissing), ['OPENCODE_BASE_URL', 'OPENCODE_MODEL']);
+
+  const opencodeSearch = loadConfig({
+    env: {
+      OPENCODE_API_KEY: 'opencode-key',
+      OPENCODE_BASE_URL: 'https://example.test/v1',
+      OPENCODE_MODEL: 'm',
+    },
+    rootDir: root,
+  });
+  assert.equal(opencodeSearch.webSearch.apiKey, 'opencode-key');
+});
+
 test('maskSecret 不泄露完整密钥', () => {
   assert.equal(maskSecret(''), '(未设置)');
   assert.equal(maskSecret('abcdef'), '***');

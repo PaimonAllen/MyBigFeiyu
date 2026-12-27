@@ -41,6 +41,10 @@ export function createCoreServices({ config, logger }) {
     timeoutMs: config.llm.timeoutMs,
     maxRetries: config.llm.maxRetries,
     extraBody: config.llm.extraBody,
+    authHeader: config.llm.authHeader,
+    authScheme: config.llm.authScheme,
+    extraHeaders: config.llm.extraHeaders,
+    sessionHeader: config.llm.sessionHeader,
     logger,
   });
   const sessions = new SessionStore({ dataDir: config.dataDir, logger });

@@ -1,6 +1,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import {
+  getProviderPreset,
+  isValidHeaderName,
+  normalizeAuthScheme,
+  normalizeExtraHeaders,
+  normalizeSessionHeader,
+} from './llm/provider-presets.js';
 
 export const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -32,12 +39,8 @@ export function parseEnvText(text) {
       const quote = value[0];
       value = value.slice(1, -1);
       if (quote === '"') {
-        value = value
-          .replace(/\\n/g, '\n')
-          .replace(/\\r/g, '\r')
-          .replace(/\\t/g, '\t')
-          .replace(/\\"/g, '"')
-          .replace(/\\\\/g, '\\');
+        const escapes = { n: '\n', r: '\r', t: '\t', '"': '"', '\\': '\\' };
+        value = value.replace(/\\([nrt"\\])/g, (_, ch) => escapes[ch]);
       }
     } else {
       // 未加引号时，空白后的 # 视为行内注释
@@ -151,6 +154,71 @@ export function loadConfig({ env = process.env, rootDir = ROOT_DIR } = {}) {
     }
   }
 
+  const providerRaw = str(env, 'OPENCODE_PROVIDER', '');
+  const matchedProvider = providerRaw ? getProviderPreset(providerRaw) : getProviderPreset('opencode');
+  if (providerRaw && !matchedProvider) {
+    warnings.push(`OPENCODE_PROVIDER=${providerRaw} 未识别，已回退为 opencode 预设`);
+  }
+  const providerPreset = matchedProvider || getProviderPreset('opencode');
+  const provider = providerPreset.id;
+  const providerExplicit = Boolean(providerRaw && matchedProvider);
+
+  const rawBaseUrl = str(env, 'OPENCODE_BASE_URL', '');
+  const baseUrl =
+    rawBaseUrl ||
+    (providerExplicit ? providerPreset.baseUrl : DEFAULT_OPENCODE_BASE_URL) ||
+    '';
+  const rawModel = str(env, 'OPENCODE_MODEL', '');
+  const model =
+    rawModel ||
+    (providerExplicit ? providerPreset.defaultModel : DEFAULT_OPENCODE_MODEL) ||
+    '';
+
+  const rawAuthHeader = str(env, 'OPENCODE_AUTH_HEADER', '');
+  let authHeader = rawAuthHeader || providerPreset.authHeader || 'Authorization';
+  if (!isValidHeaderName(authHeader)) {
+    warnings.push(`OPENCODE_AUTH_HEADER=${rawAuthHeader} 无效，已回退为 Authorization`);
+    authHeader = 'Authorization';
+  }
+  const authScheme = normalizeAuthScheme(
+    env.OPENCODE_AUTH_SCHEME,
+    providerPreset.authScheme ?? 'Bearer',
+  );
+
+  let extraHeaders = normalizeExtraHeaders(providerPreset.extraHeaders);
+  if (env.OPENCODE_EXTRA_HEADERS !== undefined) {
+    const rawExtraHeaders = String(env.OPENCODE_EXTRA_HEADERS ?? '').trim();
+    extraHeaders = {};
+    if (rawExtraHeaders) {
+      try {
+        const parsed = JSON.parse(rawExtraHeaders);
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          extraHeaders = normalizeExtraHeaders(parsed);
+        } else {
+          warnings.push('OPENCODE_EXTRA_HEADERS 必须是 JSON 对象，已忽略');
+        }
+      } catch {
+        warnings.push('OPENCODE_EXTRA_HEADERS 不是合法 JSON，已忽略');
+      }
+    }
+  }
+
+  const rawSessionHeader = env.OPENCODE_SESSION_HEADER;
+  const sessionHeader = normalizeSessionHeader(
+    rawSessionHeader,
+    providerPreset.sessionHeader || '',
+  );
+  if (rawSessionHeader !== undefined) {
+    const trimmedSessionHeader = String(rawSessionHeader ?? '').trim();
+    if (
+      trimmedSessionHeader &&
+      !/^(none|off|no)$/i.test(trimmedSessionHeader) &&
+      !isValidHeaderName(trimmedSessionHeader)
+    ) {
+      warnings.push(`OPENCODE_SESSION_HEADER=${trimmedSessionHeader} 无效，已忽略`);
+    }
+  }
+
   const historyMaxMessages = int(env, 'HISTORY_MAX_MESSAGES', 24, { min: 4, max: 200 });
   const historyKeepRecent = Math.min(
     int(env, 'HISTORY_KEEP_RECENT', 12, { min: 1, max: 199 }),
@@ -203,9 +271,14 @@ export function loadConfig({ env = process.env, rootDir = ROOT_DIR } = {}) {
       typingIndicator: bool(env, 'QQ_TYPING_INDICATOR', true),
     },
     llm: {
+      provider,
       apiKey: str(env, 'OPENCODE_API_KEY', ''),
-      baseUrl: str(env, 'OPENCODE_BASE_URL', DEFAULT_OPENCODE_BASE_URL) || DEFAULT_OPENCODE_BASE_URL,
-      model: str(env, 'OPENCODE_MODEL', DEFAULT_OPENCODE_MODEL) || DEFAULT_OPENCODE_MODEL,
+      baseUrl,
+      model,
+      authHeader,
+      authScheme,
+      extraHeaders,
+      sessionHeader,
       judgeModel: str(env, 'OPENCODE_JUDGE_MODEL', ''),
       summaryModel: str(env, 'OPENCODE_SUMMARY_MODEL', ''),
       temperature: float(env, 'OPENCODE_TEMPERATURE', 0.8, { min: 0, max: 2 }),
@@ -244,7 +317,9 @@ export function loadConfig({ env = process.env, rootDir = ROOT_DIR } = {}) {
         'WEB_SEARCH_ENDPOINT',
         'https://opencode.ai/console/api/websearch',
       ),
-      apiKey: str(env, 'WEB_SEARCH_API_KEY', '') || str(env, 'OPENCODE_API_KEY', ''),
+      apiKey:
+        str(env, 'WEB_SEARCH_API_KEY', '') ||
+        (provider === 'opencode' ? str(env, 'OPENCODE_API_KEY', '') : ''),
       timeoutMs: int(env, 'WEB_SEARCH_TIMEOUT_MS', 15000, { min: 1000, max: 60000 }),
       cacheTtlMs: int(env, 'WEB_SEARCH_CACHE_TTL_MS', 300000, { min: 0, max: 3600000 }),
       maxResults: int(env, 'WEB_SEARCH_MAX_RESULTS', 5, { min: 1, max: 8 }),

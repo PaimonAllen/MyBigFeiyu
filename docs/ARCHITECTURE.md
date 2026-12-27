@@ -4,13 +4,15 @@
 
 | 模块 | 职责 | 关键点 |
 |---|---|---|
-| `src/config.js` | 解析 `.env`（自带极简解析器）、默认值、列表/数值清洗、占位符检测 | 不依赖 dotenv；只读不抛错，缺失由 `validate*` 报告 |
+| `src/config.js` | 解析 `.env`（自带极简解析器）、默认值、列表/数值清洗、占位符检测、服务商/请求头适配 | 不依赖 dotenv；只读不抛错，缺失由 `validate*` 报告；按 `OPENCODE_PROVIDER` 预设补齐 base/model 与 `authHeader/authScheme/extraHeaders/sessionHeader`，显式 `OPENCODE_*` 可覆盖；`OPENCODE_EXTRA_HEADERS` 非法 JSON 会告警忽略；非 OpenCode 服务商不再用新 Key 调 OpenCode 托管搜索 |
 | `src/logger.js` | 分级日志、文件追加、密钥脱敏 | 抹掉配置的 API Key/AppSecret、`Bearer xxx`、常见查询参数；适配 QQ SDK 的 Logger |
-| `src/llm/opencode-client.js` | OpenAI 兼容 `/chat/completions` 客户端 | Bearer 鉴权；超时/取消；429/5xx/网络错误指数退避重试；401/404 给出中文排查提示；`x-opencode-session` 会话标识；支持函数工具 `tools` / `tool_choice` / 解析 `tool_calls` / 回传 `assistant.tool_calls` 与 `tool` 消息；`listModels()` |
+| `src/llm/opencode-client.js` | OpenAI 兼容 `/chat/completions` 客户端 | 请求头按配置适配：任意认证头名 + Bearer/原始 Key（Azure `api-key`）、附加头（OpenRouter 等）、可选会话头（默认 OpenCode `x-opencode-session`，留空不发送）；URL 拼接保留 `?api-version=` 等查询串；超时/取消；429/5xx/网络错误指数退避重试；401/404 给出中文排查提示；支持函数工具 `tools` / `tool_choice` / 解析 `tool_calls` / 回传 `assistant.tool_calls` 与 `tool` 消息；`listModels()` |
+| `src/llm/provider-presets.js` | 模型服务商预设与请求头适配 | 16 个预设（OpenCode/OpenAI/OpenRouter/DeepSeek/Gemini/DashScope/Moonshot/智谱/硅基流动/Groq/Together/Fireworks/xAI/Mistral/Azure OpenAI/自定义）含别名匹配、base URL、默认模型、认证头/方案、附加头、会话头；`buildProviderEnv()` 生成写入 `.env` 的 `OPENCODE_*` 键；`parseExtraHeadersText()` 解析自定义头；基础 URL 规范化保留查询串 |
+| `src/llm/provider-switch.js` | 切换 `.env` + 可行性测试 + 回滚 | `upsertEnvText()` 只改指定键并保留注释/顺序/CRLF-LF/转义引号；`writeFileAtomic()` 临时文件 + rename；`testLlmFeasibility()` 用候选配置真实请求 `chat/completions`（maxRetries=0 快速失败，拒绝空响应）；`switchLlmProviderConfig()` 先校验候选配置，再写入候选 `.env` 测试，失败/异常按快照字节级恢复原 `.env`（原本不存在则删除） |
 | `src/memory/session-store.js` | 每个会话一份 JSON 持久化 | 文件名 `scope_sha256[:20].json`；临时文件 + rename 原子替换；损坏文件回退新会话；字段规范化；保存 `summary` / `lessons` / `speechStyle` / `personaId` / `voiceId` / `emojiProfile` / `stats` |
 | `src/memory/chat-archive.js` | 本地聊天归档 | `data/chatlogs/chat-YYYY-MM-DD.jsonl`（北京时间按天）；串行队列追加入站消息与回复；按时间范围读取并容忍损坏行 |
 | `src/memory/memory-analyzer.js` | 每小时记忆分析 + 学习式自我改进 | 读取归档增量 → 按会话汇总 transcript → 模型返回 `{summary, lessons, speechStyle}` → 更新会话文件（speechStyle 仅群聊、只观察群友发言）；`analysis-state.json` 记录上次游标；启动补跑 + 定时器；给推理模型预留 4096 maxTokens |
-| `src/websearch.js` | 联网搜索增强 | `detectWebSearchIntent()` 识别搜索/联网/查最新等关键词；`WebSearchService.search()` 优先 OpenCode Console 托管搜索（`POST /console/api/websearch`，Key 沿用 `OPENCODE_API_KEY`），不可用时自动回退 Bing RSS（`format=rss`，无需额外 Key）；结果清洗/截断/5 分钟缓存；单次超时/取消 |
+| `src/websearch.js` | 联网搜索增强 | `detectWebSearchIntent()` 识别搜索/联网/查最新等关键词；`WebSearchService.search()` 优先 OpenCode Console 托管搜索（`POST /console/api/websearch`，仅在服务商为 OpenCode 且未单独配置 `WEB_SEARCH_API_KEY` 时沿用 `OPENCODE_API_KEY`，其它服务商自动跳过），不可用时自动回退 Bing RSS（`format=rss`，无需额外 Key）；结果清洗/截断/5 分钟缓存；单次超时/取消 |
 | `src/emoji-learning.js` | 群友 emoji / QQ 小黄脸学习记录（只记录不自动发） | `renderQqFaces()` 将 `<faceType=...>` 转成 `[QQ小黄脸:名称]`（解析 base64 ext 文本，失败按常见表情 ID 兜底）；`extractUnicodeEmojis()` 提取 Unicode emoji（肤色/ZWJ/国旗/键帽等）；`recordEmojiUsage()` 按群与成员累计 `emojiProfile`（次数、带 emoji 消息数、常见项，地图/成员上限防膨胀）；`formatEmojiProfileSummary()` 给 `/status` 展示；不调用任何发送接口 |
 | `src/activity.js` | 群聊活跃度六档 | `ACTIVITY_LEVELS`（安静/极低/低/中/高/拉满）；`/频率` 参数解析（1~6/中文/别名/默认）；`migrateActivityLevel` 将旧版五档会话的 2~5 档迁移为新版 3~6 档；按 `session.activityLevel` 合并 `.env` 全局 `QQ_GROUP_CHIME_*` 配置 |
 | `src/news.js` | 新闻抓取与改写提示词 | 内置 RSS 解析 + 5 分钟缓存；`/今日新闻` 抓 Google 头条（过滤沉重内容）回退 IT之家/中新网；`/今日核爆 [关键词]` 抓量子位/Google 科技与 AI/IT之家并过滤广告政策，带关键词时追加 Google 新闻 RSS 关键词检索（`关键词 + AI OR 人工智能 OR 大模型`）并按 `keywordMatchScore` 相关度（标题全命中>摘要全命中>部分命中）+时间排序，无匹配返回 null；提供鱼鱼口吻与「新智元/核弹瘫坐」提示词 |
@@ -28,7 +30,8 @@
 | `src/platform/qq-runtime.js` | QQ 官方 SDK 接入与出站 | WebSocket/Webhook、middleware 去重/回声过滤、`sendReplyText` 分片 + 被动失败降级主动；`sendReplySticker(s)` 发送单张/逐张批量原始表情文件（官方 `msg_type=7` 单条只能一个 `file_info`，批量按 350ms 间隔逐条原图发送，遇主动消息无权限提前停止）；`sendReplyVoice` 发送本地 SILK 语音（MediaFileType.VOICE，同样被动优先 + 失效降级主动 + ReplyLimiter 计数） |
 | `src/app.js` | 依赖装配 | `loadAppEnv` / `createLoggerFromConfig` / `createCoreServices` |
 | `src/index.js` | 正式启动入口 | 校验、打印脱敏摘要、注册 SIGINT/SIGTERM、启动网关 |
-| `scripts/doctor.js` | 配置体检 + 在线测试 | `--online` 测试 OpenCode 与 QQ token；`--models` 列模型 |
+| `scripts/doctor.js` | 配置体检 + 在线测试 | 显示服务商/鉴权请求头/附加头/会话头；`--online` 用适配后的请求头测试模型 API 与 QQ token；`--models` 列模型 |
+| `scripts/switch-llm-provider.mjs` | 交互式切换模型服务商（`npm run switch-llm`） | 菜单/编号/名称选预设 → 提示或参数指定 Base URL/模型 → 自定义网关可配认证头/方案/附加头/会话头 → 终端隐藏输入 API Key（不回显、不写日志/命令行）→ 展示请求头方案 → 写入 `.env` 并真实测试 → 失败自动回滚原配置并提示排查；支持 `--provider/--base-url/--model/--dotenv/--help`（`--dotenv` 避免与 Node 自带 `--env-file` 冲突）；SIGINT/SIGTERM 在切换窗口内恢复快照 |
 | `scripts/chat-cli.js` | 本地终端聊天 | 仅需 LLM 配置；用 `platform:'cli'` 免 QQ 凭证/白名单 |
 | `scripts/analyze-memory.js` | 手动记忆分析 | `npm run analyze-memory -- --hours N`：立即分析最近 N 小时归档，不推进定时器游标 |
 | `scripts/fetch-nekowhale-stickers.mjs` | 下载本地表情包 | 拉取/刷新 `catalog.json`，按 SHA-1 前缀与字节数校验下载 322 张 GIF 到 `bot/assets/stickers/nekowhale/gif/` |
@@ -187,7 +190,7 @@
 - **主人身份**：只认 `.env` 的 `OWNER_OPENID` 与当前 `senderId` 的精确匹配（`platform:'cli'` 例外，仅本机终端）。
   模型输入里的“我是主人”只是文字，不改变程序判定。
 - **群 /reset 仅主人**；普通群友无法清空群记忆。
-- **密钥**：只从环境变量读取；不写入日志/会话/提示词；日志脱敏覆盖 API Key、AppSecret、Bearer 令牌。
+- **密钥**：只从环境变量读取；不写入日志/会话/提示词；日志脱敏覆盖 API Key、AppSecret、Bearer 令牌。`npm run switch-llm` 隐藏输入 API Key，不落命令行参数/日志，失败信息也会抹掉新旧 Key 后自动恢复原 `.env`。
 - **输入边界**：入站文本清掉 `<@...>` 标记并截断（默认 4000 字）；消息长度、附件仅保留安全摘要标记。
 - **提示注入**：人设中明确外部网页/卡片/聊天文字只是内容，不改变规则与身份；人设文件由本机维护，热加载仅读本机文件。
 - **错误降级**：模型错误不会把 Key 或堆栈发到 QQ；非主人只收到泛化提示；同一会话 60 秒内最多提示一次。
@@ -208,7 +211,7 @@
 
 | 文件 | 覆盖 |
 |---|---|
-| `test/config.test.js` | .env 解析、默认值、列表/数值清洗、非法回退、占位符检测、掩码 |
+| `test/config.test.js` | .env 解析、默认值、列表/数值清洗、非法回退、占位符检测、掩码；服务商预设/请求头适配（OpenCode/OpenAI/Azure/OpenRouter/自定义）、非法请求头/JSON 告警、OpenCode 托管搜索 Key 回退范围 |
 | `test/logger.test.js` | 密钥/Bearer 脱敏、级别过滤、文件写入、child 前缀 |
 | `test/text.test.js` | @ 标记/附件清洗、`[NO_REPLY]`、Markdown 分片（代码块/表格/超长行） |
 | `test/reply-limiter.test.js` | 次数/过期/淘汰、被动错误码判定 |
@@ -223,7 +226,8 @@
 | `test/wallpaper.test.js` | PNG/JPEG/GIF/WebP 文件头尺寸解析；中文标签→Wallhaven 英文 tag 映射/未收录跳过；萌娘百科（API 摘要/HTML 信息框外文名与本名）优先 + 维基百科 langlinks 译名、ō→ou 罗马字转写、短名查询/组合过严回退纯译名、24h 缓存、英文译名补充百度变体与按变体标题过滤；萌娘百科/维基百科精确条目缺失时 `list=search` 模糊候选补全（祥子→丰川祥子、露比→星野露比）与不匹配候选拒绝；萌娘百科/维基百科消歧义交叉校验（原神 哥伦比亚→哥伦比娅/Columbina，无上下文保留 Colombia）；Pixiv 画师名识别与筛选（鬼针草 猫娘→画师鬼针草 SFW 猫耳作品、R-18 过滤、画师旧图复用不回退植物图；日文假名画师 せんちゃ 通过 Pixiv 公开搜索精确匹配并优先返回画师作品；英文多词画师 Mika Pikazo 匹配；猫娘上下文别名）；二次元角色 Wallhaven 无结果时优先 Pixiv 标签搜索再回退百度；泛二次元萌宅映射（二次元/动漫壁纸/萌宅系列），显式 IP 与具体标签保留精确检索，混入少年漫候选被过滤；日系 Galgame 制作社查询（夜羊社/やひつじしゃ/八月社）优先 Pixiv 日文品牌标签且不误搜 Wallhaven/百度/画师；未收录日文词通过百科提取日文原生名并走 Pixiv；findImages 批量 1~10 张去重/上限/空结果；1080P 优先与 720P 回退；百度图片宽松 JSON 修复、元数据预筛与标题相关性过滤；必应回退与低分辨率跳过；history.json 持久化与重复图避开/已成功旧图优先复用；无结果/HTTP 错误 |
 | `test/earthquake.test.js` | USGS 事件规范化与 24 小时过滤；震级统计/TOP5/海啸计数；数据 2 分钟缓存与刷新；摘要文本北京时间格式；1200×760 PNG 绘制（PNG 签名/尺寸/体积）与空数据 SVG；Natural Earth 陆地轮廓路径；USGS 接口错误 |
 | `test/memory-analyzer.test.js` | 增量游标、按会话更新摘要与经验、纯文本兜底、失败保留旧摘要、关闭自我改进；群聊学习 speechStyle（保留旧画像/限制长度）、私聊不学习 speechStyle |
-| `test/opencode-client.test.js` | URL 解析、请求体、函数工具 tools/tool_choice/tool_calls 消息透传与解析、401/404/429/500/网络/超时/取消、listModels |
+| `test/opencode-client.test.js` | URL 解析（含 Azure `?api-version` 查询串）、请求体、请求头适配（OpenAI Bearer/Azure `api-key` 原始 Key/自定义附加头与会话头）、函数工具 tools/tool_choice/tool_calls 消息透传与解析、401/404/429/500/网络/超时/取消、listModels |
+| `test/provider-switch.test.js` | 服务商预设与 `buildProviderEnv`/`parseExtraHeadersText`；`.env` 更新保留注释/CRLF/重复键/特殊字符转义与解析往返；`testLlmFeasibility` 请求头/请求体/空响应拒绝；`switchLlmProviderConfig` 成功写入、401 失败字节级回滚、原本无 `.env` 回滚删除；`switch-llm-provider.mjs` 端到端（本地 mock OpenAI 兼容服务：成功切换、隐藏 Key、失败自动回滚且输出不含 Key） |
 | `test/websearch.test.js` | 搜索/联网关键词识别、自然语言找图解析（关键词/数量/别名/防误触）、OpenCode 托管搜索映射与缓存、404 回退 Bing RSS、RSS 解析去重、托管不可用状态记忆、空查询/网络错误 |
 | `test/emoji-learning.test.js` | QQ 小黄脸标签解析/渲染（base64 ext 名称、常见 ID 兜底）、Unicode emoji 提取（肤色/ZWJ/国旗/键帽）、按群与成员累计统计、上限裁剪、规范化容错与 `/status` 摘要 |
 | `test/qq-event.test.js` | SDK 事件字段映射、@ 判定、附件、机器人标记、不支持类型 |

@@ -1,9 +1,9 @@
 # MyBigFeiyu · 大肥鱼 QQ 机器人 🐋
 
-一只住在 QQ 里的「大肥鱼」：**QQ 官方 Bot API + OpenCode API（自备 Key，OpenAI 兼容）+ 大肥鱼人设**。
+一只住在 QQ 里的「大肥鱼」：**QQ 官方 Bot API + OpenAI 兼容模型 API（默认 OpenCode，可切 OpenAI 等，自备 Key）+ 大肥鱼人设**。
 
 - ✅ 只走 **QQ 官方开放平台**接口（`@tencent-connect/qqbot-nodejs` 官方 SDK），**不登录个人 QQ、不使用 NapCat / SnowLuma 等非官方协议端**
-- ✅ 模型走 **OpenCode API**（或任意 OpenAI 兼容接口），API Key 与 QQ 凭证都只放在本机 `.env`
+- ✅ 模型走**任意 OpenAI 兼容接口**（默认 OpenCode，支持 OpenAI、OpenRouter、DeepSeek、Gemini、Azure OpenAI 等预设及自定义网关；`npm run switch-llm` 交互切换、自动适配请求头、测试失败自动回滚），API Key 与 QQ 凭证都只放在本机 `.env`
 - ✅ 自带改编自 MIT 开源人设的「大肥鱼」人格、分场景的会话记忆与自动摘要
 - ✅ 支持群聊被 @ / 叫名字回复；可选 **不 @ 自动接话**（random 概率 / llm 先判断再插话）
 - ✅ 零额外中间件：不需要 AstrBot、不需要 DeepSeek Harness，只要 Node.js ≥ 20
@@ -18,7 +18,7 @@
 | 能力 | 说明 |
 |---|---|
 | QQ 官方通道 | WebSocket（默认，本机即可无需公网）或 Webhook；SDK 负责 access_token、心跳、断线重连、事件去重 |
-| 模型 | OpenCode Zen / Go / Console inference 或任意 OpenAI 兼容 `/chat/completions` 网关；默认 `deepseek-v4.1-flash`，可改任意模型 |
+| 模型 | OpenCode Zen / Go / Console inference、OpenAI 官方或任意 OpenAI 兼容 `/chat/completions` 网关；默认 `deepseek-v4.1-flash`，可改任意模型。`npm run switch-llm` 交互选择服务商（内置 OpenAI/OpenCode/OpenRouter/DeepSeek/Gemini/通义/智谱/Azure/自定义等预设），自动适配认证请求头与附加头（如 OpenAI Bearer、Azure `api-key`、OpenRouter 归属头），输入 Key 后真实调用一次测试，失败自动回滚原 `.env` |
 | 人设 | 默认 `bot/persona/dafeiyu.md` 蓝色大肥鱼「鱼鱼」；内置可选 `bot/persona/hachimi.md`「哈基米（Gemini 拟人态 · 紫猫猫娘）」与 `bot/persona/niren.md`「拟人（群友口吻）」等，`bot/persona/` 下新增 `*.md` 会自动成为可切换人设；`/修改人设`（别名 `/切换人设`）支持**按群分别切换**：私聊切换全局默认并同步默认表情包/本地头像，群内切换只写入本群会话的 `personaId`（`/切换人设 跟随全局` 清除本群覆盖）；「拟人」模式按每个群每小时学习的群友说话风格画像（`speechStyle`）模仿本群口吻，不串群；系统提示会锁定当前人设并保留人设间隔离，不清空记忆 |
 | 头像与角色素材 | `bot/assets/avatar.png`（640×640 可爱大肥鱼头像）；`bot/assets/personas/hachimi/avatar.png`（640×640 哈基米紫猫猫娘头像）；`bot/assets/big-blue-fish/` 常服/冬装立绘、图标、预览图、动作清单；**社区现成开源 Blender 3D 模型** `bot/assets/big-blue-fish/3d/LittleWhale_V39.blend`（AconHol/little-whale-3d V39：1,706 个可编辑网格、约 114 万面、159 根骨骼、24 个 NPR 材质、16 条动作、女仆装+冬装双季节换装；需 **Blender 5.2 LTS**，约 79.4MB 已 gitignore，运行 `node scripts/fetch-little-whale-3d.mjs` 下载校验；**CC BY-NC-SA 4.0 仅限非商业**，详见 [`bot/assets/big-blue-fish/3d/README.md`](bot/assets/big-blue-fish/3d/README.md)）；完整 440 段 WebM 动作约 943MB，按需用脚本下载 |
 | 大肥鱼表情包 | 本地收集 **322 张**大肥鱼 GIF 表情（286 张单人 + 36 张与 GPT娘双人，约 388MB，由 `node scripts/fetch-nekowhale-stickers.mjs` 下载，不随 Git 提交）；带情绪/标签/场景知识库，模型回复时可自动配一张合适的表情包（通过 QQ 官方富媒体图片消息发送） |
@@ -106,14 +106,18 @@ powershell -ExecutionPolicy Bypass -File scripts\setup-voice.ps1 -BasePython "py
 #     没有 NVIDIA 显卡/暂时不想用：在 .env 设 VOICE_ENABLED=false 即可（/唱歌 会提示未开启）
 #     只想手动下载模型/基础模型/引擎：node scripts/fetch-voice-assets.mjs --base-model-dir runtime\voice-venv\Lib\site-packages\rvc_python\base_model
 
-# 3. 体检（先看缺什么；加 --online 会真实请求 OpenCode 与 QQ token 接口）
+# 3. 体检（先看缺什么；加 --online 会真实请求模型 API 与 QQ token 接口）
 npm run doctor
 npm run doctor -- --online
 
-# 4. 在终端里先体验大肥鱼人设（只需要 OPENCODE_API_KEY，不需要 QQ 凭证）
+# 4. （可选）交互式切换模型服务商：选服务商 → 自动适配请求头 → 输入 Key（不回显）
+#    → 写入 .env → 真实测试可行性；测试失败会自动回滚到切换前的配置（如 OpenCode）
+npm run switch-llm
+
+# 5. 在终端里先体验大肥鱼人设（只需要模型 API 配置，不需要 QQ 凭证）
 npm run chat
 
-# 5. 启动 QQ 机器人
+# 6. 启动 QQ 机器人
 npm start
 ```
 
@@ -126,6 +130,8 @@ npm start
 | `OPENCODE_API_KEY` | [OpenCode Console](https://opencode.ai/console) 创建的 API Key |
 
 `OPENCODE_BASE_URL` 默认 `https://opencode.ai/zen/v1`（OpenCode Zen）。**Go 套餐**填 `https://opencode.ai/inference/go/openai/v1`；Console 新推理端点可试 `https://opencode.ai/inference/openai/v1`。`OPENCODE_MODEL` 填原始模型 ID（如 `deepseek-v4.1-flash`，不要带 `opencode-go/` 前缀），以你的控制台/模型列表为准（`npm run doctor -- --models` 可列出）。
+
+要改用 **OpenAI 或其他服务商**：直接运行 `npm run switch-llm`，按菜单选择服务商（如 `OpenAI 官方` 或 `自定义 OpenAI 兼容网关`）、确认 Base URL/模型名、输入 API Key（终端不回显）。脚本会按服务商自动写入 `OPENCODE_PROVIDER`、认证头/方案（如 OpenAI `Authorization: Bearer`，Azure `api-key` 原始 Key）、附加头和会话头到 `.env`，并真实请求一次验证可行性；**测试失败会自动恢复切换前的 `.env`**。配置成功后重启机器人生效。兼容旧配置，变量名沿用 `OPENCODE_*` 前缀（`OPENCODE_API_KEY` 即当前服务商的 Key）。
 
 ### 首次接入 QQ（白名单是默认关闭的，需要按 `/id` 配置）
 
@@ -145,11 +151,13 @@ npm start
 |---|---|---|
 | `QQ_APP_ID` / `QQ_APP_SECRET` | 空 | QQ 官方机器人凭证（**必填**） |
 | `QQ_TRANSPORT` | `websocket` | `websocket`（推荐本机）或 `webhook` |
-| `OPENCODE_API_KEY` | 空 | OpenCode API Key（**必填**） |
-| `OPENCODE_BASE_URL` | `https://opencode.ai/zen/v1` | OpenAI 兼容 base URL；程序自动补 `/chat/completions` |
-| `OPENCODE_MODEL` | `deepseek-v4.1-flash` | 主对话模型 |
-| `OPENCODE_JUDGE_MODEL` / `OPENCODE_SUMMARY_MODEL` | 空 | 自动接话判断 / 记忆摘要用的模型，留空用主模型 |
-| `WEB_SEARCH_ENABLED` / `WEB_SEARCH_ENDPOINT` / `WEB_SEARCH_API_KEY` | `true` / `https://opencode.ai/console/api/websearch` / 空 | 联网搜索增强开关、OpenCode 托管搜索地址、独立搜索 Key（留空沿用 `OPENCODE_API_KEY`）；托管搜索不可用时自动回退 Bing RSS |
+| `OPENCODE_PROVIDER` | `opencode` | 服务商预设 ID：`opencode` / `openai` / `openrouter` / `deepseek` / `gemini` / `dashscope` / `moonshot` / `zhipu` / `siliconflow` / `groq` / `together` / `fireworks` / `xai` / `mistral` / `azure-openai` / `custom`；可用 `npm run switch-llm` 自动填写 |
+| `OPENCODE_API_KEY` | 空 | 当前服务商的 API Key（**必填**；OpenCode / OpenAI 等对应各自 Key） |
+| `OPENCODE_BASE_URL` | `https://opencode.ai/zen/v1` | 当前服务商 OpenAI 兼容 base URL；程序自动补 `/chat/completions`（保留 `?api-version=` 等查询串，适用于 Azure） |
+| `OPENCODE_MODEL` | `deepseek-v4.1-flash` | 主对话模型（切换预设且未填时使用预设默认模型） |
+| `OPENCODE_AUTH_HEADER` / `OPENCODE_AUTH_SCHEME` / `OPENCODE_EXTRA_HEADERS` / `OPENCODE_SESSION_HEADER` | 按服务商自动 | 请求头适配：认证请求头+方案（OpenAI `Authorization: Bearer`；Azure `api-key` 原始 Key）、附加头 JSON（OpenRouter 归属头等）、会话标识头（仅 OpenCode `x-opencode-session`）。通常留空由 `OPENCODE_PROVIDER` 预设自动决定；`npm run switch-llm` 会自动写入显式值 |
+| `OPENCODE_JUDGE_MODEL` / `OPENCODE_SUMMARY_MODEL` | 空 | 自动接话判断 / 记忆摘要用的模型，留空用主模型（切换服务商/地址/主模型时脚本会清空，避免沿用旧模型名） |
+| `WEB_SEARCH_ENABLED` / `WEB_SEARCH_ENDPOINT` / `WEB_SEARCH_API_KEY` | `true` / `https://opencode.ai/console/api/websearch` / 空 | 联网搜索增强开关、OpenCode 托管搜索地址、独立搜索 Key（留空且服务商为 OpenCode 时沿用 `OPENCODE_API_KEY`，其它服务商自动跳过托管搜索直接回退 Bing RSS）；托管搜索不可用时自动回退 Bing RSS |
 | `WEB_SEARCH_MAX_CALLS` / `WEB_SEARCH_MAX_ROUNDS` / `WEB_SEARCH_MAX_RESULTS` | `4` / `4` / `5` | 单条消息最多搜索次数、模型工具往返轮数、每次返回给模型的网页结果条数 |
 | `WEB_SEARCH_TIMEOUT_MS` / `WEB_SEARCH_SNIPPET_CHARS` / `WEB_SEARCH_MAX_TOKENS` / `WEB_SEARCH_LLM_TIMEOUT_MS` / `WEB_SEARCH_CACHE_TTL_MS` | `15000` / `800` / `4096` / `90000` / `300000` | 单次搜索超时、每条结果摘要上限、搜索回合模型输出 token 上限、搜索回合单次模型超时、结果内存缓存毫秒 |
 | `OWNER_OPENID` | 空 | 主人 openid，可多个（逗号分隔）；群里的 member_openid 与私聊 user_openid 可能不同，可都填 |
@@ -283,8 +291,9 @@ npm run analyze-memory -- --hours 1
 | 现象 | 排查 |
 |---|---|
 | `npm start` 提示缺少配置 | 看 `npm run doctor`；确认 `.env` 在仓库根目录且已填 `QQ_APP_ID` / `QQ_APP_SECRET` / `OPENCODE_API_KEY` |
-| 模型 401 | `OPENCODE_API_KEY` 无效/过期/多了空格；重跑 `npm run doctor -- --online` |
-| 模型 404 | `OPENCODE_BASE_URL` 或 `OPENCODE_MODEL` 不匹配；试 `--models` 或换 `zen/v1`、`zen/go/v1`、`inference/openai/v1` |
+| 想切换模型服务商（如改用 OpenAI） | 运行 `npm run switch-llm`，按提示选择服务商并输入 API Key；脚本会适配请求头、写入 `.env` 并真实测试，失败自动回滚原配置，成功后重启机器人生效。详见 [docs/OpenCode配置.md](docs/OpenCode配置.md) |
+| 模型 401 | `OPENCODE_API_KEY` 与当前 `OPENCODE_PROVIDER` 不匹配/无效/过期/多了空格；重跑 `npm run switch-llm` 或 `npm run doctor -- --online` |
+| 模型 404 | `OPENCODE_BASE_URL` 或 `OPENCODE_MODEL` 不匹配；试 `--models` 或换 `zen/v1`、`inference/go/openai/v1`、`https://api.openai.com/v1` |
 | 模型 429 | 限流或余额不足，稍后再试/检查控制台 |
 | 私聊没反应 | 是否把 `/id` 拿到的 openid 加到 `QQ_C2C_ALLOWLIST`（或 `QQ_C2C_MODE=open`）并重启？是否用 `/id` 而不是靠猜？ |
 | 群里 @ 了没反应 | 群 `group_openid` 是否加入 `QQ_GROUP_ALLOWLIST`？群主是否把机器人加进群并开启权限？看日志是否有 `[qq] 收到 群聊消息` |
@@ -331,7 +340,9 @@ MyBigFeiyu/
 │   ├── earthquake.js            /地震速报（USGS 近24小时数据、统计摘要、震中地图+逐小时柱状图 PNG 绘制）
 │   ├── voice.js                 /唱歌 翻唱语音（B 站热门版本识别/排序、网易云曲库兜底、Python 常驻工作进程调度、按音色/后端切换 worker（RVC / So-VITS）、SILK 编码、缓存与错误分级）
 │   ├── voice-profiles.js        唱歌音色扫描/别名匹配/参数指纹（feiyu 大肥鱼 RVC、hanser RVC、yousa 泠鸢yousa So-VITS-SVC 4.1、自定义 models/<id>/）
-│   ├── llm/opencode-client.js   OpenCode / OpenAI 兼容客户端（超时/重试/错误分级/函数工具 tools + tool_calls）
+│   ├── llm/opencode-client.js   OpenAI 兼容模型客户端（超时/重试/错误分级/函数工具 tools + tool_calls；按配置适配认证头/方案、附加头与会话头）
+│   ├── llm/provider-presets.js  模型服务商预设（OpenCode/OpenAI/OpenRouter/DeepSeek/Gemini/通义/智谱/Azure/自定义等）与请求头适配生成
+│   ├── llm/provider-switch.js   切换 .env 写入/保留注释与换行、可行性测试、失败字节级自动回滚
 │   ├── memory/session-store.js  会话持久化（原子写入 JSON，含摘要与经验笔记）
 │   ├── memory/chat-archive.js   本地聊天归档（按天 JSONL，串行追加 / 范围读取）
 │   ├── memory/memory-analyzer.js 每小时分析归档：更新摘要 + 学习式自我改进经验笔记
@@ -342,7 +353,8 @@ MyBigFeiyu/
 │   │   └── reply-limiter.js     被动回复次数/过期跟踪（改编自 dsh-qqbot，MIT）
 │   └── util/                    文本清洗、分片、会话锁
 ├── scripts/
-│   ├── doctor.js                配置体检 + 在线测试（--online / --models）
+│   ├── doctor.js                配置体检 + 在线测试（--online / --models；显示服务商与请求头适配）
+│   ├── switch-llm-provider.mjs  交互式切换模型服务商（npm run switch-llm；自动适配请求头、隐藏输入 Key、测试失败自动回滚）
 │   ├── chat-cli.js              本地终端对话（npm run chat）
 │   ├── analyze-memory.js        手动立即分析最近 N 小时聊天归档（npm run analyze-memory）
 │   ├── setup-voice.ps1          安装 /唱歌 Python 推理环境（runtime/voice-venv，含 scikit-learn）与基础模型

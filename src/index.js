@@ -3,6 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { maskSecret, validateLlmConfig, validateQqConfig } from './config.js';
 import { loadAppEnv, createLoggerFromConfig, createCoreServices } from './app.js';
+import { getProviderLabel } from './llm/provider-presets.js';
 import { createQqRuntime } from './platform/qq-runtime.js';
 
 export async function main() {
@@ -26,9 +27,11 @@ export async function main() {
   for (const warning of config.warnings) logger.warn(`[config] ${warning}`);
 
   logger.info('============================================================');
-  logger.info('MyBigFeiyu · 大肥鱼 QQ 机器人（QQ 官方 API + OpenCode API）');
+  logger.info('MyBigFeiyu · 大肥鱼 QQ 机器人（QQ 官方 API + OpenAI 兼容模型 API）');
   logger.info(`AppID=${config.qq.appId}  Secret=${maskSecret(config.qq.appSecret)}  transport=${config.qq.transport}`);
-  logger.info(`OpenCode base=${config.llm.baseUrl}  model=${config.llm.model}  key=${maskSecret(config.llm.apiKey)}`);
+  logger.info(
+    `模型服务商=${getProviderLabel(config.llm.provider)}(${config.llm.provider})  base=${config.llm.baseUrl}  model=${config.llm.model}  key=${maskSecret(config.llm.apiKey)}  auth=${config.llm.authHeader}${config.llm.authScheme ? `(${config.llm.authScheme})` : '(raw key)'}`,
+  );
   logger.info(`访问控制：私聊=${config.qq.c2cMode}  群聊=${config.qq.groupMode}  群自动接话=${config.qq.chimeMode}`);
   logger.info(`人格文件：${config.personaFile}  数据目录：${config.dataDir}`);
 

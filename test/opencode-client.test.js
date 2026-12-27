@@ -24,7 +24,71 @@ test('resolve*Url 处理 base、尾斜杠与完整路径', () => {
     'https://opencode.ai/inference/go/v1/models',
   );
   assert.equal(resolveModelsUrl('https://x.test/v1/chat/completions'), 'https://x.test/v1/models');
+  assert.equal(
+    resolveChatCompletionsUrl('https://res.openai.azure.com/openai/deployments/dep?api-version=2024-10-21'),
+    'https://res.openai.azure.com/openai/deployments/dep/chat/completions?api-version=2024-10-21',
+  );
+  assert.equal(
+    resolveChatCompletionsUrl('https://res.openai.azure.com/openai/deployments/dep/chat/completions?api-version=2024-10-21'),
+    'https://res.openai.azure.com/openai/deployments/dep/chat/completions?api-version=2024-10-21',
+  );
+  assert.equal(
+    resolveModelsUrl('https://res.openai.azure.com/openai/deployments/dep?api-version=2024-10-21'),
+    'https://res.openai.azure.com/openai/deployments/dep/models?api-version=2024-10-21',
+  );
   assert.throws(() => resolveChatCompletionsUrl(''));
+});
+
+test('请求头适配：OpenAI Bearer / Azure api-key 原始 Key / 自定义附加头与会话头', async () => {
+  const seen = [];
+  const makeClient = (options) =>
+    new OpenCodeClient({
+      baseUrl: 'https://api.test/v1',
+      model: 'm',
+      maxRetries: 0,
+      fetchImpl: async (url, init) => {
+        seen.push({ url, headers: init.headers, body: JSON.parse(init.body) });
+        return jsonResponse({ choices: [{ message: { content: 'OK' }, finish_reason: 'stop' }] });
+      },
+      ...options,
+    });
+
+  const openai = makeClient({
+    apiKey: 'sk-openai',
+    authHeader: 'Authorization',
+    authScheme: 'Bearer',
+    extraHeaders: { 'X-Title': 'MyBigFeiyu', authorization: 'should-not-win' },
+    sessionHeader: '',
+  });
+  await openai.chat([{ role: 'user', content: 'hi' }], { sessionId: 'sess-1' });
+  assert.equal(seen[0].headers.Authorization, 'Bearer sk-openai');
+  assert.equal(seen[0].headers.authorization, undefined);
+  assert.equal(seen[0].headers['X-Title'], 'MyBigFeiyu');
+  assert.equal(seen[0].headers['x-opencode-session'], undefined);
+
+  const azure = makeClient({
+    apiKey: 'az-key',
+    authHeader: 'api-key',
+    authScheme: '',
+    extraHeaders: { 'X-Custom': '1' },
+    sessionHeader: '',
+  });
+  await azure.chat([{ role: 'user', content: 'hi' }], { sessionId: 'sess-2' });
+  assert.equal(seen[1].headers['api-key'], 'az-key');
+  assert.equal(seen[1].headers.Authorization, undefined);
+  assert.equal(seen[1].headers['X-Custom'], '1');
+  assert.equal(seen[1].headers['x-opencode-session'], undefined);
+
+  const custom = makeClient({
+    apiKey: 'custom-key',
+    authHeader: 'X-API-Key',
+    authScheme: 'Token',
+    sessionHeader: 'X-Session',
+  });
+  await custom.chat([{ role: 'user', content: 'hi' }], { sessionId: 'sess-3' });
+  assert.equal(seen[2].headers['X-API-Key'], 'Token custom-key');
+  assert.equal(seen[2].headers['X-Session'], 'sess-3');
+  assert.equal(seen[2].headers.Authorization, undefined);
 });
 
 test('parseChatCompletion 兼容字符串与内容数组', () => {

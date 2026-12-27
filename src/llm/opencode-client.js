@@ -1,3 +1,10 @@
+import {
+  normalizeAuthHeader,
+  normalizeAuthScheme,
+  normalizeExtraHeaders,
+  normalizeSessionHeader,
+} from './provider-presets.js';
+
 export class LLMError extends Error {
   constructor(message, { status = 0, code = '', retryable = false, detail = '' } = {}) {
     super(message);
@@ -9,20 +16,34 @@ export class LLMError extends Error {
   }
 }
 
+function splitUrlSuffix(rawUrl) {
+  const match = String(rawUrl ?? '')
+    .trim()
+    .match(/^([^?#]*)([?#].*)?$/);
+  return {
+    pathPart: (match?.[1] || '').replace(/\/+$/, ''),
+    suffix: match?.[2] || '',
+  };
+}
+
 export function resolveChatCompletionsUrl(baseUrl) {
-  const base = String(baseUrl ?? '').trim().replace(/\/+$/, '');
-  if (!base) throw new Error('OPENCODE_BASE_URL 不能为空');
-  if (/\/chat\/completions$/i.test(base)) return base;
-  return `${base}/chat/completions`;
+  const { pathPart, suffix } = splitUrlSuffix(baseUrl);
+  if (!pathPart) throw new Error('OPENCODE_BASE_URL 不能为空');
+  if (/\/chat\/completions$/i.test(pathPart)) return `${pathPart}${suffix}`;
+  return `${pathPart}/chat/completions${suffix}`;
 }
 
 export function resolveModelsUrl(baseUrl) {
-  const base = String(baseUrl ?? '').trim().replace(/\/+$/, '');
-  if (!base) throw new Error('OPENCODE_BASE_URL 不能为空');
-  if (/\/chat\/completions$/i.test(base)) return base.replace(/\/chat\/completions$/i, '/models');
+  const { pathPart, suffix } = splitUrlSuffix(baseUrl);
+  if (!pathPart) throw new Error('OPENCODE_BASE_URL 不能为空');
+  if (/\/chat\/completions$/i.test(pathPart)) {
+    return `${pathPart.replace(/\/chat\/completions$/i, '/models')}${suffix}`;
+  }
   // OpenCode Go 官方模型列表端点在 /inference/go/v1/models（聊天端点是 /inference/go/openai/v1）
-  if (/\/inference\/go\/openai\/v1$/i.test(base)) return base.replace(/\/openai\/v1$/i, '/v1/models');
-  return `${base}/models`;
+  if (/\/inference\/go\/openai\/v1$/i.test(pathPart)) {
+    return `${pathPart.replace(/\/openai\/v1$/i, '/v1/models')}${suffix}`;
+  }
+  return `${pathPart}/models${suffix}`;
 }
 
 /** 从 OpenAI 兼容的 chat/completions 响应中提取文本与用量 */
@@ -126,7 +147,7 @@ async function readErrorDetail(response) {
 function httpErrorFromResponse(status, detail) {
   const suffix = detail.message ? `：${detail.message}` : '';
   if (status === 401 || status === 403) {
-    return new LLMError(`OpenCode API 认证失败（HTTP ${status}），请检查 OPENCODE_API_KEY${suffix}`, {
+    return new LLMError(`模型 API 认证失败（HTTP ${status}），请检查 OPENCODE_API_KEY${suffix}`, {
       status,
       code: 'AUTH',
       detail: detail.raw,
@@ -134,12 +155,12 @@ function httpErrorFromResponse(status, detail) {
   }
   if (status === 404) {
     return new LLMError(
-      `OpenCode API 返回 404，请检查 OPENCODE_BASE_URL 与 OPENCODE_MODEL 是否正确${suffix}`,
+      `模型 API 返回 404，请检查 OPENCODE_BASE_URL 与 OPENCODE_MODEL 是否正确${suffix}`,
       { status, code: 'NOT_FOUND', detail: detail.raw },
     );
   }
   if (status === 429) {
-    return new LLMError(`OpenCode API 限流或额度不足（HTTP 429）${suffix}`, {
+    return new LLMError(`模型 API 限流或额度不足（HTTP 429）${suffix}`, {
       status,
       code: 'RATE_LIMIT',
       retryable: true,
@@ -147,22 +168,31 @@ function httpErrorFromResponse(status, detail) {
     });
   }
   if (status === 408 || status === 409 || status >= 500) {
-    return new LLMError(`OpenCode API 暂时不可用（HTTP ${status}）${suffix}`, {
+    return new LLMError(`模型 API 暂时不可用（HTTP ${status}）${suffix}`, {
       status,
       code: status >= 500 ? 'UPSTREAM' : 'RETRYABLE',
       retryable: true,
       detail: detail.raw,
     });
   }
-  return new LLMError(`OpenCode API 请求被拒绝（HTTP ${status}）${suffix}`, {
+  return new LLMError(`模型 API 请求被拒绝（HTTP ${status}）${suffix}`, {
     status,
     code: detail.code || 'BAD_REQUEST',
     detail: detail.raw,
   });
 }
 
+function setHeaderCaseInsensitive(headers, name, value) {
+  const lower = String(name).toLowerCase();
+  for (const key of Object.keys(headers)) {
+    if (key.toLowerCase() === lower) delete headers[key];
+  }
+  headers[name] = value;
+}
+
 /**
- * OpenCode API 客户端（OpenAI 兼容 /chat/completions）。
+ * 模型 API 客户端（OpenAI 兼容 /chat/completions）。
+ * 默认 OpenCode 的 Bearer + x-opencode-session；也可按服务商适配认证请求头/方案与附加头（如 OpenAI、Azure api-key）。
  * 只依赖 Node 内置 fetch；不打印密钥；支持超时、重试、取消。
  */
 export class OpenCodeClient {
@@ -175,6 +205,10 @@ export class OpenCodeClient {
     timeoutMs = 60000,
     maxRetries = 2,
     extraBody = null,
+    authHeader = 'Authorization',
+    authScheme = 'Bearer',
+    extraHeaders = {},
+    sessionHeader = 'x-opencode-session',
     logger = null,
     fetchImpl = globalThis.fetch,
     sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
@@ -193,6 +227,10 @@ export class OpenCodeClient {
     this.timeoutMs = timeoutMs;
     this.maxRetries = Math.max(0, Number(maxRetries) || 0);
     this.extraBody = extraBody && typeof extraBody === 'object' ? extraBody : null;
+    this.authHeader = normalizeAuthHeader(authHeader, 'Authorization');
+    this.authScheme = normalizeAuthScheme(authScheme, 'Bearer');
+    this.extraHeaders = normalizeExtraHeaders(extraHeaders);
+    this.sessionHeader = normalizeSessionHeader(sessionHeader, '');
     this.logger = logger;
     this.fetchImpl = fetchImpl;
     this.sleep = sleep;
@@ -201,13 +239,24 @@ export class OpenCodeClient {
   }
 
   headers(extra = {}) {
-    return {
-      Authorization: `Bearer ${this.apiKey}`,
+    const headers = {
       'Content-Type': 'application/json',
       Accept: 'application/json',
       'User-Agent': this.userAgent,
-      ...extra,
+      ...this.extraHeaders,
     };
+    if (this.apiKey && this.authHeader) {
+      setHeaderCaseInsensitive(
+        headers,
+        this.authHeader,
+        this.authScheme ? `${this.authScheme} ${this.apiKey}` : this.apiKey,
+      );
+    }
+    for (const [name, value] of Object.entries(extra)) {
+      if (value === undefined || value === null || value === '') continue;
+      setHeaderCaseInsensitive(headers, name, String(value));
+    }
+    return headers;
   }
 
   async request(url, { method = 'POST', body, headers = {}, timeoutMs = this.timeoutMs, signal } = {}) {
@@ -278,7 +327,10 @@ export class OpenCodeClient {
     };
     const purpose = options.purpose || 'chat';
     const timeoutMs = options.timeoutMs ?? this.timeoutMs;
-    const requestHeaders = options.sessionId ? { 'x-opencode-session': String(options.sessionId) } : {};
+    const requestHeaders =
+      options.sessionId && this.sessionHeader
+        ? { [this.sessionHeader]: String(options.sessionId) }
+        : {};
 
     for (let attempt = 0; ; attempt += 1) {
       let response;
@@ -295,10 +347,10 @@ export class OpenCodeClient {
         const isTimeout = err?.name === 'TimeoutError';
         const wrapped = new LLMError(
           abortedByCaller
-            ? 'OpenCode API 请求已取消'
+            ? '模型 API 请求已取消'
             : isTimeout
-              ? `OpenCode API 请求超时（${timeoutMs}ms）`
-              : `无法连接 OpenCode API：${err?.message || err}`,
+              ? `模型 API 请求超时（${timeoutMs}ms）`
+              : `无法连接模型 API：${err?.message || err}`,
           {
             code: abortedByCaller ? 'ABORTED' : isTimeout ? 'TIMEOUT' : 'NETWORK',
             retryable: !abortedByCaller,
@@ -331,7 +383,7 @@ export class OpenCodeClient {
       try {
         data = await response.json();
       } catch {
-        throw new LLMError('OpenCode API 返回了无法解析的 JSON 响应', {
+        throw new LLMError('模型 API 返回了无法解析的 JSON 响应', {
           status: response.status,
           code: 'BAD_JSON',
         });
@@ -351,7 +403,7 @@ export class OpenCodeClient {
     try {
       response = await this.request(url, { method: 'GET', timeoutMs, signal });
     } catch (err) {
-      throw new LLMError(`无法连接 OpenCode API：${err?.message || err}`, {
+      throw new LLMError(`无法连接模型 API：${err?.message || err}`, {
         code: err?.name === 'TimeoutError' ? 'TIMEOUT' : 'NETWORK',
       });
     }

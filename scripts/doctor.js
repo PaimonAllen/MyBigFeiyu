@@ -9,6 +9,7 @@ import {
 } from '../src/config.js';
 import { loadAppEnv } from '../src/app.js';
 import { OpenCodeClient, resolveChatCompletionsUrl } from '../src/llm/opencode-client.js';
+import { getProviderLabel } from '../src/llm/provider-presets.js';
 import { parsePersonaDocument } from '../src/persona.js';
 
 const args = new Set(process.argv.slice(2));
@@ -91,18 +92,27 @@ async function main() {
     console.log(`       Token 地址：${config.qq.tokenBaseUrl}`);
   }
 
-  console.log('\nOpenCode API');
+  console.log('\n模型 API（OpenCode / OpenAI 兼容）');
   const missingLlm = validateLlmConfig(config);
+  console.log(`       服务商：${getProviderLabel(config.llm.provider)}（${config.llm.provider}）`);
   if (isPlaceholder(config.llm.apiKey)) bad('OPENCODE_API_KEY', '未填写');
   else ok('OPENCODE_API_KEY', maskSecret(config.llm.apiKey));
-  ok('OPENCODE_BASE_URL', config.llm.baseUrl);
-  try {
-    console.log(`       Chat 地址：${resolveChatCompletionsUrl(config.llm.baseUrl)}`);
-  } catch (err) {
-    bad('OpenCode 地址无效', err?.message || String(err));
+  if (isPlaceholder(config.llm.baseUrl)) bad('OPENCODE_BASE_URL', '未填写');
+  else {
+    ok('OPENCODE_BASE_URL', config.llm.baseUrl);
+    try {
+      console.log(`       Chat 地址：${resolveChatCompletionsUrl(config.llm.baseUrl)}`);
+    } catch (err) {
+      bad('模型 API 地址无效', err?.message || String(err));
+    }
   }
   if (isPlaceholder(config.llm.model)) bad('OPENCODE_MODEL', '未填写');
   else ok('OPENCODE_MODEL', config.llm.model);
+  const schemeLabel = config.llm.authScheme ? `${config.llm.authScheme} <Key>` : '<Key>';
+  console.log(`       鉴权请求头：${config.llm.authHeader}: ${schemeLabel}`);
+  const extraHeaderNames = Object.keys(config.llm.extraHeaders || {});
+  if (extraHeaderNames.length > 0) console.log(`       附加请求头：${extraHeaderNames.join(', ')}`);
+  console.log(`       会话请求头：${config.llm.sessionHeader || '（不发送）'}`);
   console.log(
     `       其他：temperature=${config.llm.temperature} max_tokens=${config.llm.maxTokens} timeout=${config.llm.timeoutMs}ms retries=${config.llm.maxRetries}`,
   );
@@ -137,7 +147,7 @@ async function main() {
     `       每小时分析：${config.memoryAnalysisEnabled ? `开（每 ${config.memoryAnalysisIntervalMinutes} 分钟，最少 ${config.memoryAnalysisMinMessages} 条/会话）` : '关'}；学习式自我改进=${config.selfImprovementEnabled ? `开（最多 ${config.lessonsMaxItems} 条 × ${config.lessonsMaxChars} 字/会话）` : '关'}`,
   );
   console.log(
-    `       联网搜索增强：${config.webSearch?.enabled ? `开（搜索/联网等关键词触发；最多 ${config.webSearch.maxCalls} 次搜索 / ${config.webSearch.maxRounds} 轮；OpenCode 托管优先 → Bing RSS 回退）` : '关'}`,
+    `       联网搜索增强：${config.webSearch?.enabled ? `开（搜索/联网等关键词触发；最多 ${config.webSearch.maxCalls} 次搜索 / ${config.webSearch.maxRounds} 轮；${config.webSearch.apiKey ? 'OpenCode 托管优先 → Bing RSS 回退' : 'Bing RSS'}）` : '关'}`,
   );
   console.log(
     `       表情包：${config.stickerEnabled ? `开 → ${config.stickerDir}（自动扫描各套组子目录）` : '关'}（大肥鱼 GIF 缺失时运行 node scripts/fetch-nekowhale-stickers.mjs）`,
@@ -194,7 +204,7 @@ async function main() {
   if (online) {
     console.log('\n在线测试');
     if (missingLlm.length > 0) {
-      bad('OpenCode 在线测试', `跳过（缺少 ${missingLlm.join(', ')}）`);
+      bad('模型 API 在线测试', `跳过（缺少 ${missingLlm.join(', ')}）`);
       onlineFailed = true;
     } else {
       const client = new OpenCodeClient({
@@ -203,13 +213,17 @@ async function main() {
         model: config.llm.model,
         timeoutMs: Math.min(config.llm.timeoutMs, 30000),
         maxRetries: config.llm.maxRetries,
+        authHeader: config.llm.authHeader,
+        authScheme: config.llm.authScheme,
+        extraHeaders: config.llm.extraHeaders,
+        sessionHeader: config.llm.sessionHeader,
       });
       const startedAt = Date.now();
       try {
         if (wantModels) {
           const models = await client.listModels({ timeoutMs: 20000 });
           const has = models.includes(config.llm.model);
-          ok('OpenCode 模型列表', `共 ${models.length} 个${has ? `，包含 ${config.llm.model}` : `，但未列出 ${config.llm.model}`}`);
+          ok('模型列表', `共 ${models.length} 个${has ? `，包含 ${config.llm.model}` : `，但未列出 ${config.llm.model}`}`);
           if (models.length > 0) console.log(`       示例：${models.slice(0, 12).join(', ')}${models.length > 12 ? ' …' : ''}`);
           if (!has) warn('模型名提示', '不同网关的模型 ID 可能不同，请以列表/控制台为准');
         } else {
@@ -220,20 +234,20 @@ async function main() {
             purpose: 'doctor',
             sessionId: 'mybigfeiyu-doctor',
           });
-          ok('OpenCode 对话测试', `${Date.now() - startedAt}ms，返回「${(result.text || '').slice(0, 40) || '（空）'}」，模型 ${result.model || config.llm.model}`);
+          ok('模型对话测试', `${Date.now() - startedAt}ms，返回「${(result.text || '').slice(0, 40) || '（空）'}」，模型 ${result.model || config.llm.model}`);
         }
       } catch (err) {
         onlineFailed = true;
-        bad('OpenCode 在线测试', err?.message || String(err));
+        bad('模型 API 在线测试', err?.message || String(err));
         if (err?.status === 401 || err?.status === 403 || err?.code === 'AUTH') {
-          console.log('       排查：确认 OPENCODE_API_KEY 是 OpenCode Console 创建的 key，未过期、无多余空格。');
+          console.log('       排查：确认 OPENCODE_API_KEY 属于当前服务商且未过期、无多余空格（可在 .env 的 OPENCODE_PROVIDER 查看服务商）。');
         } else if (err?.status === 404 || err?.code === 'NOT_FOUND') {
-          console.log('       排查：检查 OPENCODE_BASE_URL（Zen: https://opencode.ai/zen/v1；Go: https://opencode.ai/inference/go/openai/v1；Console: https://opencode.ai/inference/openai/v1）和 OPENCODE_MODEL 是否与控制台一致。');
-          console.log('       可运行 `npm run doctor -- --models` 查看该地址返回的模型列表。');
+          console.log('       排查：检查 OPENCODE_BASE_URL 和 OPENCODE_MODEL 是否与服务商控制台一致；OpenCode 地址：Zen https://opencode.ai/zen/v1；Go https://opencode.ai/inference/go/openai/v1；OpenAI https://api.openai.com/v1。');
+          console.log('       可运行 `npm run doctor -- --models` 查看该地址返回的模型列表，或 `npm run switch-llm` 重新切换服务商。');
         } else if (err?.status === 429 || err?.code === 'RATE_LIMIT') {
-          console.log('       排查：限流或额度不足，稍后再试或到 OpenCode 控制台检查余额。');
+          console.log('       排查：限流或额度不足，稍后再试或到服务商控制台检查余额。');
         } else if (err?.code === 'NETWORK' || err?.code === 'TIMEOUT') {
-          console.log('       排查：检查网络/代理能否访问 OpenCode 接口。');
+          console.log('       排查：检查网络/代理能否访问模型 API 地址。');
         }
       }
     }
@@ -245,7 +259,7 @@ async function main() {
       warn('QQ 凭证在线校验', `跳过（缺少 ${missingQq.join(', ')}）`);
     }
   } else {
-    console.log('\n提示：加 `--online` 可真实测试 OpenCode 对话与 QQ AppID/AppSecret；`--models` 可列出可用模型。');
+    console.log('\n提示：加 `--online` 可真实测试模型对话与 QQ AppID/AppSecret；`--models` 可列出可用模型；`npm run switch-llm` 可交互切换服务商（失败自动回滚）。');
   }
 
   console.log('');

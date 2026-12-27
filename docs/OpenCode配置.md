@@ -1,10 +1,27 @@
-# OpenCode API 配置指南
+# 模型 API 配置指南（OpenCode / OpenAI 兼容）
 
-MyBigFeiyu 通过 **OpenAI 兼容的 `/chat/completions`** 调用模型，默认对接 OpenCode 的 API 网关，也可改成任意兼容接口。
-你的 API Key 只放在本机 `.env`，由程序直接发往你配置的模型网关，不经过 QQ。
+MyBigFeiyu 通过 **OpenAI 兼容的 `/chat/completions`** 调用模型，默认对接 OpenCode 的 API 网关，也可切换为 OpenAI 官方、OpenRouter、DeepSeek、Gemini、通义千问、Azure OpenAI 或任意兼容接口。
+你的 API Key 只放在本机 `.env`，由程序直接发往你配置的模型网关，不经过 QQ。为兼容旧配置，环境变量名都沿用 `OPENCODE_*` 前缀（`OPENCODE_API_KEY` 即当前服务商的 Key）。
 
 > 接口地址与可用模型可能随 OpenCode 更新；以下为 2026-12-21 查询到的官方文档信息，以 [OpenCode Docs](https://opencode.ai/docs/) 与控制台为准。
 > `npm run doctor -- --online` / `--models` 会实际请求并给出诊断。
+
+## 0. 交互式切换服务商（推荐；改用 OpenAI 等）
+
+```powershell
+npm run switch-llm
+```
+
+脚本流程：
+
+1. 列出服务商预设（OpenCode、OpenAI 官方、OpenRouter、DeepSeek、Gemini、通义千问、Kimi、智谱、硅基流动、Groq、Together、Fireworks、xAI、Mistral、Azure OpenAI、自定义 OpenAI 兼容网关），输入编号或名称选择。
+2. 确认 Base URL 与模型名（OpenAI 默认 `https://api.openai.com/v1` + `gpt-4o-mini`；Azure 填部署地址与部署名；自定义网关可自定义认证头/方案/附加头/会话头）。
+3. **按服务商自动适配请求头**：OpenAI/DeepSeek 等用 `Authorization: Bearer <Key>`；Azure 用 `api-key: <Key>`（不拼 Bearer）；OpenRouter 自动附带 `HTTP-Referer` / `X-Title`；仅 OpenCode 发送 `x-opencode-session` 会话头。脚本会打印将要发送的请求头方案（Key 始终脱敏）。
+4. 输入 API Key：终端中输入**不回显**，也不会写入日志或命令行参数；同服务商重配时可直接回车沿用旧 Key。
+5. 写入 `.env`（保留其它配置、注释与换行风格）后，立即用新配置真实请求一次 `chat/completions` 测试可行性。
+6. **测试失败自动回滚**：恢复切换前的 `.env`（字节级，含原 OpenCode API 配置），打印失败原因与排查提示并以非零码退出；测试通过才保留新配置，重启机器人后生效。
+
+可选高级参数：`--provider <编号/ID>`、`--base-url <URL>`、`--model <名称>`、`--dotenv <路径>`（`--help` 查看）。脚本只会修改 `.env` 的模型配置相关键；切换服务商/地址/主模型时会一并清空 `OPENCODE_JUDGE_MODEL` / `OPENCODE_SUMMARY_MODEL`，避免沿用旧服务商的模型名。
 
 ## 1. 获取 Key
 
@@ -30,7 +47,21 @@ Key 只应保存在本机 `.env`；不要贴到 QQ、聊天群、Issue 或截图
 | 其它 OpenAI 兼容网关 | 例如 `https://api.example.com/v1` | `.../v1/chat/completions` |
 
 > 说明：不同套餐/Key 对应的网关不同（Go 走 `/inference/go/...`，按量 Zen 走 `/zen/v1` 或 `/inference/openai/v1`）。
-> 如果 `doctor` 返回 404，先换下表中另一条地址并配合 `--models` 验证；返回 401 则是 Key 不对或没有该套餐权限，换地址无效。
+> 如果 `doctor` 返回 404，先换下表中另一条地址并配合 `--models` 验证；返回 401 则是 Key 不对或没有该套餐权限，换地址无效。改用其它服务商直接运行 `npm run switch-llm`，无需手动改这些字段。
+
+### 请求头适配（通常不用手改）
+
+程序根据 `OPENCODE_PROVIDER` 预设自动决定请求头；`npm run switch-llm` 会把对应值显式写入 `.env`，也可手动覆盖：
+
+| 变量 | 说明 |
+|---|---|
+| `OPENCODE_PROVIDER` | 预设 ID：`opencode`（默认）/ `openai` / `openrouter` / `deepseek` / `gemini` / `dashscope` / `moonshot` / `zhipu` / `siliconflow` / `groq` / `together` / `fireworks` / `xai` / `mistral` / `azure-openai` / `custom` |
+| `OPENCODE_AUTH_HEADER` | 认证请求头名称，默认 `Authorization`；Azure 为 `api-key` |
+| `OPENCODE_AUTH_SCHEME` | 认证方案，默认 `Bearer`（发送 `Authorization: Bearer <Key>`）；留空或写 `raw` 表示直接把 Key 放在认证头里（Azure `api-key: <Key>`） |
+| `OPENCODE_EXTRA_HEADERS` | 附加请求头 JSON 对象（如 OpenRouter 的 `{"HTTP-Referer":"...","X-Title":"MyBigFeiyu"}`）；省略时用预设默认值，写空表示不发送 |
+| `OPENCODE_SESSION_HEADER` | 会话标识请求头；OpenCode 预设为 `x-opencode-session`，其它服务商预设为空（不发送） |
+
+> 省略这些变量时，程序按 `OPENCODE_PROVIDER` 预设自动适配（旧 `.env` 没有 `OPENCODE_PROVIDER` 时按 OpenCode：Bearer + `x-opencode-session`）。带 `?api-version=` 等查询串的地址（如 Azure 部署地址）会把 `/chat/completions` 插在查询串之前并保留查询串。OpenRouter/自定义网关的模型 ID 以服务商控制台为准。
 
 ### Go 套餐额外要点
 
@@ -99,7 +130,7 @@ Go 用户例：`OPENCODE_JUDGE_MODEL=glm-5.3-flash`（或 `hy4-flash`），主�
 
 **搜索后端：**
 
-- 优先 **OpenCode Console 托管搜索**：`POST https://opencode.ai/console/api/websearch`，Key 默认沿用 `OPENCODE_API_KEY`。需要 Workspace 的 owner/admin 在 Console **Settings › Workspace** 开启 **OpenCode Web Search**（曾订阅 Go 的工作区默认是关闭的）；搜索按次计费（约 $0.01/次）。当前 Go 工作区若返回 404/403/402，会自动回退到 Bing RSS。
+- 优先 **OpenCode Console 托管搜索**：`POST https://opencode.ai/console/api/websearch`，当 `OPENCODE_PROVIDER=opencode`（或省略）且未设置 `WEB_SEARCH_API_KEY` 时沿用 `OPENCODE_API_KEY`；切换到其它服务商后为避免拿新服务商 Key 请求 OpenCode 接口，会自动跳过此托管通道（仍可用 `WEB_SEARCH_API_KEY` 显式配置）。需要 Workspace 的 owner/admin 在 Console **Settings › Workspace** 开启 **OpenCode Web Search**（曾订阅 Go 的工作区默认是关闭的）；搜索按次计费（约 $0.01/次）。当前 Go 工作区若返回 404/403/402，会自动回退到 Bing RSS。
 - 自动回退 **Bing RSS**：`https://www.bing.com/search?format=rss&q=...&setlang=zh-hans`，无需额外 Key。
 - **兼容性说明（2026-12-25）**：OpenCode Go Chat Completions 已支持普通函数工具（`tools` / `tool_calls`），但尚未透传 DeepSeek 原生 `deepseek_web_search` 服务端工具（OpenCode issue #69111）；因此这里用函数工具 + 真实搜索后端实现等价流程，DeepSeek 模型自身仍进行 Thinking。
 - 无搜索关键词的普通聊天仍走单次快速回复；自动接话不触发搜索；网页结果被视为不可信资料，提示词会防护提示注入并要求不编造来源。
@@ -108,7 +139,7 @@ Go 用户例：`OPENCODE_JUDGE_MODEL=glm-5.3-flash`（或 `hy4-flash`），主�
 |---|---|---|
 | `WEB_SEARCH_ENABLED` | `true` | 是否开启关键词触发式联网搜索 |
 | `WEB_SEARCH_ENDPOINT` | `https://opencode.ai/console/api/websearch` | OpenCode 托管搜索地址（不可用自动回退 Bing RSS） |
-| `WEB_SEARCH_API_KEY` | 空 | 独立搜索 Key；留空沿用 `OPENCODE_API_KEY` |
+| `WEB_SEARCH_API_KEY` | 空 | 独立搜索 Key；留空且服务商为 OpenCode 时沿用 `OPENCODE_API_KEY`，其它服务商自动回退 Bing RSS |
 | `WEB_SEARCH_MAX_CALLS` / `WEB_SEARCH_MAX_ROUNDS` | `4` / `4` | 单条消息最多搜索次数 / 模型工具往返轮数 |
 | `WEB_SEARCH_MAX_RESULTS` / `WEB_SEARCH_SNIPPET_CHARS` | `5` / `800` | 每次返回结果条数 / 每条摘要最大字数 |
 | `WEB_SEARCH_TIMEOUT_MS` / `WEB_SEARCH_CACHE_TTL_MS` | `15000` / `300000` | 单次搜索超时（毫秒）/ 结果内存缓存时间（毫秒） |
@@ -120,9 +151,12 @@ Go 用户例：`OPENCODE_JUDGE_MODEL=glm-5.3-flash`（或 `hy4-flash`），主�
 # 只检查配置与人格文件（不联网）
 npm run doctor
 
-# 检查 OpenCode 是否可用 + 列出模型
+# 检查模型 API 是否可用 + 列出模型
 npm run doctor -- --online
 npm run doctor -- --models
+
+# 交互式切换服务商（写入 .env → 测试 → 失败自动回滚）
+npm run switch-llm
 
 # 在终端里直接用大肥鱼人设聊天（不连接 QQ，不需要 QQ 凭证；会话存在 data/sessions）
 npm run chat
@@ -142,7 +176,7 @@ npm run chat -- --once "在吗"
 | `HTTP 500/502/503/504` | 上游临时故障；已自动重试，耐心等或换模型 |
 | `TIMEOUT` | 网络不通/代理问题/模型太慢；检查网络或调大 `OPENCODE_TIMEOUT_MS` |
 | `code=ABORTED` | 进程停止或请求被取消，通常无需处理 |
-| 回复里出现 `OpenCode API 认证失败` 等 | 这是程序对 Owner 的错误提示，详情看控制台/日志；朋友只会收到含糊的“卡了一下” |
+| 回复里出现 `模型 API 认证失败` 等 | 这是程序对 Owner 的错误提示，详情看控制台/日志或运行 `npm run doctor -- --online`；朋友只会收到含糊的“卡了一下” |
 
 ## 7. 费用与隐私
 
