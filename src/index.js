@@ -5,6 +5,7 @@ import { maskSecret, validateLlmConfig, validateQqConfig } from './config.js';
 import { loadAppEnv, createLoggerFromConfig, createCoreServices } from './app.js';
 import { getProviderLabel } from './llm/provider-presets.js';
 import { createQqRuntime } from './platform/qq-runtime.js';
+import { removeBotStatus, writeBotStatus } from './bot-status.js';
 
 export async function main() {
   const { envPath, hasEnvFile, config } = loadAppEnv();
@@ -70,6 +71,18 @@ export async function main() {
       logger.info('[voice] 翻唱语音功能已关闭（VOICE_ENABLED=false）');
     }
     runtime = createQqRuntime({ config, brain, logger });
+    const startedAt = new Date().toISOString();
+    runtime.bot?.on?.('ready', () => {
+      writeBotStatus(config.dataDir, {
+        pid: process.pid,
+        ready: true,
+        startedAt,
+        readyAt: new Date().toISOString(),
+        provider: config.llm.provider,
+        baseUrl: config.llm.baseUrl,
+        model: config.llm.model,
+      });
+    });
     analyzer.start();
   } catch (err) {
     analyzer?.stop();
@@ -109,6 +122,7 @@ export async function main() {
       logger.error('看起来是 QQ AppID / AppSecret 或 token 获取失败，请检查 .env，并运行 `npm run doctor -- --online`。');
     }
   } finally {
+    removeBotStatus(config.dataDir, process.pid);
     analyzer?.stop();
     logger.close();
   }

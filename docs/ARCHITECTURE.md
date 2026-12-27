@@ -29,9 +29,11 @@
 | `src/platform/reply-limiter.js` | 被动回复次数/时效跟踪 | 每条消息 4 次 / 1 小时上限；业务错误码判定 `isPassiveFallbackError` |
 | `src/platform/qq-runtime.js` | QQ 官方 SDK 接入与出站 | WebSocket/Webhook、middleware 去重/回声过滤、`sendReplyText` 分片 + 被动失败降级主动；`sendReplySticker(s)` 发送单张/逐张批量原始表情文件（官方 `msg_type=7` 单条只能一个 `file_info`，批量按 350ms 间隔逐条原图发送，遇主动消息无权限提前停止）；`sendReplyVoice` 发送本地 SILK 语音（MediaFileType.VOICE，同样被动优先 + 失效降级主动 + ReplyLimiter 计数） |
 | `src/app.js` | 依赖装配 | `loadAppEnv` / `createLoggerFromConfig` / `createCoreServices` |
-| `src/index.js` | 正式启动入口 | 校验、打印脱敏摘要、注册 SIGINT/SIGTERM、启动网关 |
+| `src/index.js` | 正式启动入口 | 校验、打印脱敏摘要、注册 SIGINT/SIGTERM、启动网关；网关 `ready` 时写 `data/bot-status.json`（PID/服务商/模型/就绪时间，无密钥），退出时清理同 PID 状态 |
+| `src/bot-status.js` | 机器人运行状态文件 | `data/bot-status.json` 原子写入/读取/按 PID 清理；只含 PID、READY、服务商、Base URL、模型与时间，不含 API Key/聊天内容 |
+| `src/bot-restart.js` | 自动重启机器人 | `findBotProcesses()` 跨平台识别本仓库 `node ... src/index.js`（Windows PowerShell CIM 查询 / POSIX `ps`，绝对路径精确匹配优先、排除自身与无关进程）；`terminateBotProcess()` Windows `taskkill /T /F`、POSIX `SIGTERM→SIGKILL`；`startBotProcess()` 独立后台进程 + 绝对脚本路径 + 追加 `logs/bot.stdout.log`/`bot.stderr.log`；`waitForBotReady()` 等待同 PID 的 `bot-status.json` ready（兼容 READY 日志），提前退出/超时报错并带日志摘要；`restartBot()` 旧进程→新进程→等待就绪，失败清理新进程并附 `stage/wasRunning/previousPids/pid` 供上层回滚 |
 | `scripts/doctor.js` | 配置体检 + 在线测试 | 显示服务商/鉴权请求头/附加头/会话头；`--online` 用适配后的请求头测试模型 API 与 QQ token；`--models` 列模型 |
-| `scripts/switch-my-dafeiyu-api.mjs` | 交互式切换模型服务商（`npm run switch-my-dafeiyu-api`） | 菜单/编号/名称选预设 → 提示或参数指定 Base URL/模型 → 自定义网关可配认证头/方案/附加头/会话头 → 终端隐藏输入 API Key（不回显、不写日志/命令行）→ 展示请求头方案 → 写入 `.env` 并真实测试 → 失败自动回滚原配置并提示排查；支持 `--provider/--base-url/--model/--dotenv/--help`（`--dotenv` 避免与 Node 自带 `--env-file` 冲突）；SIGINT/SIGTERM 在切换窗口内恢复快照 |
+| `scripts/switch-my-dafeiyu-api.mjs` | 交互式切换模型服务商（`npm run switch-my-dafeiyu-api`） | 菜单/编号/名称选预设 → 提示或参数指定 Base URL/模型 → 自定义网关可配认证头/方案/附加头/会话头 → 终端隐藏输入 API Key（不回显、不写日志/命令行）→ 展示请求头方案 → 写入 `.env` 并真实测试 API → 默认（根 `.env`）自动重启机器人并等待 QQ 网关 READY → 成功显示新 PID/替换旧 PID/READY；API 测试或重启失败自动回滚原 `.env`，原本在运行则用原配置重启机器人；支持 `--provider/--base-url/--model/--dotenv/--no-restart/--help`（`--dotenv` 避免与 Node 自带 `--env-file` 冲突）；SIGINT/SIGTERM 在切换窗口内恢复快照 |
 | `scripts/chat-cli.js` | 本地终端聊天 | 仅需 LLM 配置；用 `platform:'cli'` 免 QQ 凭证/白名单 |
 | `scripts/analyze-memory.js` | 手动记忆分析 | `npm run analyze-memory -- --hours N`：立即分析最近 N 小时归档，不推进定时器游标 |
 | `scripts/fetch-nekowhale-stickers.mjs` | 下载本地表情包 | 拉取/刷新 `catalog.json`，按 SHA-1 前缀与字节数校验下载 322 张 GIF 到 `bot/assets/stickers/nekowhale/gif/` |
@@ -228,6 +230,7 @@
 | `test/memory-analyzer.test.js` | 增量游标、按会话更新摘要与经验、纯文本兜底、失败保留旧摘要、关闭自我改进；群聊学习 speechStyle（保留旧画像/限制长度）、私聊不学习 speechStyle |
 | `test/opencode-client.test.js` | URL 解析（含 Azure `?api-version` 查询串）、请求体、请求头适配（OpenAI Bearer/Azure `api-key` 原始 Key/自定义附加头与会话头）、函数工具 tools/tool_choice/tool_calls 消息透传与解析、401/404/429/500/网络/超时/取消、listModels |
 | `test/provider-switch.test.js` | 服务商预设与 `buildProviderEnv`/`parseExtraHeadersText`；`.env` 更新保留注释/CRLF/重复键/特殊字符转义与解析往返；`testLlmFeasibility` 请求头/请求体/空响应拒绝；`switchLlmProviderConfig` 成功写入、401 失败字节级回滚、原本无 `.env` 回滚删除；`switch-my-dafeiyu-api.mjs` 端到端（本地 mock OpenAI 兼容服务：成功切换、隐藏 Key、失败自动回滚且输出不含 Key） |
+| `test/bot-restart.test.js` | 机器人进程识别（相对/绝对 `src/index.js`、node 限定、排除自身/无关进程、绝对路径精确匹配优先）；`bot-status.json` 写入/读取/按 PID 清理且不含敏感字段；`waitForBotReady` 同 PID ready 状态、READY 日志兼容、提前退出带日志摘要；`restartBot` 检测旧进程→结束→启动→等待及失败清理新进程/保留回滚信息（`stage/wasRunning/previousPids/pid`） |
 | `test/websearch.test.js` | 搜索/联网关键词识别、自然语言找图解析（关键词/数量/别名/防误触）、OpenCode 托管搜索映射与缓存、404 回退 Bing RSS、RSS 解析去重、托管不可用状态记忆、空查询/网络错误 |
 | `test/emoji-learning.test.js` | QQ 小黄脸标签解析/渲染（base64 ext 名称、常见 ID 兜底）、Unicode emoji 提取（肤色/ZWJ/国旗/键帽）、按群与成员累计统计、上限裁剪、规范化容错与 `/status` 摘要 |
 | `test/qq-event.test.js` | SDK 事件字段映射、@ 判定、附件、机器人标记、不支持类型 |

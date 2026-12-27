@@ -19,9 +19,13 @@ npm run switch-my-dafeiyu-api
 3. **按服务商自动适配请求头**：OpenAI/DeepSeek 等用 `Authorization: Bearer <Key>`；Azure 用 `api-key: <Key>`（不拼 Bearer）；OpenRouter 自动附带 `HTTP-Referer` / `X-Title`；仅 OpenCode 发送 `x-opencode-session` 会话头。脚本会打印将要发送的请求头方案（Key 始终脱敏）。
 4. 输入 API Key：终端中输入**不回显**，也不会写入日志或命令行参数；同服务商重配时可直接回车沿用旧 Key。
 5. 写入 `.env`（保留其它配置、注释与换行风格）后，立即用新配置真实请求一次 `chat/completions` 测试可行性。
-6. **测试失败自动回滚**：恢复切换前的 `.env`（字节级，含原 OpenCode API 配置），打印失败原因与排查提示并以非零码退出；测试通过才保留新配置，重启机器人后生效。
+6. **测试失败自动回滚**：恢复切换前的 `.env`（字节级，含原 OpenCode API 配置），打印失败原因与排查提示并以非零码退出。
+7. **API 测试通过后自动重启机器人**：识别当前运行的机器人进程（支持旧版相对路径启动的 `node src/index.js` 与新版绝对路径启动），结束旧进程，后台启动新进程并等待 QQ 网关真正 `READY`（读取 `data/bot-status.json`，兼容 `[qq] 已就绪（READY）` 日志）；新配置立即生效。
+8. **重启失败也会回滚**：若新进程提前退出或等待 READY 超时，会清理新进程、恢复原 `.env`；若切换前机器人在运行，则用原配置重新启动并等待 READY，最后以非零码退出。成功时显示新 PID、替换的旧 PID 与 READY 状态。
 
-可选高级参数：`--provider <编号/ID>`、`--base-url <URL>`、`--model <名称>`、`--dotenv <路径>`（`--help` 查看）。脚本只会修改 `.env` 的模型配置相关键；切换服务商/地址/主模型时会一并清空 `OPENCODE_JUDGE_MODEL` / `OPENCODE_SUMMARY_MODEL`，避免沿用旧服务商的模型名。
+只想更新配置不自动重启（例如稍后手动启动）可加 `--no-restart`；用 `--dotenv` 操作非项目根目录的配置文件时也不会自动重启机器人。
+
+可选高级参数：`--provider <编号/ID>`、`--base-url <URL>`、`--model <名称>`、`--dotenv <路径>`、`--no-restart`（`--help` 查看）。脚本只会修改 `.env` 的模型配置相关键；切换服务商/地址/主模型时会一并清空 `OPENCODE_JUDGE_MODEL` / `OPENCODE_SUMMARY_MODEL`，避免沿用旧服务商的模型名。
 
 ## 1. 获取 Key
 

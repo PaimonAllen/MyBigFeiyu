@@ -3,7 +3,7 @@
 一只住在 QQ 里的「大肥鱼」：**QQ 官方 Bot API + OpenAI 兼容模型 API（默认 OpenCode，可切 OpenAI 等，自备 Key）+ 大肥鱼人设**。
 
 - ✅ 只走 **QQ 官方开放平台**接口（`@tencent-connect/qqbot-nodejs` 官方 SDK），**不登录个人 QQ、不使用 NapCat / SnowLuma 等非官方协议端**
-- ✅ 模型走**任意 OpenAI 兼容接口**（默认 OpenCode，支持 OpenAI、OpenRouter、DeepSeek、Gemini、Azure OpenAI 等预设及自定义网关；`npm run switch-my-dafeiyu-api` 交互切换、自动适配请求头、测试失败自动回滚），API Key 与 QQ 凭证都只放在本机 `.env`
+- ✅ 模型走**任意 OpenAI 兼容接口**（默认 OpenCode，支持 OpenAI、OpenRouter、DeepSeek、Gemini、Azure OpenAI 等预设及自定义网关；`npm run switch-my-dafeiyu-api` 交互切换、自动适配请求头、自动重启机器人并等待网关 READY，测试失败自动回滚），API Key 与 QQ 凭证都只放在本机 `.env`
 - ✅ 自带改编自 MIT 开源人设的「大肥鱼」人格、分场景的会话记忆与自动摘要
 - ✅ 支持群聊被 @ / 叫名字回复；可选 **不 @ 自动接话**（random 概率 / llm 先判断再插话）
 - ✅ 零额外中间件：不需要 AstrBot、不需要 DeepSeek Harness，只要 Node.js ≥ 20
@@ -18,7 +18,7 @@
 | 能力 | 说明 |
 |---|---|
 | QQ 官方通道 | WebSocket（默认，本机即可无需公网）或 Webhook；SDK 负责 access_token、心跳、断线重连、事件去重 |
-| 模型 | OpenCode Zen / Go / Console inference、OpenAI 官方或任意 OpenAI 兼容 `/chat/completions` 网关；默认 `deepseek-v4.1-flash`，可改任意模型。`npm run switch-my-dafeiyu-api` 交互选择服务商（内置 OpenAI/OpenCode/OpenRouter/DeepSeek/Gemini/通义/智谱/Azure/自定义等预设），自动适配认证请求头与附加头（如 OpenAI Bearer、Azure `api-key`、OpenRouter 归属头），输入 Key 后真实调用一次测试，失败自动回滚原 `.env` |
+| 模型 | OpenCode Zen / Go / Console inference、OpenAI 官方或任意 OpenAI 兼容 `/chat/completions` 网关；默认 `deepseek-v4.1-flash`，可改任意模型。`npm run switch-my-dafeiyu-api` 交互选择服务商（内置 OpenAI/OpenCode/OpenRouter/DeepSeek/Gemini/通义/智谱/Azure/自定义等预设），自动适配认证请求头与附加头（如 OpenAI Bearer、Azure `api-key`、OpenRouter 归属头），输入 Key 后真实调用一次测试，测试通过自动重启机器人并等待 QQ 网关 READY；API 测试或重启失败都会自动回滚原 `.env` 并恢复原配置机器人 |
 | 人设 | 默认 `bot/persona/dafeiyu.md` 蓝色大肥鱼「鱼鱼」；内置可选 `bot/persona/hachimi.md`「哈基米（Gemini 拟人态 · 紫猫猫娘）」与 `bot/persona/niren.md`「拟人（群友口吻）」等，`bot/persona/` 下新增 `*.md` 会自动成为可切换人设；`/修改人设`（别名 `/切换人设`）支持**按群分别切换**：私聊切换全局默认并同步默认表情包/本地头像，群内切换只写入本群会话的 `personaId`（`/切换人设 跟随全局` 清除本群覆盖）；「拟人」模式按每个群每小时学习的群友说话风格画像（`speechStyle`）模仿本群口吻，不串群；系统提示会锁定当前人设并保留人设间隔离，不清空记忆 |
 | 头像与角色素材 | `bot/assets/avatar.png`（640×640 可爱大肥鱼头像）；`bot/assets/personas/hachimi/avatar.png`（640×640 哈基米紫猫猫娘头像）；`bot/assets/big-blue-fish/` 常服/冬装立绘、图标、预览图、动作清单；**社区现成开源 Blender 3D 模型** `bot/assets/big-blue-fish/3d/LittleWhale_V39.blend`（AconHol/little-whale-3d V39：1,706 个可编辑网格、约 114 万面、159 根骨骼、24 个 NPR 材质、16 条动作、女仆装+冬装双季节换装；需 **Blender 5.2 LTS**，约 79.4MB 已 gitignore，运行 `node scripts/fetch-little-whale-3d.mjs` 下载校验；**CC BY-NC-SA 4.0 仅限非商业**，详见 [`bot/assets/big-blue-fish/3d/README.md`](bot/assets/big-blue-fish/3d/README.md)）；完整 440 段 WebM 动作约 943MB，按需用脚本下载 |
 | 大肥鱼表情包 | 本地收集 **322 张**大肥鱼 GIF 表情（286 张单人 + 36 张与 GPT娘双人，约 388MB，由 `node scripts/fetch-nekowhale-stickers.mjs` 下载，不随 Git 提交）；带情绪/标签/场景知识库，模型回复时可自动配一张合适的表情包（通过 QQ 官方富媒体图片消息发送） |
@@ -111,7 +111,8 @@ npm run doctor
 npm run doctor -- --online
 
 # 4. （可选）交互式切换模型服务商：选服务商 → 自动适配请求头 → 输入 Key（不回显）
-#    → 写入 .env → 真实测试可行性；测试失败会自动回滚到切换前的配置（如 OpenCode）
+#    → 写入 .env → 真实测试可行性 → 自动重启机器人并等待 QQ 网关 READY
+#    测试或重启失败会自动回滚到切换前的配置（如 OpenCode）并重启原机器人
 npm run switch-my-dafeiyu-api
 
 # 5. 在终端里先体验大肥鱼人设（只需要模型 API 配置，不需要 QQ 凭证）
@@ -131,7 +132,7 @@ npm start
 
 `OPENCODE_BASE_URL` 默认 `https://opencode.ai/zen/v1`（OpenCode Zen）。**Go 套餐**填 `https://opencode.ai/inference/go/openai/v1`；Console 新推理端点可试 `https://opencode.ai/inference/openai/v1`。`OPENCODE_MODEL` 填原始模型 ID（如 `deepseek-v4.1-flash`，不要带 `opencode-go/` 前缀），以你的控制台/模型列表为准（`npm run doctor -- --models` 可列出）。
 
-要改用 **OpenAI 或其他服务商**：直接运行 `npm run switch-my-dafeiyu-api`，按菜单选择服务商（如 `OpenAI 官方` 或 `自定义 OpenAI 兼容网关`）、确认 Base URL/模型名、输入 API Key（终端不回显）。脚本会按服务商自动写入 `OPENCODE_PROVIDER`、认证头/方案（如 OpenAI `Authorization: Bearer`，Azure `api-key` 原始 Key）、附加头和会话头到 `.env`，并真实请求一次验证可行性；**测试失败会自动恢复切换前的 `.env`**。配置成功后重启机器人生效。兼容旧配置，变量名沿用 `OPENCODE_*` 前缀（`OPENCODE_API_KEY` 即当前服务商的 Key）。
+要改用 **OpenAI 或其他服务商**：直接运行 `npm run switch-my-dafeiyu-api`，按菜单选择服务商（如 `OpenAI 官方` 或 `自定义 OpenAI 兼容网关`）、确认 Base URL/模型名、输入 API Key（终端不回显）。脚本会按服务商自动写入 `OPENCODE_PROVIDER`、认证头/方案（如 OpenAI `Authorization: Bearer`，Azure `api-key` 原始 Key）、附加头和会话头到 `.env`，并真实请求一次验证可行性；通过后**自动结束旧机器人进程、后台重启并等待新进程 QQ 网关 READY**，新配置立即生效。**API 测试或机器人重启失败都会自动恢复切换前的 `.env`；若旧机器人原本在运行，还会用原配置重新启动**。只想改配置不想重启可加 `--no-restart`。兼容旧配置，变量名沿用 `OPENCODE_*` 前缀（`OPENCODE_API_KEY` 即当前服务商的 Key）。
 
 ### 首次接入 QQ（白名单是默认关闭的，需要按 `/id` 配置）
 
@@ -291,7 +292,7 @@ npm run analyze-memory -- --hours 1
 | 现象 | 排查 |
 |---|---|
 | `npm start` 提示缺少配置 | 看 `npm run doctor`；确认 `.env` 在仓库根目录且已填 `QQ_APP_ID` / `QQ_APP_SECRET` / `OPENCODE_API_KEY` |
-| 想切换模型服务商（如改用 OpenAI） | 运行 `npm run switch-my-dafeiyu-api`，按提示选择服务商并输入 API Key；脚本会适配请求头、写入 `.env` 并真实测试，失败自动回滚原配置，成功后重启机器人生效。详见 [docs/OpenCode配置.md](docs/OpenCode配置.md) |
+| 想切换模型服务商（如改用 OpenAI） | 运行 `npm run switch-my-dafeiyu-api`，按提示选择服务商并输入 API Key；脚本会适配请求头、写入 `.env`、真实测试 API、自动重启机器人并等待网关 READY；失败自动回滚并恢复原配置机器人。`--no-restart` 可跳过自动重启。详见 [docs/OpenCode配置.md](docs/OpenCode配置.md) |
 | 模型 401 | `OPENCODE_API_KEY` 与当前 `OPENCODE_PROVIDER` 不匹配/无效/过期/多了空格；重跑 `npm run switch-my-dafeiyu-api` 或 `npm run doctor -- --online` |
 | 模型 404 | `OPENCODE_BASE_URL` 或 `OPENCODE_MODEL` 不匹配；试 `--models` 或换 `zen/v1`、`inference/go/openai/v1`、`https://api.openai.com/v1` |
 | 模型 429 | 限流或余额不足，稍后再试/检查控制台 |
@@ -324,8 +325,10 @@ npm run analyze-memory -- --hours 1
 ```
 MyBigFeiyu/
 ├── src/
-│   ├── index.js                 启动入口（加载 .env → 体检 → 连接 QQ 网关）
+│   ├── index.js                 启动入口（加载 .env → 体检 → 连接 QQ 网关；READY 后写 data/bot-status.json）
 │   ├── app.js                   依赖装配（配置 / 日志 / 模型 / 记忆 / Brain）
+│   ├── bot-status.js            机器人运行状态文件（PID/READY/服务商，非敏感；供切换脚本确认网关就绪）
+│   ├── bot-restart.js           自动重启机器人：识别旧进程、结束、后台启动、等待 READY、失败清理新进程
 │   ├── config.js                .env 解析、配置默认值与校验
 │   ├── logger.js                分级日志 + 密钥脱敏
 │   ├── persona.js               人设预设读取/切换（frontmatter/aliases/默认表情/头像 + 热加载）
@@ -354,7 +357,7 @@ MyBigFeiyu/
 │   └── util/                    文本清洗、分片、会话锁
 ├── scripts/
 │   ├── doctor.js                配置体检 + 在线测试（--online / --models；显示服务商与请求头适配）
-│   ├── switch-my-dafeiyu-api.mjs  交互式切换模型服务商（npm run switch-my-dafeiyu-api；自动适配请求头、隐藏输入 Key、测试失败自动回滚）
+│   ├── switch-my-dafeiyu-api.mjs  交互式切换模型服务商（npm run switch-my-dafeiyu-api；自动适配请求头、隐藏输入 Key、测试失败自动回滚、成功后自动重启机器人并等待 READY，重启失败回滚并恢复原机器人）
 │   ├── chat-cli.js              本地终端对话（npm run chat）
 │   ├── analyze-memory.js        手动立即分析最近 N 小时聊天归档（npm run analyze-memory）
 │   ├── setup-voice.ps1          安装 /唱歌 Python 推理环境（runtime/voice-venv，含 scikit-learn）与基础模型

@@ -20,9 +20,19 @@ import {
 } from '../src/llm/provider-switch.js';
 import {
   ROOT_DIR,
+  loadConfig,
   maskSecret,
   parseEnvText,
 } from '../src/config.js';
+import { restartBot } from '../src/bot-restart.js';
+
+const RESTART_TIMEOUT_MS = 45000;
+
+function samePath(a, b) {
+  const left = path.resolve(a);
+  const right = path.resolve(b);
+  return process.platform === 'win32' ? left.toLowerCase() === right.toLowerCase() : left === right;
+}
 
 function printHelp() {
   console.log(`MyBigFeiyu 模型服务商交互式切换
@@ -37,12 +47,14 @@ function printHelp() {
   3. 交互输入 API Key（终端不回显，不写入日志或命令行参数）
   4. 写入 .env 并真实请求一次 /chat/completions 测试可行性
   5. 测试失败自动回滚到切换前的 .env 与 API 配置
+  6. 自动重启机器人并等待 QQ 网关 READY；重启失败会回滚 .env 并重启原配置
 
 选项：
   --provider <编号/ID>   跳过服务商菜单（如 openai、opencode、custom）
   --base-url <URL>       直接指定 Base URL（跳过该提示）
   --model <名称>         直接指定模型 ID（跳过该提示）
   --dotenv <路径>        操作指定 .env 文件（默认项目根目录 .env）
+  --no-restart           只切换配置，不自动重启机器人
   -h, --help             显示本帮助`);
 }
 
@@ -52,11 +64,13 @@ function parseArgs(argv) {
     provider: '',
     baseUrl: '',
     model: '',
+    noRestart: false,
     help: false,
   };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === '--help' || arg === '-h') opts.help = true;
+    else if (arg === '--no-restart') opts.noRestart = true;
     else if (arg === '--provider') opts.provider = String(argv[++i] ?? '').trim();
     else if (arg === '--base-url') opts.baseUrl = String(argv[++i] ?? '').trim();
     else if (arg === '--model') opts.model = String(argv[++i] ?? '').trim();
@@ -556,14 +570,99 @@ async function main() {
       rootDir: ROOT_DIR,
       snapshot,
     });
-    switching = false;
     const test = result.testResult || {};
     const reply = test.text ? `「${test.text.slice(0, 40)}」` : '（工具调用）';
     console.log(
       `\n✅ 可行性测试通过（${test.latencyMs ?? '?'}ms，返回${reply}，模型 ${test.model || updates.OPENCODE_MODEL}）`,
     );
-    console.log(`✅ 已切换 MyBigFeiyu 到「${preset.label}」并更新 ${envPath}`);
-    console.log('   重启正在运行的机器人后生效（如 npm start 或你的后台进程）。');
+
+    const projectEnvPath = path.join(ROOT_DIR, '.env');
+    const autoRestart = !opts.noRestart && samePath(envPath, projectEnvPath);
+    if (!autoRestart) {
+      switching = false;
+      console.log(`✅ 已切换 MyBigFeiyu 到「${preset.label}」并更新 ${envPath}`);
+      if (opts.noRestart) {
+        console.log('   已跳过自动重启（--no-restart）；需要时请手动重启机器人。');
+      } else {
+        console.log('   当前操作的 .env 不是项目根目录配置，未自动重启机器人。');
+      }
+      return;
+    }
+
+    console.log('\n正在自动重启机器人并等待 QQ 网关就绪…');
+    let restarted = null;
+    let restartError = null;
+    try {
+      restarted = await restartBot({
+        rootDir: ROOT_DIR,
+        dataDir: result.config.dataDir,
+        timeoutMs: RESTART_TIMEOUT_MS,
+      });
+    } catch (err) {
+      restartError = err;
+    }
+
+    if (!restartError) {
+      switching = false;
+      const replaceNote = restarted.restarted
+        ? `替换旧进程 ${restarted.previousPids.join(', ')}`
+        : '此前未运行';
+      console.log(`✅ 已自动重启机器人（PID ${restarted.pid}，网关已 READY，${replaceNote}）`);
+      console.log(`✅ 已切换 MyBigFeiyu 到「${preset.label}」并更新 ${envPath}`);
+      console.log('   新配置已生效。');
+      return;
+    }
+
+    switching = false;
+    let restartMessage = String(restartError?.message || restartError);
+    for (const secret of [activeSecret, currentKey]) {
+      if (secret) restartMessage = redactSecret(restartMessage, secret);
+    }
+    console.error(`\n❌ 机器人重启未完成：${restartMessage}`);
+    let restored = false;
+    try {
+      restoreEnvSnapshot(envPath, snapshot);
+      restored = true;
+    } catch (restoreErr) {
+      let restoreMessage = String(restoreErr?.message || restoreErr);
+      for (const secret of [activeSecret, currentKey]) {
+        if (secret) restoreMessage = redactSecret(restoreMessage, secret);
+      }
+      console.error(`⚠ 恢复原 .env 失败：${restoreMessage}`);
+    }
+    if (restored) {
+      console.error(
+        `↩ 已自动回滚 ${envPath} 到切换前的配置（${currentProvider.label} / ${currentBase || '默认地址'} / ${currentModel || '默认模型'}）。`,
+      );
+    }
+    const oldConfig = snapshot.existed
+      ? loadConfig({ env: parseEnvText(snapshot.raw ?? ''), rootDir: ROOT_DIR })
+      : null;
+    if (restartError?.wasRunning && restored && oldConfig) {
+      console.error('   正在用原配置重新启动机器人…');
+      try {
+        const oldRestart = await restartBot({
+          rootDir: ROOT_DIR,
+          dataDir: oldConfig.dataDir,
+          timeoutMs: RESTART_TIMEOUT_MS,
+        });
+        console.error(`↩ 已用原配置重启机器人（PID ${oldRestart.pid}，网关已 READY）。`);
+      } catch (oldErr) {
+        let oldMessage = String(oldErr?.message || oldErr);
+        for (const secret of [activeSecret, currentKey]) {
+          if (secret) oldMessage = redactSecret(oldMessage, secret);
+        }
+        console.error(`⚠ 用原配置重启机器人也未就绪：${oldMessage}`);
+      }
+    } else if (restartError?.wasRunning && !restored) {
+      console.error('⚠ 旧机器人已停止，且 .env 未恢复，请手动检查后重启。');
+    } else if (restartError?.stage === 'detect') {
+      console.error('   未能检测当前机器人进程，原进程可能仍在运行；请手动确认后再重启。');
+    } else if (!restartError?.wasRunning) {
+      console.error('   切换前没有运行中的机器人，无需恢复旧进程。');
+    }
+    process.exitCode = 1;
+    return;
   } catch (err) {
     switching = false;
     let message = String(err?.message || err);
