@@ -310,7 +310,7 @@ test('switchLlmProviderConfig 成功保留无关配置；失败自动回滚并�
   assert.equal(fs.existsSync(missingEnvPath), false);
 });
 
-test('scripts/switch-llm-provider.mjs 端到端：切换 OpenAI 兼容接口并在失败时自动回滚', async () => {
+test('scripts/switch-my-dafeiyu-api.mjs 端到端：切换 OpenAI 兼容接口并在失败时自动回滚', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mbf-switch-cli-'));
   const envPath = path.join(dir, '.env');
   const original = [
@@ -359,7 +359,7 @@ test('scripts/switch-llm-provider.mjs 端到端：切换 OpenAI 兼容接口并�
 
   const runCli = (args, input) =>
     new Promise((resolve, reject) => {
-      const child = spawn(process.execPath, ['scripts/switch-llm-provider.mjs', ...args], {
+      const child = spawn(process.execPath, ['scripts/switch-my-dafeiyu-api.mjs', ...args], {
         cwd: ROOT,
         env: { ...process.env },
         stdio: ['pipe', 'pipe', 'pipe'],
@@ -443,7 +443,7 @@ test('scripts/switch-llm-provider.mjs 端到端：切换 OpenAI 兼容接口并�
   }
 });
 
-test('scripts/switch-llm-provider.mjs 自定义网关交互：自定义认证头/原始 Key/附加头/不发送会话头', async () => {
+test('scripts/switch-my-dafeiyu-api.mjs 自定义网关交互：自定义认证头/原始 Key/附加头/不发送会话头', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mbf-switch-custom-'));
   const envPath = path.join(dir, '.env');
   let received = null;
@@ -478,7 +478,7 @@ test('scripts/switch-llm-provider.mjs 自定义网关交互：自定义认证头
   ].join('\n');
   try {
     const result = await new Promise((resolve, reject) => {
-      const child = spawn(process.execPath, ['scripts/switch-llm-provider.mjs', '--dotenv', envPath], {
+      const child = spawn(process.execPath, ['scripts/switch-my-dafeiyu-api.mjs', '--dotenv', envPath], {
         cwd: ROOT,
         env: { ...process.env },
         stdio: ['pipe', 'pipe', 'pipe'],

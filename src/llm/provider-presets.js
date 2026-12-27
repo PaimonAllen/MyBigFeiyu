@@ -1,4 +1,4 @@
-// 大模型厂商预设：供 scripts/switch-llm-provider.mjs 选择厂商、适配请求头与生成 .env 配置。
+// 大模型厂商预设：供 scripts/switch-my-dafeiyu-api.mjs 选择厂商、适配请求头与生成 .env 配置。
 // 所有厂商走 OpenAI 兼容的 /chat/completions 协议；差异集中在 base URL、认证请求头/方案和附加头。
 
 export const LLM_PROVIDER_PRESETS = Object.freeze([

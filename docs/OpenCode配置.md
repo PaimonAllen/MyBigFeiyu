@@ -9,7 +9,7 @@ MyBigFeiyu 通过 **OpenAI 兼容的 `/chat/completions`** 调用模型，默认
 ## 0. 交互式切换服务商（推荐；改用 OpenAI 等）
 
 ```powershell
-npm run switch-llm
+npm run switch-my-dafeiyu-api
 ```
 
 脚本流程：
@@ -47,11 +47,11 @@ Key 只应保存在本机 `.env`；不要贴到 QQ、聊天群、Issue 或截图
 | 其它 OpenAI 兼容网关 | 例如 `https://api.example.com/v1` | `.../v1/chat/completions` |
 
 > 说明：不同套餐/Key 对应的网关不同（Go 走 `/inference/go/...`，按量 Zen 走 `/zen/v1` 或 `/inference/openai/v1`）。
-> 如果 `doctor` 返回 404，先换下表中另一条地址并配合 `--models` 验证；返回 401 则是 Key 不对或没有该套餐权限，换地址无效。改用其它服务商直接运行 `npm run switch-llm`，无需手动改这些字段。
+> 如果 `doctor` 返回 404，先换下表中另一条地址并配合 `--models` 验证；返回 401 则是 Key 不对或没有该套餐权限，换地址无效。改用其它服务商直接运行 `npm run switch-my-dafeiyu-api`，无需手动改这些字段。
 
 ### 请求头适配（通常不用手改）
 
-程序根据 `OPENCODE_PROVIDER` 预设自动决定请求头；`npm run switch-llm` 会把对应值显式写入 `.env`，也可手动覆盖：
+程序根据 `OPENCODE_PROVIDER` 预设自动决定请求头；`npm run switch-my-dafeiyu-api` 会把对应值显式写入 `.env`，也可手动覆盖：
 
 | 变量 | 说明 |
 |---|---|
@@ -156,7 +156,7 @@ npm run doctor -- --online
 npm run doctor -- --models
 
 # 交互式切换服务商（写入 .env → 测试 → 失败自动回滚）
-npm run switch-llm
+npm run switch-my-dafeiyu-api
 
 # 在终端里直接用大肥鱼人设聊天（不连接 QQ，不需要 QQ 凭证；会话存在 data/sessions）
 npm run chat

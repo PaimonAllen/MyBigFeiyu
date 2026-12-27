@@ -243,7 +243,7 @@ async function main() {
           console.log('       排查：确认 OPENCODE_API_KEY 属于当前服务商且未过期、无多余空格（可在 .env 的 OPENCODE_PROVIDER 查看服务商）。');
         } else if (err?.status === 404 || err?.code === 'NOT_FOUND') {
           console.log('       排查：检查 OPENCODE_BASE_URL 和 OPENCODE_MODEL 是否与服务商控制台一致；OpenCode 地址：Zen https://opencode.ai/zen/v1；Go https://opencode.ai/inference/go/openai/v1；OpenAI https://api.openai.com/v1。');
-          console.log('       可运行 `npm run doctor -- --models` 查看该地址返回的模型列表，或 `npm run switch-llm` 重新切换服务商。');
+          console.log('       可运行 `npm run doctor -- --models` 查看该地址返回的模型列表，或 `npm run switch-my-dafeiyu-api` 重新切换服务商。');
         } else if (err?.status === 429 || err?.code === 'RATE_LIMIT') {
           console.log('       排查：限流或额度不足，稍后再试或到服务商控制台检查余额。');
         } else if (err?.code === 'NETWORK' || err?.code === 'TIMEOUT') {
@@ -259,7 +259,7 @@ async function main() {
       warn('QQ 凭证在线校验', `跳过（缺少 ${missingQq.join(', ')}）`);
     }
   } else {
-    console.log('\n提示：加 `--online` 可真实测试模型对话与 QQ AppID/AppSecret；`--models` 可列出可用模型；`npm run switch-llm` 可交互切换服务商（失败自动回滚）。');
+    console.log('\n提示：加 `--online` 可真实测试模型对话与 QQ AppID/AppSecret；`--models` 可列出可用模型；`npm run switch-my-dafeiyu-api` 可交互切换服务商（失败自动回滚）。');
   }
 
   console.log('');

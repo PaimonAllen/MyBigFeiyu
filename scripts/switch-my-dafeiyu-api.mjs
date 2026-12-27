@@ -28,8 +28,8 @@ function printHelp() {
   console.log(`MyBigFeiyu 模型服务商交互式切换
 
 用法：
-  npm run switch-llm
-  node scripts/switch-llm-provider.mjs [选项]
+  npm run switch-my-dafeiyu-api
+  node scripts/switch-my-dafeiyu-api.mjs [选项]
 
 流程：
   1. 选择服务商（OpenAI / OpenCode / OpenRouter / 自定义 OpenAI 兼容网关等）

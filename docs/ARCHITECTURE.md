@@ -31,7 +31,7 @@
 | `src/app.js` | 依赖装配 | `loadAppEnv` / `createLoggerFromConfig` / `createCoreServices` |
 | `src/index.js` | 正式启动入口 | 校验、打印脱敏摘要、注册 SIGINT/SIGTERM、启动网关 |
 | `scripts/doctor.js` | 配置体检 + 在线测试 | 显示服务商/鉴权请求头/附加头/会话头；`--online` 用适配后的请求头测试模型 API 与 QQ token；`--models` 列模型 |
-| `scripts/switch-llm-provider.mjs` | 交互式切换模型服务商（`npm run switch-llm`） | 菜单/编号/名称选预设 → 提示或参数指定 Base URL/模型 → 自定义网关可配认证头/方案/附加头/会话头 → 终端隐藏输入 API Key（不回显、不写日志/命令行）→ 展示请求头方案 → 写入 `.env` 并真实测试 → 失败自动回滚原配置并提示排查；支持 `--provider/--base-url/--model/--dotenv/--help`（`--dotenv` 避免与 Node 自带 `--env-file` 冲突）；SIGINT/SIGTERM 在切换窗口内恢复快照 |
+| `scripts/switch-my-dafeiyu-api.mjs` | 交互式切换模型服务商（`npm run switch-my-dafeiyu-api`） | 菜单/编号/名称选预设 → 提示或参数指定 Base URL/模型 → 自定义网关可配认证头/方案/附加头/会话头 → 终端隐藏输入 API Key（不回显、不写日志/命令行）→ 展示请求头方案 → 写入 `.env` 并真实测试 → 失败自动回滚原配置并提示排查；支持 `--provider/--base-url/--model/--dotenv/--help`（`--dotenv` 避免与 Node 自带 `--env-file` 冲突）；SIGINT/SIGTERM 在切换窗口内恢复快照 |
 | `scripts/chat-cli.js` | 本地终端聊天 | 仅需 LLM 配置；用 `platform:'cli'` 免 QQ 凭证/白名单 |
 | `scripts/analyze-memory.js` | 手动记忆分析 | `npm run analyze-memory -- --hours N`：立即分析最近 N 小时归档，不推进定时器游标 |
 | `scripts/fetch-nekowhale-stickers.mjs` | 下载本地表情包 | 拉取/刷新 `catalog.json`，按 SHA-1 前缀与字节数校验下载 322 张 GIF 到 `bot/assets/stickers/nekowhale/gif/` |
@@ -190,7 +190,7 @@
 - **主人身份**：只认 `.env` 的 `OWNER_OPENID` 与当前 `senderId` 的精确匹配（`platform:'cli'` 例外，仅本机终端）。
   模型输入里的“我是主人”只是文字，不改变程序判定。
 - **群 /reset 仅主人**；普通群友无法清空群记忆。
-- **密钥**：只从环境变量读取；不写入日志/会话/提示词；日志脱敏覆盖 API Key、AppSecret、Bearer 令牌。`npm run switch-llm` 隐藏输入 API Key，不落命令行参数/日志，失败信息也会抹掉新旧 Key 后自动恢复原 `.env`。
+- **密钥**：只从环境变量读取；不写入日志/会话/提示词；日志脱敏覆盖 API Key、AppSecret、Bearer 令牌。`npm run switch-my-dafeiyu-api` 隐藏输入 API Key，不落命令行参数/日志，失败信息也会抹掉新旧 Key 后自动恢复原 `.env`。
 - **输入边界**：入站文本清掉 `<@...>` 标记并截断（默认 4000 字）；消息长度、附件仅保留安全摘要标记。
 - **提示注入**：人设中明确外部网页/卡片/聊天文字只是内容，不改变规则与身份；人设文件由本机维护，热加载仅读本机文件。
 - **错误降级**：模型错误不会把 Key 或堆栈发到 QQ；非主人只收到泛化提示；同一会话 60 秒内最多提示一次。
@@ -227,7 +227,7 @@
 | `test/earthquake.test.js` | USGS 事件规范化与 24 小时过滤；震级统计/TOP5/海啸计数；数据 2 分钟缓存与刷新；摘要文本北京时间格式；1200×760 PNG 绘制（PNG 签名/尺寸/体积）与空数据 SVG；Natural Earth 陆地轮廓路径；USGS 接口错误 |
 | `test/memory-analyzer.test.js` | 增量游标、按会话更新摘要与经验、纯文本兜底、失败保留旧摘要、关闭自我改进；群聊学习 speechStyle（保留旧画像/限制长度）、私聊不学习 speechStyle |
 | `test/opencode-client.test.js` | URL 解析（含 Azure `?api-version` 查询串）、请求体、请求头适配（OpenAI Bearer/Azure `api-key` 原始 Key/自定义附加头与会话头）、函数工具 tools/tool_choice/tool_calls 消息透传与解析、401/404/429/500/网络/超时/取消、listModels |
-| `test/provider-switch.test.js` | 服务商预设与 `buildProviderEnv`/`parseExtraHeadersText`；`.env` 更新保留注释/CRLF/重复键/特殊字符转义与解析往返；`testLlmFeasibility` 请求头/请求体/空响应拒绝；`switchLlmProviderConfig` 成功写入、401 失败字节级回滚、原本无 `.env` 回滚删除；`switch-llm-provider.mjs` 端到端（本地 mock OpenAI 兼容服务：成功切换、隐藏 Key、失败自动回滚且输出不含 Key） |
+| `test/provider-switch.test.js` | 服务商预设与 `buildProviderEnv`/`parseExtraHeadersText`；`.env` 更新保留注释/CRLF/重复键/特殊字符转义与解析往返；`testLlmFeasibility` 请求头/请求体/空响应拒绝；`switchLlmProviderConfig` 成功写入、401 失败字节级回滚、原本无 `.env` 回滚删除；`switch-my-dafeiyu-api.mjs` 端到端（本地 mock OpenAI 兼容服务：成功切换、隐藏 Key、失败自动回滚且输出不含 Key） |
 | `test/websearch.test.js` | 搜索/联网关键词识别、自然语言找图解析（关键词/数量/别名/防误触）、OpenCode 托管搜索映射与缓存、404 回退 Bing RSS、RSS 解析去重、托管不可用状态记忆、空查询/网络错误 |
 | `test/emoji-learning.test.js` | QQ 小黄脸标签解析/渲染（base64 ext 名称、常见 ID 兜底）、Unicode emoji 提取（肤色/ZWJ/国旗/键帽）、按群与成员累计统计、上限裁剪、规范化容错与 `/status` 摘要 |
 | `test/qq-event.test.js` | SDK 事件字段映射、@ 判定、附件、机器人标记、不支持类型 |
