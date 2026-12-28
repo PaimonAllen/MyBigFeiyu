@@ -420,6 +420,43 @@ test('chat 请求参数校验与无法解析响应', async () => {
   );
 });
 
+test('chat 序列化多模态 content 数组（text + image_url + 忽略非法块）', async () => {
+  let requestBody = null;
+  const client = new OpenCodeClient({
+    apiKey: 'sk-key',
+    baseUrl: 'https://api.test/v1',
+    model: 'vision-model',
+    maxRetries: 0,
+    fetchImpl: async (_url, init) => {
+      requestBody = JSON.parse(init.body);
+      return jsonResponse({ choices: [{ message: { content: '看到了' }, finish_reason: 'stop' }] });
+    },
+  });
+  const result = await client.chat([
+    { role: 'system', content: 'sys' },
+    {
+      role: 'user',
+      content: [
+        { type: 'text', text: '看看这张图' },
+        { type: 'image_url', image_url: { url: 'data:image/jpeg;base64,AAAA' } },
+        { type: 'input_text', text: '补充' },
+        { type: 'unknown', x: 1 },
+        { type: 'image_url', image_url: { url: 'https://img.test/a.png', detail: 'high' } },
+      ],
+    },
+  ]);
+  assert.equal(result.text, '看到了');
+  assert.deepEqual(requestBody.messages[1], {
+    role: 'user',
+    content: [
+      { type: 'text', text: '看看这张图' },
+      { type: 'image_url', image_url: { url: 'data:image/jpeg;base64,AAAA' } },
+      { type: 'text', text: '补充' },
+      { type: 'image_url', image_url: { url: 'https://img.test/a.png', detail: 'high' } },
+    ],
+  });
+});
+
 test('listModels 发起 GET 并返回模型 ID 列表', async () => {
   let seen;
   const client = new OpenCodeClient({

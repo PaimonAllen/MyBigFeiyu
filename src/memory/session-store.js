@@ -35,6 +35,27 @@ function freshSession(scope, targetId) {
   };
 }
 
+function normalizeMessageImages(raw) {
+  if (!Array.isArray(raw)) return [];
+  const out = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const file = typeof item.file === 'string' ? item.file.replace(/\\/g, '/').trim() : '';
+    if (!file || file.includes('..') || file.startsWith('/') || !file.startsWith('media/images/')) continue;
+    const image = {
+      id: typeof item.id === 'string' ? item.id.slice(0, 64) : '',
+      file,
+      mime: typeof item.mime === 'string' && /^image\//i.test(item.mime) ? item.mime.slice(0, 64) : 'image/jpeg',
+      width: Number.isFinite(Number(item.width)) ? Math.max(0, Math.trunc(Number(item.width))) : 0,
+      height: Number.isFinite(Number(item.height)) ? Math.max(0, Math.trunc(Number(item.height))) : 0,
+      size: Number.isFinite(Number(item.size)) ? Math.max(0, Math.trunc(Number(item.size))) : 0,
+    };
+    if (!out.some((existing) => existing.file === image.file)) out.push(image);
+    if (out.length >= 12) break;
+  }
+  return out;
+}
+
 function normalizeSession(raw, scope, targetId) {
   const base = freshSession(scope, targetId);
   if (!raw || typeof raw !== 'object') return base;
@@ -73,12 +94,16 @@ function normalizeSession(raw, scope, targetId) {
               (m.role === 'user' || m.role === 'assistant') &&
               typeof m.content === 'string',
           )
-          .map((m) => ({
-            role: m.role,
-            content: m.content,
-            ts: Number.isFinite(m.ts) ? m.ts : 0,
-            ...(typeof m.name === 'string' ? { name: m.name } : {}),
-          }))
+          .map((m) => {
+            const images = normalizeMessageImages(m.images);
+            return {
+              role: m.role,
+              content: m.content,
+              ts: Number.isFinite(m.ts) ? m.ts : 0,
+              ...(typeof m.name === 'string' ? { name: m.name } : {}),
+              ...(images.length > 0 ? { images } : {}),
+            };
+          })
       : [],
     lastBotAt: Number.isFinite(raw.lastBotAt) ? raw.lastBotAt : 0,
     lastJudgeAt: Number.isFinite(raw.lastJudgeAt) ? raw.lastJudgeAt : 0,

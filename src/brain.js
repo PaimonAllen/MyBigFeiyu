@@ -242,6 +242,7 @@ export class BigFeiyuBrain {
     earthquake = null,
     voice = null,
     webSearch = null,
+    vision = null,
     now = () => new Date(),
     clock = () => Date.now(),
     random = Math.random,
@@ -262,6 +263,7 @@ export class BigFeiyuBrain {
     this.earthquake = earthquake;
     this.voice = voice;
     this.webSearch = webSearch;
+    this.vision = vision;
     this.now = now;
     this.clock = clock;
     this.random = random;
@@ -310,6 +312,49 @@ export class BigFeiyuBrain {
 
   formatUserContent(event, content, isOwner) {
     return `${this.identityPrefix(event, isOwner)} ${content}`;
+  }
+
+  /**
+   * 把会话历史转成模型消息；开启图片理解时，从最新消息往前挑最近 N 张图片缓存，
+   * 作为 OpenAI 兼容的 image_url 内容块附在对应 user 消息文本后（优先当前消息/引用图）。
+   */
+  prepareConversationMessages(session, { includeImages = false } = {}) {
+    const list = Array.isArray(session?.messages) ? session.messages : [];
+    const configuredMax = Number(this.config.vision?.maxContextImages);
+    const maxImages = Number.isFinite(configuredMax) ? Math.max(0, Math.min(16, Math.trunc(configuredMax))) : 4;
+    const partsByIndex = new Map();
+    let remaining = includeImages && this.vision && maxImages > 0 ? maxImages : 0;
+    if (remaining > 0) {
+      for (let i = list.length - 1; i >= 0 && remaining > 0; i -= 1) {
+        const message = list[i];
+        if (message.role !== 'user' || !Array.isArray(message.images) || message.images.length === 0) continue;
+        const parts = [];
+        for (const ref of message.images) {
+          if (remaining <= 0) break;
+          let part = null;
+          try {
+            part = this.vision.toImagePart(ref);
+          } catch (err) {
+            this.logger?.warn?.(`[vision] 读取缓存图片失败：${err?.message || err}`);
+          }
+          if (!part) continue;
+          parts.push(part);
+          remaining -= 1;
+        }
+        if (parts.length > 0) partsByIndex.set(i, parts);
+      }
+    }
+    let imageCount = 0;
+    const messages = list.map((message, index) => {
+      const parts = partsByIndex.get(index);
+      if (!parts || parts.length === 0) return { role: message.role, content: message.content };
+      imageCount += parts.length;
+      return {
+        role: message.role,
+        content: [{ type: 'text', text: message.content }, ...parts],
+      };
+    });
+    return { messages, imageCount };
   }
 
   async archiveRecord(record) {
@@ -410,8 +455,9 @@ export class BigFeiyuBrain {
    * 模型先思考并调用 web_search（可多次）→ 程序实际联网搜索 → 把结果作为 tool 消息回传 →
    * 模型继续思考/再搜索 → 超过轮数/次数后，用干净上下文基于已检索结果强制生成最终回答。
    */
-  async chatWithWebSearch({ messages, signal, sessionId }) {
+  async chatWithWebSearch({ messages, signal, sessionId, model = '' }) {
     const cfg = this.config.webSearch || {};
+    const modelOption = model ? { model } : {};
     const maxRounds = Math.max(1, Number(cfg.maxRounds) || 4);
     const maxCalls = Math.max(1, Number(cfg.maxCalls) || 4);
     const maxResults = Math.max(1, Number(cfg.maxResults) || 5);
@@ -431,6 +477,7 @@ export class BigFeiyuBrain {
         sessionId,
         maxTokens,
         timeoutMs,
+        ...modelOption,
         tools: [WEB_SEARCH_TOOL],
         toolChoice: 'auto',
       });
@@ -560,6 +607,7 @@ export class BigFeiyuBrain {
       sessionId,
       maxTokens,
       timeoutMs,
+      ...modelOption,
     });
     return {
       result: { ...finalResult, text: stripToolMarkup(finalResult?.text || '') },
@@ -847,7 +895,17 @@ export class BigFeiyuBrain {
     };
   }
 
-  buildSystemPrompt({ persona, session, event, isOwner, trigger, webSearchEnabled = false }) {
+  buildSystemPrompt({
+    persona,
+    session,
+    event,
+    isOwner,
+    trigger,
+    webSearchEnabled = false,
+    visionEnabled = false,
+    visionImagesAttached = false,
+    visionImagesUnavailable = false,
+  }) {
     const scope = event.scope;
     const mimicGroup = String(persona.meta?.style_mode || '').trim() === 'mimic_group';
     const sessionKind =
@@ -861,6 +919,14 @@ export class BigFeiyuBrain {
       }[trigger] || '收到消息';
 
     const selfName = typeof persona.meta?.self_name === 'string' ? persona.meta.self_name.trim() : '';
+    const hasVisionInput = Boolean(visionEnabled && visionImagesAttached && !visionImagesUnavailable);
+    const imageMarkerNote = hasVisionInput
+      ? '[图片] 是图片占位标记：程序已把能读取的图片作为真实图片块附在对应消息的文本后面，你可以直接查看图片画面并据此回答（引用消息和最近群聊上下文里的图片也可能一起附上）；[语音：…] 是平台语音转写（听不到原声）；[文件：…] 等是其它附件标记'
+      : visionImagesUnavailable
+        ? '[图片] 只是文字占位标记：本轮图片未能传给当前模型（接口不支持图片输入），不要假装看过图片；[语音：…] 是平台语音转写（听不到原声）；[文件：…] 等是附件标记'
+        : visionEnabled
+          ? '[图片] 是图片占位标记：只有消息实际附带图片块时你才能看到画面，只有文字标记时不要假装看过图片；[语音：…] 是平台语音转写（听不到原声）；[文件：…] 等是附件标记'
+          : '[图片]/[语音：…]/[文件：…] 等是附件的文字标记（你看不到图片画面，也听不到原声）';
     const lines = [
       persona.body,
       '',
@@ -868,10 +934,10 @@ export class BigFeiyuBrain {
       `- 当前人设锁定：你是「${persona.name}」${selfName ? `，自称「${selfName}」` : ''}。请始终按当前人设的身份、口吻和自称回复；记忆摘要或历史聊天里出现的其他自称、旧人设或旧套组痕迹只属于过去，不要沿用，也不要在当前人设下混用其它套组的表情包（除非用户明确点名要某套组表情）。`,
       `- 当前时间：${formatShanghaiTime(this.now())}（北京时间）`,
       `- 接入方式：QQ 官方机器人 API${this.stickersAvailable() ? '（文字 + 本地 GIF 表情包）' : '（纯文本会话）'}；当前会话：${sessionKind}`,
-      `- 对话模型：${this.config.llm.model}；你看到的是 openid 身份，不知道对方 QQ 号`,
+      `- 对话模型：${this.config.llm.model}${this.config.vision?.enabled && this.config.vision?.model ? `（图片理解可切换模型 ${this.config.vision.model}）` : ''}；你看到的是 openid 身份，不知道对方 QQ 号`,
       isOwner ? '- 身份：程序已确认当前说话者是主人。' : '- 身份：当前说话者是朋友/群友，不是已确认的主人。',
       `- 本轮触发：${triggerText}`,
-      '- 消息前缀说明：群聊里 [群友 昵称]/[管理员 昵称]/[群主 昵称]/[主人 昵称]/[主人·群主 昵称] 表示说话人身份和群昵称；[引用的消息：…] 是对方引用/回复的消息原文；[图片]/[语音：…]/[文件：…] 等是附件的文字标记（你看不到图片画面，也听不到原声）。',
+      `- 消息前缀说明：群聊里 [群友 昵称]/[管理员 昵称]/[群主 昵称]/[主人 昵称]/[主人·群主 昵称] 表示说话人身份和群昵称；[引用的消息：…] 是对方引用/回复的消息原文；${imageMarkerNote}。`,
     ];
     if (trigger === 'auto') {
       lines.push(
@@ -887,15 +953,45 @@ export class BigFeiyuBrain {
       );
     }
     const defaultPack = this.defaultStickerPackFor(persona);
-    const searchAbility = webSearchEnabled
-      ? '本轮已通过程序开启联网搜索工具 web_search（见上方联网搜索说明）；但仍不能直接查看图片/视频、发送语音或操作设备等工具'
-      : '不能自己直接调用联网搜索、查看图片/视频、发送语音或操作设备等工具';
-    lines.push(
-      this.stickersAvailable()
-        ? `- 你的实际能力：可以收发文字消息，也能通过程序发送本地表情包（蓝色大肥鱼、哈基米/Gemini猫猫娘、奶龙/奶蛙、维维/张维为VV、GPT娘、电棍、超时空辉夜姬、瑞了么等 GIF/梗图），靠对话与下方记忆思考。${searchAbility}（/天气、/今日新闻、/今日核爆、/图图、/地震速报${this.config.voice?.enabled && this.voice ? '、/唱歌 歌名 或 /唱歌全曲 歌名（程序生成并发送大肥鱼翻唱语音）、/音色（查看或切换唱歌音色）' : ''} 等指令由程序联网查询或合成后返回）；不要声称做了这些事，也不要假装自己画了表情包、发了别的图片或凭空发了语音。`
-        : `- 你的实际能力：只能收发纯文本消息（可使用普通 emoji 或颜文字），靠对话与下方记忆思考。${webSearchEnabled ? '本轮可通过 web_search 工具联网搜索（见上方联网搜索说明）；但仍没有语音、图片、QQ 空间、查看图片/视频或操作设备等工具' : '没有语音、图片、QQ 空间、可自由调用的联网搜索、查看图片/视频或操作设备等工具'}${this.config.voice?.enabled && this.voice ? '（/唱歌 歌名 或 /唱歌全曲 歌名 指令由程序生成并发送大肥鱼翻唱语音；/音色 可查看或切换唱歌音色）' : ''}；不要声称做了这些事。`,
-      `- 长期记忆摘要（程序保存，来自更早的对话；自然使用，不要逐条复述，也不要当作本轮新消息）：\n${session.summary || '（暂无）'}`,
-    );
+    if (!visionEnabled) {
+      const searchAbility = webSearchEnabled
+        ? '本轮已通过程序开启联网搜索工具 web_search（见上方联网搜索说明）；但仍不能直接查看图片/视频、发送语音或操作设备等工具'
+        : '不能自己直接调用联网搜索、查看图片/视频、发送语音或操作设备等工具';
+      lines.push(
+        this.stickersAvailable()
+          ? `- 你的实际能力：可以收发文字消息，也能通过程序发送本地表情包（蓝色大肥鱼、哈基米/Gemini猫猫娘、奶龙/奶蛙、维维/张维为VV、GPT娘、电棍、超时空辉夜姬、瑞了么等 GIF/梗图），靠对话与下方记忆思考。${searchAbility}（/天气、/今日新闻、/今日核爆、/图图、/地震速报${this.config.voice?.enabled && this.voice ? '、/唱歌 歌名 或 /唱歌全曲 歌名（程序生成并发送大肥鱼翻唱语音）、/音色（查看或切换唱歌音色）' : ''} 等指令由程序联网查询或合成后返回）；不要声称做了这些事，也不要假装自己画了表情包、发了别的图片或凭空发了语音。`
+          : `- 你的实际能力：只能收发纯文本消息（可使用普通 emoji 或颜文字），靠对话与下方记忆思考。${webSearchEnabled ? '本轮可通过 web_search 工具联网搜索（见上方联网搜索说明）；但仍没有语音、图片、QQ 空间、查看图片/视频或操作设备等工具' : '没有语音、图片、QQ 空间、可自由调用的联网搜索、查看图片/视频或操作设备等工具'}${this.config.voice?.enabled && this.voice ? '（/唱歌 歌名 或 /唱歌全曲 歌名 指令由程序生成并发送大肥鱼翻唱语音；/音色 可查看或切换唱歌音色）' : ''}；不要声称做了这些事。`,
+        `- 长期记忆摘要（程序保存，来自更早的对话；自然使用，不要逐条复述，也不要当作本轮新消息）：\n${session.summary || '（暂无）'}`,
+      );
+    } else {
+      const visionAbility = visionImagesUnavailable
+        ? '本轮图片未能传给模型（接口拒绝图片输入），只能根据文字标记和上下文回应'
+        : hasVisionInput
+          ? '程序已把本轮上下文中的图片作为真实图片块提供给你，你可以直接查看并理解图片画面'
+          : '已开启图片理解：当消息附带图片块时你可以直接查看，只有 [图片] 文字标记时不要假装看过';
+      const searchAbility = webSearchEnabled
+        ? '本轮可通过 web_search 工具联网搜索（见上方联网搜索说明）'
+        : '不能自己直接调用联网搜索';
+      const hasVoiceCommands = Boolean(this.config.voice?.enabled && this.voice);
+      if (this.stickersAvailable()) {
+        const voiceCommands = hasVoiceCommands
+          ? '、/唱歌 歌名 或 /唱歌全曲 歌名（程序生成并发送大肥鱼翻唱语音）、/音色（查看或切换唱歌音色）'
+          : '';
+        lines.push(
+          `- 你的实际能力：可以收发文字消息，${visionAbility}；也能通过程序发送本地表情包（蓝色大肥鱼、哈基米/Gemini猫猫娘、奶龙/奶蛙、维维/张维为VV、GPT娘、电棍、超时空辉夜姬、瑞了么等 GIF/梗图），靠对话与下方记忆思考。${searchAbility}，但仍不能直接查看视频/听语音原声、发送语音或操作设备（/天气、/今日新闻、/今日核爆、/图图、/地震速报${voiceCommands} 等指令由程序联网查询或合成后返回）；不要声称做了没做的事，也不要假装自己画了表情包、发了别的图片或凭空发了语音。`,
+        );
+      } else {
+        const voiceCommands = hasVoiceCommands
+          ? '；/唱歌 歌名 或 /唱歌全曲 歌名 指令由程序生成并发送大肥鱼翻唱语音，/音色 可查看或切换唱歌音色'
+          : '';
+        lines.push(
+          `- 你的实际能力：可以收发文字消息（可使用普通 emoji 或颜文字），${visionAbility}；${searchAbility}，但仍不能直接查看视频/听语音原声、发送语音、QQ 空间或操作设备${voiceCommands}；不要声称做了这些事。`,
+        );
+      }
+      lines.push(
+        `- 长期记忆摘要（程序保存，来自更早的对话；自然使用，不要逐条复述，也不要当作本轮新消息）：\n${session.summary || '（暂无）'}`,
+      );
+    }
     if (this.stickersAvailable()) {
       lines.push(
         `- 表情包：程序已加载本地 GIF 表情包，当前人设「${persona.name}」的默认表情包套组是「${defaultPack}」。想表达情绪、玩梗或互动时，在回复末尾加一个标记 [表情:关键词]，程序会按关键词从当前默认套组里挑一张真实表情包发出去，标记本身不会显示给对方。关键词可以用情绪（开心、大笑、喜欢、害羞、得意、兴奋、惊讶、疑惑、思考、无语、难过、哭、生气、害怕、疲惫、赞同、拒绝、打招呼、感谢、道歉、卖萌、搞怪、嘲讽、安慰）或场景词（摸鱼、吃瓜、贴贴、干饭、晚安、早安、加油、问号、打游戏、写代码、工作、庆祝、摸摸头）。日常闲聊、夸夸、被逗笑、撒娇、吐槽、安慰时适合顺手配一个；严肃悲伤、隐私、排错或只是很短确认时可不加；不要每句都加，一次最多一个，也不要自己描述表情画面。也可以用套组关键词切换其它表情包：①「哈基米」/Gemini猫猫娘（关键词：哈基米、hachimi、Gemini、猫娘、猫猫、紫猫）；②「大肥鱼」（大肥鱼、鱼鱼、肥鱼）；③「大肥鱼和GPT娘」双人套组（GPT娘、GPT、ChatGPT、OpenAI、白龙、双人）——聊到 GPT 相关时写 [表情:GPT娘] 或 [表情:GPT娘 比心]；④「电棍」套组（电棍、Otto、稳健棍、吉吉国王、轮椅人、红温、急眼等）——写 [表情:电棍 关键词]；⑤「超时空辉夜姬」套组（超时空辉夜姬、辉夜姬、超かぐや姫、kaguya）——写 [表情:超时空辉夜姬 关键词] 或 [表情:辉夜姬 贴贴]；⑥「奶龙」套组（奶龙、乃龙、奶蛙、小奶龙、naiwa、nailong，含大量抽象奶龙/奶蛙表情与 GIF）——聊到奶龙、奶蛙、抽象小黄龙表情包或想用奶龙整活时写 [表情:奶龙 关键词]（如 [表情:奶龙 大笑]、[表情:奶龙 无语]），只写 [表情:奶龙] 则随机来一张；⑦「维维」套组（维维、维为、张维为、张维维、VV，含 433 张张维为/VV 语录梗图）——聊到维维/VV/张维为/「这就是中国」名场面或想用维维表情包时写 [表情:维维 关键词]（如 [表情:维维 自信]、[表情:维维 震撼]、[表情:维维 迎头痛击]），只写 [表情:维维] 则随机来一张；⑧「瑞了么」套组（瑞了么、瑞了吗、瑞幸、ruileme，含 87 张瑞幸联动大眼凝视表情包）——聊到瑞幸联动/瑞了么梗或用户想要这套表情时写 [表情:瑞了么 关键词]，只写 [表情:瑞了么] 则随机来一张。普通情绪/场景关键词只会在当前默认套组「${defaultPack}」里挑，不会因为聊天里顺口提到旧人设或别的套组就换图；只有你在标记里明确写出其它套组名（如 [表情:奶龙 大笑]、[表情:电棍 急眼]、[表情:瑞了么]）才会切到对应套组。当前人设下不要主动写旧人设的套组名；用户明确点名要某套组表情时才写对应套组。`,
@@ -1084,6 +1180,9 @@ export class BigFeiyuBrain {
       `- 会话：${scopeLabel}`,
       `- 当前身份：${isOwner ? '主人' : '朋友'}`,
       `- 主模型：${this.config.llm.model}`,
+      this.config.vision?.enabled
+        ? `- 图片理解：开（最多读取 ${this.config.vision.maxContextImages} 张上下文图片${this.config.vision.model ? `，视觉模型 ${this.config.vision.model}` : ''}）`
+        : '- 图片理解：关',
       personaLine,
       ...(personaPackLine ? [personaPackLine] : []),
       ...(speechStyleLine ? [speechStyleLine] : []),
@@ -1134,7 +1233,8 @@ export class BigFeiyuBrain {
 
   async handleLocked(event, { signal } = {}) {
     const { scope } = event;
-    const content = String(event.content ?? '').trim();
+    let content = String(event.content ?? '').trim();
+    if (!content && Array.isArray(event.images) && event.images.length > 0) content = '[图片]';
     const isOwner = this.isOwner(event);
     let cmd = parseCommand(content);
 
@@ -2002,6 +2102,24 @@ export class BigFeiyuBrain {
 
     if (!content) return null;
 
+    let cachedImages = [];
+    const maxVisionImages = Math.max(0, Number(this.config.vision?.maxContextImages) || 0);
+    if (
+      this.vision &&
+      this.config.vision?.enabled &&
+      maxVisionImages > 0 &&
+      Array.isArray(event.images) &&
+      event.images.length > 0
+    ) {
+      try {
+        cachedImages = await this.vision.cacheIncomingImages(event.images, { signal });
+      } catch (err) {
+        if (!signal?.aborted) {
+          this.logger?.warn?.(`[vision] 缓存消息图片失败：${err?.message || err}`);
+        }
+      }
+    }
+
     const ts = this.clock();
     if (event.platform !== 'cli') {
       await this.archiveRecord({
@@ -2023,6 +2141,7 @@ export class BigFeiyuBrain {
       role: 'user',
       content: truncateText(this.formatUserContent(event, content, isOwner), this.config.messageMaxChars),
       ts,
+      ...(cachedImages.length > 0 ? { images: cachedImages } : {}),
     });
 
     // 学习记录群友在消息里使用的 Unicode emoji / QQ 小黄脸（只统计记录，不自动发送）
@@ -2137,61 +2256,114 @@ export class BigFeiyuBrain {
     }
 
     const searchIntent = this.shouldUseWebSearch({ content, trigger });
-    let searchMode = searchIntent;
+    const visionConfigured = Boolean(this.vision && this.config.vision?.enabled);
+    const preparedVision = this.prepareConversationMessages(session, { includeImages: visionConfigured });
+    const visionActive = visionConfigured && preparedVision.imageCount > 0;
     let webSearchInfo = null;
-    const systemPrompt = this.buildSystemPrompt({
-      persona,
-      session,
-      event,
-      isOwner,
-      trigger,
-      webSearchEnabled: searchMode,
-    });
-    const llmMessages = [
-      { role: 'system', content: systemPrompt },
-      ...session.messages.map((m) => ({ role: m.role, content: m.content })),
+
+    const buildTurnMessages = (prepared, { searchEnabled, visionAvailable, visionUnavailable }) => [
+      {
+        role: 'system',
+        content: this.buildSystemPrompt({
+          persona,
+          session,
+          event,
+          isOwner,
+          trigger,
+          webSearchEnabled: searchEnabled,
+          visionEnabled: visionAvailable,
+          visionImagesAttached: prepared.imageCount > 0,
+          visionImagesUnavailable: visionUnavailable,
+        }),
+      },
+      ...prepared.messages,
     ];
+
+    const runModelTurn = async (prepared, { visionAvailable, visionUnavailable }) => {
+      const visionModel =
+        prepared.imageCount > 0 && this.config.vision?.model
+          ? String(this.config.vision.model).trim()
+          : '';
+      const commonOptions = {
+        signal,
+        sessionId,
+        ...(visionModel ? { model: visionModel } : {}),
+      };
+      try {
+        const turn = await this.chatWithWebSearch({
+          messages: buildTurnMessages(prepared, {
+            searchEnabled: true,
+            visionAvailable,
+            visionUnavailable,
+          }),
+          ...commonOptions,
+        });
+        webSearchInfo = { enabled: true, calls: turn.searchCalls };
+        if (turn.searchCalls > 0) {
+          this.logger?.info?.(
+            `[websearch] 本轮联网搜索完成 calls=${turn.searchCalls} scope=${scope} trigger=${trigger}`,
+          );
+        }
+        return turn.result;
+      } catch (err) {
+        if (err?.status === 400 || err?.code === 'BAD_REQUEST') {
+          this.logger?.warn?.(
+            `[websearch] 模型端点拒绝请求，回退普通对话：${err?.message || err}`,
+          );
+          webSearchInfo = null;
+          return this.llm.chat(
+            buildTurnMessages(prepared, {
+              searchEnabled: false,
+              visionAvailable,
+              visionUnavailable,
+            }),
+            { ...commonOptions, purpose: 'chat' },
+          );
+        }
+        throw err;
+      }
+    };
 
     let result;
     try {
-      if (searchMode) {
-        try {
-          const turn = await this.chatWithWebSearch({ messages: llmMessages, signal, sessionId });
-          result = turn.result;
-          webSearchInfo = { enabled: true, calls: turn.searchCalls };
-          if (turn.searchCalls > 0) {
-            this.logger?.info?.(
-              `[websearch] 本轮联网搜索完成 calls=${turn.searchCalls} scope=${scope} trigger=${trigger}`,
+      try {
+        result = searchIntent
+          ? await runModelTurn(preparedVision, {
+              visionAvailable: visionConfigured,
+              visionUnavailable: false,
+            })
+          : await this.llm.chat(
+              buildTurnMessages(preparedVision, {
+                searchEnabled: false,
+                visionAvailable: visionConfigured,
+                visionUnavailable: false,
+              }),
+              {
+                signal,
+                sessionId,
+                purpose: 'chat',
+                ...(visionActive && this.config.vision?.model ? { model: this.config.vision.model } : {}),
+              },
             );
-          }
-        } catch (err) {
-          if (err?.status === 400 || err?.code === 'BAD_REQUEST') {
-            this.logger?.warn?.(
-              `[websearch] 模型端点不支持工具调用，回退普通对话：${err?.message || err}`,
-            );
-            searchMode = false;
-            webSearchInfo = null;
-            const fallbackPrompt = this.buildSystemPrompt({
-              persona,
-              session,
-              event,
-              isOwner,
-              trigger,
-              webSearchEnabled: false,
-            });
-            result = await this.llm.chat(
-              [
-                { role: 'system', content: fallbackPrompt },
-                ...session.messages.map((m) => ({ role: m.role, content: m.content })),
-              ],
-              { signal, purpose: 'chat', sessionId },
-            );
-          } else {
-            throw err;
-          }
+      } catch (err) {
+        if (visionActive && (err?.status === 400 || err?.code === 'BAD_REQUEST')) {
+          this.logger?.warn?.(
+            `[vision] 模型接口拒绝图片输入，自动回退纯文本重试：${err?.message || err}`,
+          );
+          const textOnly = this.prepareConversationMessages(session, { includeImages: false });
+          result = searchIntent
+            ? await runModelTurn(textOnly, { visionAvailable: true, visionUnavailable: true })
+            : await this.llm.chat(
+                buildTurnMessages(textOnly, {
+                  searchEnabled: false,
+                  visionAvailable: true,
+                  visionUnavailable: true,
+                }),
+                { signal, purpose: 'chat', sessionId },
+              );
+        } else {
+          throw err;
         }
-      } else {
-        result = await this.llm.chat(llmMessages, { signal, purpose: 'chat', sessionId });
       }
     } catch (err) {
       this.logger?.error?.(

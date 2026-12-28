@@ -368,6 +368,20 @@ export function loadConfig({ env = process.env, rootDir = ROOT_DIR } = {}) {
       fullTimeoutMs: int(env, 'VOICE_FULL_TIMEOUT_MS', 420000, { min: 30000, max: 1200000 }),
       ffmpegPath: str(env, 'VOICE_FFMPEG', 'ffmpeg') || 'ffmpeg',
     },
+    vision: {
+      enabled: bool(env, 'VISION_ENABLED', true),
+      model: str(env, 'OPENCODE_VISION_MODEL', '') || str(env, 'VISION_MODEL', ''),
+      maxContextImages: int(env, 'VISION_MAX_CONTEXT_IMAGES', 4, { min: 0, max: 16 }),
+      maxImageBytes: int(env, 'VISION_MAX_IMAGE_BYTES', 10 * 1024 * 1024, {
+        min: 64 * 1024,
+        max: 50 * 1024 * 1024,
+      }),
+      maxDimension: int(env, 'VISION_MAX_DIMENSION', 1280, { min: 256, max: 4096 }),
+      downloadTimeoutMs: int(env, 'VISION_DOWNLOAD_TIMEOUT_MS', 15000, { min: 1000, max: 120000 }),
+      cacheMaxAgeDays: int(env, 'VISION_CACHE_MAX_AGE_DAYS', 7, { min: 1, max: 365 }),
+      cacheMaxFiles: int(env, 'VISION_CACHE_MAX_FILES', 300, { min: 10, max: 5000 }),
+      cacheDir: path.resolve(dataDir, 'media', 'images'),
+    },
   };
 
   return config;

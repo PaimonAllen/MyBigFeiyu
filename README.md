@@ -4,6 +4,7 @@
 
 - ✅ 只走 **QQ 官方开放平台**接口（`@tencent-connect/qqbot-nodejs` 官方 SDK），**不登录个人 QQ、不使用 NapCat / SnowLuma 等非官方协议端**
 - ✅ 模型走**任意 OpenAI 兼容接口**（默认 OpenCode，支持 OpenAI、OpenRouter、DeepSeek、Gemini、Azure OpenAI 等预设及自定义网关；`npm run switch-my-dafeiyu-api` 交互切换、自动适配请求头、自动重启机器人并等待网关 READY，测试失败自动回滚），API Key 与 QQ 凭证都只放在本机 `.env`
+- ✅ **多模态图片理解**：支持读取群友/私聊当前消息图片、引用/回复消息图片，以及最近群聊上下文里群友发过的图片（本地压缩缓存，按 `image_url` 图片块送入视觉模型）
 - ✅ 自带改编自 MIT 开源人设的「大肥鱼」人格、分场景的会话记忆与自动摘要
 - ✅ 支持群聊被 @ / 叫名字回复；可选 **不 @ 自动接话**（random 概率 / llm 先判断再插话）
 - ✅ 零额外中间件：不需要 AstrBot、不需要 DeepSeek Harness，只要 Node.js ≥ 20
@@ -19,6 +20,7 @@
 |---|---|
 | QQ 官方通道 | WebSocket（默认，本机即可无需公网）或 Webhook；SDK 负责 access_token、心跳、断线重连、事件去重 |
 | 模型 | OpenCode Zen / Go / Console inference、OpenAI 官方或任意 OpenAI 兼容 `/chat/completions` 网关；默认 `deepseek-v4.1-flash`，可改任意模型。`npm run switch-my-dafeiyu-api` 交互选择服务商（内置 OpenAI/OpenCode/OpenRouter/DeepSeek/Gemini/通义/智谱/Azure/自定义等预设），自动适配认证请求头与附加头（如 OpenAI Bearer、Azure `api-key`、OpenRouter 归属头），输入 Key 后真实调用一次测试，测试通过自动重启机器人并等待 QQ 网关 READY；API 测试或重启失败都会自动回滚原 `.env` 并恢复原配置机器人 |
+| 多模态图片理解 | 群友/私聊消息里的图片（当前消息、引用/回复消息、最近群聊上下文里群友发过的图片）会从 QQ 官方入站附件 URL 下载，用 `sharp` 压缩缓存到 gitignored `data/media/images/`（按 SHA-256 去重，默认最多同时读取最近 4 张上下文图片，7 天/300 张自动清理），再以 OpenAI 兼容的 `content: [{type:'text'},{type:'image_url'}]` 图片块送给模型；可直接问「这张图是什么」「刚才群友发的图里有什么」。主模型不支持图片输入时会自动回退纯文本重试（提示词说明本轮图片未传给模型），也可用 `OPENCODE_VISION_MODEL` 单独指定视觉模型；`VISION_ENABLED=false` 可完全关闭（只保留 `[图片]` 文字标记） |
 | 人设 | 默认 `bot/persona/dafeiyu.md` 蓝色大肥鱼「鱼鱼」；内置可选 `bot/persona/hachimi.md`「哈基米（Gemini 拟人态 · 紫猫猫娘）」与 `bot/persona/niren.md`「拟人（群友口吻）」等，`bot/persona/` 下新增 `*.md` 会自动成为可切换人设；`/修改人设`（别名 `/切换人设`）支持**按群分别切换**：私聊切换全局默认并同步默认表情包/本地头像，群内切换只写入本群会话的 `personaId`（`/切换人设 跟随全局` 清除本群覆盖）；「拟人」模式按每个群每小时学习的群友说话风格画像（`speechStyle`）模仿本群口吻，不串群；系统提示会锁定当前人设并保留人设间隔离，不清空记忆 |
 | 头像与角色素材 | `bot/assets/avatar.png`（640×640 可爱大肥鱼头像）；`bot/assets/personas/hachimi/avatar.png`（640×640 哈基米紫猫猫娘头像）；`bot/assets/big-blue-fish/` 常服/冬装立绘、图标、预览图、动作清单；**社区现成开源 Blender 3D 模型** `bot/assets/big-blue-fish/3d/LittleWhale_V39.blend`（AconHol/little-whale-3d V39：1,706 个可编辑网格、约 114 万面、159 根骨骼、24 个 NPR 材质、16 条动作、女仆装+冬装双季节换装；需 **Blender 5.2 LTS**，约 79.4MB 已 gitignore，运行 `node scripts/fetch-little-whale-3d.mjs` 下载校验；**CC BY-NC-SA 4.0 仅限非商业**，详见 [`bot/assets/big-blue-fish/3d/README.md`](bot/assets/big-blue-fish/3d/README.md)）；完整 440 段 WebM 动作约 943MB，按需用脚本下载 |
 | 大肥鱼表情包 | 本地收集 **322 张**大肥鱼 GIF 表情（286 张单人 + 36 张与 GPT娘双人，约 388MB，由 `node scripts/fetch-nekowhale-stickers.mjs` 下载，不随 Git 提交）；带情绪/标签/场景知识库，模型回复时可自动配一张合适的表情包（通过 QQ 官方富媒体图片消息发送） |
@@ -158,6 +160,9 @@ npm start
 | `OPENCODE_MODEL` | `deepseek-v4.1-flash` | 主对话模型（切换预设且未填时使用预设默认模型） |
 | `OPENCODE_AUTH_HEADER` / `OPENCODE_AUTH_SCHEME` / `OPENCODE_EXTRA_HEADERS` / `OPENCODE_SESSION_HEADER` | 按服务商自动 | 请求头适配：认证请求头+方案（OpenAI `Authorization: Bearer`；Azure `api-key` 原始 Key）、附加头 JSON（OpenRouter 归属头等）、会话标识头（仅 OpenCode `x-opencode-session`）。通常留空由 `OPENCODE_PROVIDER` 预设自动决定；`npm run switch-my-dafeiyu-api` 会自动写入显式值 |
 | `OPENCODE_JUDGE_MODEL` / `OPENCODE_SUMMARY_MODEL` | 空 | 自动接话判断 / 记忆摘要用的模型，留空用主模型（切换服务商/地址/主模型时脚本会清空，避免沿用旧模型名） |
+| `VISION_ENABLED` / `OPENCODE_VISION_MODEL` | `true` / 空 | 是否下载并按 `image_url` 图片块读取群友上下文图片；视觉模型留空使用主模型，主模型不支持图片时可指定支持视觉的模型（别名 `VISION_MODEL`） |
+| `VISION_MAX_CONTEXT_IMAGES` / `VISION_MAX_IMAGE_BYTES` / `VISION_MAX_DIMENSION` | `4` / `10485760` / `1280` | 每次请求最多附带最近 N 张上下文图片、单张下载大小上限（字节）、压缩后最长边（像素）；0 张等于关闭附图 |
+| `VISION_DOWNLOAD_TIMEOUT_MS` / `VISION_CACHE_MAX_AGE_DAYS` / `VISION_CACHE_MAX_FILES` | `15000` / `7` / `300` | 图片下载超时（毫秒）、本地缓存保留天数与最多文件数（缓存目录 `DATA_DIR/media/images`，不随 Git 提交） |
 | `WEB_SEARCH_ENABLED` / `WEB_SEARCH_ENDPOINT` / `WEB_SEARCH_API_KEY` | `true` / `https://opencode.ai/console/api/websearch` / 空 | 联网搜索增强开关、OpenCode 托管搜索地址、独立搜索 Key（留空且服务商为 OpenCode 时沿用 `OPENCODE_API_KEY`，其它服务商自动跳过托管搜索直接回退 Bing RSS）；托管搜索不可用时自动回退 Bing RSS |
 | `WEB_SEARCH_MAX_CALLS` / `WEB_SEARCH_MAX_ROUNDS` / `WEB_SEARCH_MAX_RESULTS` | `4` / `4` / `5` | 单条消息最多搜索次数、模型工具往返轮数、每次返回给模型的网页结果条数 |
 | `WEB_SEARCH_TIMEOUT_MS` / `WEB_SEARCH_SNIPPET_CHARS` / `WEB_SEARCH_MAX_TOKENS` / `WEB_SEARCH_LLM_TIMEOUT_MS` / `WEB_SEARCH_CACHE_TTL_MS` | `15000` / `800` / `4096` / `90000` / `300000` | 单次搜索超时、每条结果摘要上限、搜索回合模型输出 token 上限、搜索回合单次模型超时、结果内存缓存毫秒 |
@@ -296,6 +301,7 @@ npm run analyze-memory -- --hours 1
 | 模型 401 | `OPENCODE_API_KEY` 与当前 `OPENCODE_PROVIDER` 不匹配/无效/过期/多了空格；重跑 `npm run switch-my-dafeiyu-api` 或 `npm run doctor -- --online` |
 | 模型 404 | `OPENCODE_BASE_URL` 或 `OPENCODE_MODEL` 不匹配；试 `--models` 或换 `zen/v1`、`inference/go/openai/v1`、`https://api.openai.com/v1` |
 | 模型 429 | 限流或余额不足，稍后再试/检查控制台 |
+| 群友发图大肥鱼说看不到/读取不到上下文图片 | 先确认 `.env` 里 `VISION_ENABLED=true`、`VISION_MAX_CONTEXT_IMAGES>0`；模型需支持视觉输入（OpenAI `gpt-4o-mini`、Gemini 等），可设 `OPENCODE_VISION_MODEL` 指定视觉模型；若接口拒绝图片，程序会自动回退纯文本并在日志打印 `[vision] 模型接口拒绝图片输入`，回复里会说明没看到图；图片需在开启功能后发送/重新发送（旧会话里的 `[图片]` 标记无法补回原图）；看日志 `[vision]` 行与 `/status` 的「图片理解」状态 |
 | 私聊没反应 | 是否把 `/id` 拿到的 openid 加到 `QQ_C2C_ALLOWLIST`（或 `QQ_C2C_MODE=open`）并重启？是否用 `/id` 而不是靠猜？ |
 | 群里 @ 了没反应 | 群 `group_openid` 是否加入 `QQ_GROUP_ALLOWLIST`？群主是否把机器人加进群并开启权限？看日志是否有 `[qq] 收到 群聊消息` |
 | 群里不 @ 她不说话 | 这是默认行为。需要：群主开「获取群内全部消息」+ `QQ_GROUP_CHIME_MODE` 设 `random`/`llm`（或群里发 `/频率 高` 等档位） + 群在 `QQ_GROUP_ALLOWLIST` |
@@ -337,6 +343,7 @@ MyBigFeiyu/
 │   ├── news.js                  新闻 RSS 抓取/过滤（/今日新闻 热点、/今日核爆 AI 进展）与提示词
 │   ├── weather.js               天气查询（Open-Meteo+Nominatim 全球/区县地理编码、模糊匹配、维基/必应联网搜索兜底、三天预报）
 │   ├── websearch.js             联网搜索增强（关键词检测；OpenCode Console 托管搜索优先→Bing RSS 回退；缓存与结果清洗）
+│   ├── vision.js                多模态图片下载/压缩/去重缓存与 image_url 图片块生成（data/media/images，自动清理；支持 VISION_ENABLED 关闭）
 │   ├── emoji-learning.js        群友 emoji / QQ 小黄脸学习记录（解析 faceType 标签、Unicode 提取、按群/成员统计与摘要；只记录不自动贴）
 │   ├── wallpaper.js             /图图 清晰壁纸搜索（中文标签映射、萌娘百科/维基百科在线译名与日文原生名提取、日系 Galgame 制作社识别、Wallhaven/Pixiv/百度/必应、分辨率校验、图片/历史持久化与去重）
 │   ├── galgame-brands.js        日系 Galgame 制作社/品牌本地表（中/日/英别名与常见误读、Pixiv 日文品牌/代表作标签、百度/必应兜底词）

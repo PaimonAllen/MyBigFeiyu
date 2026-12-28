@@ -10,10 +10,41 @@ export function truncateText(text, max) {
   return `${input.slice(0, Math.max(0, limit - 1))}…`;
 }
 
+/** 判断附件是否图片（优先看 content_type，缺省时用文件名兜底） */
+export function isImageAttachment(attachment) {
+  if (!attachment || typeof attachment !== 'object') return false;
+  const contentType = String(attachment.content_type ?? attachment.contentType ?? '').toLowerCase();
+  if (contentType.startsWith('image')) return true;
+  if (contentType.startsWith('video') || contentType.includes('voice') || contentType.includes('audio')) {
+    return false;
+  }
+  const filename = String(attachment.filename ?? '').toLowerCase();
+  return /\.(?:png|jpe?g|gif|webp|bmp|avif)$/.test(filename);
+}
+
+/** 把单个附件转为文字标记（图片/语音转写/视频/文件） */
+export function attachmentMarker(attachment) {
+  if (!attachment) return '';
+  const contentType = String(attachment.content_type ?? attachment.contentType ?? '').toLowerCase();
+  const filename = attachment.filename ? String(attachment.filename).slice(0, 80) : '';
+  if (isImageAttachment(attachment)) return '[图片]';
+  if (contentType.includes('voice') || contentType.includes('audio')) {
+    const asr =
+      typeof attachment.asr_refer_text === 'string' && attachment.asr_refer_text.trim()
+        ? attachment.asr_refer_text.trim().slice(0, 300)
+        : '';
+    return asr ? `[语音：${asr}]` : '[语音消息]';
+  }
+  if (contentType.startsWith('video')) return '[视频]';
+  if (filename) return `[文件：${filename}]`;
+  if (contentType === 'file') return '[文件]';
+  return '';
+}
+
 /**
  * 清洗入站消息：
  * - 把 <@openid> 这类提及标记替换成可读昵称 / 移除 @ 机器人自身
- * - 把图片、语音、视频、文件等附件追加成文本标记，让纯文本模型知道对方发了什么
+ * - 把图片、语音、视频、文件等附件追加成文本标记
  */
 export function normalizeInboundContent(msg, { appId } = {}) {
   const raw = typeof msg?.content === 'string' ? msg.content : '';
@@ -42,27 +73,7 @@ export function normalizeInboundContent(msg, { appId } = {}) {
   });
 
   const attachments = Array.isArray(msg?.attachments) ? msg.attachments : [];
-  const markers = [];
-  for (const attachment of attachments) {
-    if (!attachment) continue;
-    const contentType = String(attachment.content_type || '').toLowerCase();
-    const filename = attachment.filename ? String(attachment.filename).slice(0, 80) : '';
-    if (contentType.startsWith('image')) {
-      markers.push('[图片]');
-    } else if (contentType.includes('voice') || contentType.includes('audio')) {
-      const asr =
-        typeof attachment.asr_refer_text === 'string' && attachment.asr_refer_text.trim()
-          ? attachment.asr_refer_text.trim().slice(0, 300)
-          : '';
-      markers.push(asr ? `[语音：${asr}]` : '[语音消息]');
-    } else if (contentType.startsWith('video')) {
-      markers.push('[视频]');
-    } else if (filename) {
-      markers.push(`[文件：${filename}]`);
-    } else if (contentType === 'file') {
-      markers.push('[文件]');
-    }
-  }
+  const markers = attachments.map((attachment) => attachmentMarker(attachment)).filter(Boolean);
 
   text = text
     .replace(/\r\n?/g, '\n')

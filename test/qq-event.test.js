@@ -146,6 +146,79 @@ test('toBrainEvent 透传群角色（群主/管理员）并把引用消息内容
   assert.equal(member.senderRole, 'member');
 });
 
+test('toBrainEvent 提取当前消息与引用消息的图片附件', () => {
+  const event = toBrainEvent(
+    {
+      kind: 'group',
+      rawEventType: 'GROUP_MESSAGE_CREATE',
+      senderId: 'M1',
+      senderName: '小红',
+      groupOpenid: 'G1',
+      content: '看看这个',
+      attachments: [
+        {
+          content_type: 'image/jpeg',
+          url: 'https://img.test/1.jpg',
+          filename: '1.jpg',
+          width: 800,
+          height: 600,
+          size: 12345,
+        },
+        { content_type: 'file', url: 'https://file.test/a.txt', filename: 'a.txt' },
+      ],
+      messageId: 'msg-img',
+      msgType: 103,
+      msgElements: [
+        {
+          content: '引用文字',
+          attachments: [{ content_type: 'image/png', url: 'https://img.test/quoted.png' }],
+        },
+      ],
+      raw: { message_type: 103 },
+    },
+    { appId: 'app123' },
+  );
+  assert.equal(event.content, '看看这个\n[图片] [文件：a.txt]\n[引用的消息：引用文字 [图片]]');
+  assert.deepEqual(event.images, [
+    {
+      source: 'current',
+      url: 'https://img.test/1.jpg',
+      contentType: 'image/jpeg',
+      filename: '1.jpg',
+      width: 800,
+      height: 600,
+      size: 12345,
+    },
+    {
+      source: 'quoted',
+      url: 'https://img.test/quoted.png',
+      contentType: 'image/png',
+    },
+  ]);
+
+  const quotedOnly = toBrainEvent(
+    {
+      kind: 'group',
+      rawEventType: 'GROUP_MESSAGE_CREATE',
+      senderId: 'M2',
+      groupOpenid: 'G1',
+      content: '',
+      messageId: 'msg-quote-img',
+      msgType: 103,
+      msgElements: [
+        {
+          attachments: [{ content_type: 'image/webp', url: 'https://img.test/q.webp' }],
+        },
+      ],
+      raw: {},
+    },
+    { appId: 'app123' },
+  );
+  assert.equal(quotedOnly.content, '[引用的消息：[图片]]');
+  assert.equal(quotedOnly.images.length, 1);
+  assert.equal(quotedOnly.images[0].source, 'quoted');
+});
+
 test('toBrainEvent 转换私聊消息：字段、昵称与语音转写', () => {
   const event = toBrainEvent(
     {

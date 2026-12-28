@@ -1,21 +1,74 @@
-import { escapeRegExp, normalizeInboundContent, truncateText } from '../util/text.js';
+import { attachmentMarker, escapeRegExp, isImageAttachment, normalizeInboundContent, truncateText } from '../util/text.js';
 import { renderQqFaces } from '../emoji-learning.js';
 
-/** 从引用消息（message_type=103）的 msg_elements 中提取被引用文本，供模型理解上下文 */
-export function extractQuotedText(msg) {
+function quotedElements(msg) {
   const msgType = Number(msg?.msgType ?? msg?.raw?.message_type ?? 0);
-  if (msgType !== 103) return '';
-  const elements =
-    Array.isArray(msg?.msgElements) && msg.msgElements.length > 0
-      ? msg.msgElements
-      : Array.isArray(msg?.raw?.msg_elements)
-        ? msg.raw.msg_elements
-        : [];
-  const parts = elements
-    .map((el) => (typeof el?.content === 'string' ? el.content.trim() : ''))
-    .filter(Boolean);
+  if (msgType !== 103) return [];
+  return Array.isArray(msg?.msgElements) && msg.msgElements.length > 0
+    ? msg.msgElements
+    : Array.isArray(msg?.raw?.msg_elements)
+      ? msg.raw.msg_elements
+      : [];
+}
+
+/** 从引用消息（message_type=103）的 msg_elements 中提取被引用文本与附件标记，供模型理解上下文 */
+export function extractQuotedText(msg) {
+  const elements = quotedElements(msg);
+  const parts = [];
+  for (const el of elements) {
+    const content = typeof el?.content === 'string' ? el.content.trim() : '';
+    const markers = (Array.isArray(el?.attachments) ? el.attachments : [])
+      .map((att) => attachmentMarker(att))
+      .filter(Boolean)
+      .join(' ');
+    const part = [content, markers].filter(Boolean).join(' ');
+    if (part) parts.push(part);
+  }
   if (parts.length === 0) return '';
   return truncateText(parts.join(' / ').replace(/\s+/g, ' ').trim(), 300);
+}
+
+function normalizeImageAttachment(attachment, source) {
+  if (!isImageAttachment(attachment)) return null;
+  const url = String(attachment.url ?? attachment.attachment_url ?? '').trim();
+  if (!/^https?:\/\//i.test(url) || url.length > 4096) return null;
+  const item = {
+    source,
+    url,
+    contentType:
+      String(attachment.content_type ?? attachment.contentType ?? '').trim().toLowerCase().slice(0, 64) ||
+      'image/jpeg',
+  };
+  if (attachment.filename) item.filename = String(attachment.filename).slice(0, 80);
+  for (const field of ['width', 'height', 'size']) {
+    const value = Number(attachment[field]);
+    if (Number.isFinite(value) && value > 0) item[field] = Math.trunc(value);
+  }
+  return item;
+}
+
+/** 提取当前消息与引用消息中的图片附件（供 VisionService 下载缓存并送入多模态模型） */
+export function extractImageAttachments(msg, { includeQuoted = true } = {}) {
+  const out = [];
+  const seen = new Set();
+  const collect = (list, source) => {
+    if (!Array.isArray(list)) return;
+    for (const attachment of list) {
+      const item = normalizeImageAttachment(attachment, source);
+      if (!item || seen.has(item.url)) continue;
+      seen.add(item.url);
+      out.push(item);
+    }
+  };
+  const currentAttachments =
+    Array.isArray(msg?.attachments) && msg.attachments.length > 0
+      ? msg.attachments
+      : msg?.raw?.attachments;
+  collect(currentAttachments, 'current');
+  if (includeQuoted) {
+    for (const el of quotedElements(msg)) collect(el?.attachments, 'quoted');
+  }
+  return out;
 }
 
 function buildInboundContent(msg, { appId, fallbackOnEmptyMention = false } = {}) {
@@ -75,6 +128,7 @@ export function toBrainEvent(msg, { appId } = {}) {
       senderName,
       senderRole: groupSenderRole(msg),
       content,
+      images: extractImageAttachments(msg),
       messageId: msg.messageId,
       rawEventType: msg.rawEventType,
       mentioned,
@@ -95,6 +149,7 @@ export function toBrainEvent(msg, { appId } = {}) {
       senderId: msg.senderId,
       senderName,
       content,
+      images: extractImageAttachments(msg),
       messageId: msg.messageId,
       rawEventType: msg.rawEventType,
       mentioned: true,

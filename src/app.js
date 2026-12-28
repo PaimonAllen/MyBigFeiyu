@@ -13,6 +13,7 @@ import { EarthquakeReporter } from './earthquake.js';
 import { PersonaStore } from './persona.js';
 import { VoiceService } from './voice.js';
 import { WebSearchService } from './websearch.js';
+import { VisionService } from './vision.js';
 import { BigFeiyuBrain } from './brain.js';
 
 export function loadAppEnv({ rootDir = ROOT_DIR, env = process.env } = {}) {
@@ -98,6 +99,21 @@ export function createCoreServices({ config, logger }) {
         maxSnippetChars: config.webSearch.maxSnippetChars,
       })
     : null;
+  const vision =
+    config.vision?.enabled && config.vision.maxContextImages > 0
+      ? new VisionService({
+          logger,
+          dataDir: config.dataDir,
+          cacheDir: config.vision.cacheDir,
+          timeoutMs: config.vision.downloadTimeoutMs,
+          maxImageBytes: config.vision.maxImageBytes,
+          maxDimension: config.vision.maxDimension,
+          maxImagesPerMessage: config.vision.maxContextImages,
+          maxContextImages: config.vision.maxContextImages,
+          cacheMaxAgeDays: config.vision.cacheMaxAgeDays,
+          cacheMaxFiles: config.vision.cacheMaxFiles,
+        })
+      : null;
   const brain = new BigFeiyuBrain({
     config,
     llm,
@@ -112,6 +128,7 @@ export function createCoreServices({ config, logger }) {
     earthquake,
     voice,
     webSearch,
+    vision,
   });
   const memoryAnalyzer = new MemoryAnalyzer({
     config,
@@ -120,5 +137,5 @@ export function createCoreServices({ config, logger }) {
     sessions,
     logger,
   });
-  return { llm, sessions, chatArchive, memoryAnalyzer, personaStore, stickers, news, weather, wallpaper, earthquake, voice, webSearch, brain };
+  return { llm, sessions, chatArchive, memoryAnalyzer, personaStore, stickers, news, weather, wallpaper, earthquake, voice, webSearch, vision, brain };
 }

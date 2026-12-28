@@ -33,6 +33,9 @@ export async function main() {
   logger.info(
     `模型服务商=${getProviderLabel(config.llm.provider)}(${config.llm.provider})  base=${config.llm.baseUrl}  model=${config.llm.model}  key=${maskSecret(config.llm.apiKey)}  auth=${config.llm.authHeader}${config.llm.authScheme ? `(${config.llm.authScheme})` : '(raw key)'}`,
   );
+  logger.info(
+    `[vision] 图片理解=${config.vision?.enabled ? '开' : '关'}  最多上下文图片=${config.vision?.maxContextImages ?? 0}  视觉模型=${config.vision?.model || config.llm.model}  缓存目录=${config.vision?.cacheDir}`,
+  );
   logger.info(`访问控制：私聊=${config.qq.c2cMode}  群聊=${config.qq.groupMode}  群自动接话=${config.qq.chimeMode}`);
   logger.info(`人格文件：${config.personaFile}  数据目录：${config.dataDir}`);
 

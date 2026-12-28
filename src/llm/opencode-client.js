@@ -96,17 +96,41 @@ export function parseChatCompletion(data, fallbackModel = '') {
   return result;
 }
 
+function serializeContentPart(part) {
+  if (typeof part === 'string') return { type: 'text', text: part };
+  if (!part || typeof part !== 'object') return null;
+  if (part.type === 'text' || part.type === 'input_text') {
+    return typeof part.text === 'string' ? { type: 'text', text: part.text } : null;
+  }
+  if (part.type === 'image_url') {
+    const url =
+      typeof part.image_url === 'string'
+        ? part.image_url
+        : part.image_url && typeof part.image_url === 'object'
+          ? part.image_url.url
+          : '';
+    if (typeof url !== 'string' || !url) return null;
+    const imageUrl = { url };
+    if (typeof part.image_url?.detail === 'string' && part.image_url.detail) {
+      imageUrl.detail = part.image_url.detail;
+    }
+    return { type: 'image_url', image_url: imageUrl };
+  }
+  return null;
+}
+
 function serializeRequestMessage(message) {
   const role = String(message?.role ?? 'user');
-  const out = {
-    role,
-    content:
-      message?.content === null || message?.content === undefined
-        ? role === 'assistant'
-          ? null
-          : ''
-        : String(message.content),
-  };
+  let content;
+  if (Array.isArray(message?.content)) {
+    content = message.content.map(serializeContentPart).filter(Boolean);
+    if (content.length === 0) content = '';
+  } else if (message?.content === null || message?.content === undefined) {
+    content = role === 'assistant' ? null : '';
+  } else {
+    content = String(message.content);
+  }
+  const out = { role, content };
   if (Array.isArray(message?.tool_calls) && message.tool_calls.length > 0) {
     out.tool_calls = message.tool_calls;
   }

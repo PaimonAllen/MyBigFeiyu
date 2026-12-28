@@ -217,6 +217,43 @@ test('loadConfig 模型服务商与请求头适配（OpenCode/OpenAI/Azure/自�
   assert.equal(opencodeSearch.webSearch.apiKey, 'opencode-key');
 });
 
+test('loadConfig 多模态图片配置默认值与边界裁剪', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mbf-config-'));
+  const defaults = loadConfig({ env: {}, rootDir: root });
+  assert.equal(defaults.vision.enabled, true);
+  assert.equal(defaults.vision.model, '');
+  assert.equal(defaults.vision.maxContextImages, 4);
+  assert.equal(defaults.vision.maxDimension, 1280);
+  assert.equal(defaults.vision.cacheDir, path.join(root, 'data', 'media', 'images'));
+
+  const custom = loadConfig({
+    env: {
+      DATA_DIR: 'mydata',
+      VISION_ENABLED: 'false',
+      OPENCODE_VISION_MODEL: 'vision-model-a',
+      VISION_MAX_CONTEXT_IMAGES: '99',
+      VISION_MAX_IMAGE_BYTES: '999999999',
+      VISION_MAX_DIMENSION: '5',
+      VISION_DOWNLOAD_TIMEOUT_MS: '50',
+      VISION_CACHE_MAX_AGE_DAYS: '0',
+      VISION_CACHE_MAX_FILES: '2',
+    },
+    rootDir: root,
+  });
+  assert.equal(custom.vision.enabled, false);
+  assert.equal(custom.vision.model, 'vision-model-a');
+  assert.equal(custom.vision.maxContextImages, 16);
+  assert.equal(custom.vision.maxImageBytes, 50 * 1024 * 1024);
+  assert.equal(custom.vision.maxDimension, 256);
+  assert.equal(custom.vision.downloadTimeoutMs, 1000);
+  assert.equal(custom.vision.cacheMaxAgeDays, 1);
+  assert.equal(custom.vision.cacheMaxFiles, 10);
+  assert.equal(custom.vision.cacheDir, path.join(root, 'mydata', 'media', 'images'));
+
+  const alias = loadConfig({ env: { VISION_MODEL: 'vision-model-b' }, rootDir: root });
+  assert.equal(alias.vision.model, 'vision-model-b');
+});
+
 test('maskSecret 不泄露完整密钥', () => {
   assert.equal(maskSecret(''), '(未设置)');
   assert.equal(maskSecret('abcdef'), '***');

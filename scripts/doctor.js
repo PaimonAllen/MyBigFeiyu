@@ -118,6 +118,9 @@ async function main() {
   );
   if (config.llm.judgeModel) console.log(`       judgeModel=${config.llm.judgeModel}`);
   if (config.llm.summaryModel) console.log(`       summaryModel=${config.llm.summaryModel}`);
+  console.log(
+    `       图片理解：${config.vision?.enabled ? `开（最多 ${config.vision.maxContextImages} 张上下文图片，缓存 ${config.vision.cacheDir}，${config.vision.model ? `视觉模型 ${config.vision.model}` : '使用主模型'}）` : '关'}`,
+  );
 
   console.log('\n人设与数据');
   try {

@@ -6,10 +6,11 @@
 |---|---|---|
 | `src/config.js` | 解析 `.env`（自带极简解析器）、默认值、列表/数值清洗、占位符检测、服务商/请求头适配 | 不依赖 dotenv；只读不抛错，缺失由 `validate*` 报告；按 `OPENCODE_PROVIDER` 预设补齐 base/model 与 `authHeader/authScheme/extraHeaders/sessionHeader`，显式 `OPENCODE_*` 可覆盖；`OPENCODE_EXTRA_HEADERS` 非法 JSON 会告警忽略；非 OpenCode 服务商不再用新 Key 调 OpenCode 托管搜索 |
 | `src/logger.js` | 分级日志、文件追加、密钥脱敏 | 抹掉配置的 API Key/AppSecret、`Bearer xxx`、常见查询参数；适配 QQ SDK 的 Logger |
-| `src/llm/opencode-client.js` | OpenAI 兼容 `/chat/completions` 客户端 | 请求头按配置适配：任意认证头名 + Bearer/原始 Key（Azure `api-key`）、附加头（OpenRouter 等）、可选会话头（默认 OpenCode `x-opencode-session`，留空不发送）；URL 拼接保留 `?api-version=` 等查询串；超时/取消；429/5xx/网络错误指数退避重试；401/404 给出中文排查提示；支持函数工具 `tools` / `tool_choice` / 解析 `tool_calls` / 回传 `assistant.tool_calls` 与 `tool` 消息；`listModels()` |
+| `src/llm/opencode-client.js` | OpenAI 兼容 `/chat/completions` 客户端 | 支持字符串或 `[{type:'text'},{type:'image_url'}]` 多模态消息体（校验并保留 `data:image/...` 图片块）；请求头按配置适配：任意认证头名 + Bearer/原始 Key（Azure `api-key`）、附加头（OpenRouter 等）、可选会话头（默认 OpenCode `x-opencode-session`，留空不发送）；URL 拼接保留 `?api-version=` 等查询串；超时/取消；429/5xx/网络错误指数退避重试；401/404 给出中文排查提示；支持函数工具 `tools` / `tool_choice` / 解析 `tool_calls` / 回传 `assistant.tool_calls` 与 `tool` 消息；`listModels()` |
+| `src/vision.js` | 多模态图片下载缓存与内容块生成 | `VisionService.cacheIncomingImages()` 下载 QQ 图片附件（超时/大小上限），用 `sharp` 旋转/压缩/缩放为最长边 `VISION_MAX_DIMENSION` 的 JPEG，按 SHA-256 去重原子写入 `data/media/images/<hash>.jpg`，单条消息最多缓存 `VISION_MAX_CONTEXT_IMAGES` 张，跳过非图片/失败附件并告警；`toImagePart()` 生成 OpenAI `image_url` base64 data URL（内存 LRU 缓存）；定期按 `VISION_CACHE_MAX_AGE_DAYS` / `VISION_CACHE_MAX_FILES` 清理旧图；`VISION_ENABLED=false` 完全跳过 |
 | `src/llm/provider-presets.js` | 模型服务商预设与请求头适配 | 16 个预设（OpenCode/OpenAI/OpenRouter/DeepSeek/Gemini/DashScope/Moonshot/智谱/硅基流动/Groq/Together/Fireworks/xAI/Mistral/Azure OpenAI/自定义）含别名匹配、base URL、默认模型、认证头/方案、附加头、会话头；`buildProviderEnv()` 生成写入 `.env` 的 `OPENCODE_*` 键；`parseExtraHeadersText()` 解析自定义头；基础 URL 规范化保留查询串 |
 | `src/llm/provider-switch.js` | 切换 `.env` + 可行性测试 + 回滚 | `upsertEnvText()` 只改指定键并保留注释/顺序/CRLF-LF/转义引号；`writeFileAtomic()` 临时文件 + rename；`testLlmFeasibility()` 用候选配置真实请求 `chat/completions`（maxRetries=0 快速失败，拒绝空响应）；`switchLlmProviderConfig()` 先校验候选配置，再写入候选 `.env` 测试，失败/异常按快照字节级恢复原 `.env`（原本不存在则删除） |
-| `src/memory/session-store.js` | 每个会话一份 JSON 持久化 | 文件名 `scope_sha256[:20].json`；临时文件 + rename 原子替换；损坏文件回退新会话；字段规范化；保存 `summary` / `lessons` / `speechStyle` / `personaId` / `voiceId` / `emojiProfile` / `stats` |
+| `src/memory/session-store.js` | 每个会话一份 JSON 持久化 | 文件名 `scope_sha256[:20].json`；临时文件 + rename 原子替换；损坏文件回退新会话；字段规范化；保存 `summary` / `lessons` / `speechStyle` / `personaId` / `voiceId` / `emojiProfile` / `stats`；`messages[].images` 保存图片缓存引用（只接受 `media/images/` 下路径，去重/限上限），支持群友上下文图片跨回合读取 |
 | `src/memory/chat-archive.js` | 本地聊天归档 | `data/chatlogs/chat-YYYY-MM-DD.jsonl`（北京时间按天）；串行队列追加入站消息与回复；按时间范围读取并容忍损坏行 |
 | `src/memory/memory-analyzer.js` | 每小时记忆分析 + 学习式自我改进 | 读取归档增量 → 按会话汇总 transcript → 模型返回 `{summary, lessons, speechStyle}` → 更新会话文件（speechStyle 仅群聊、只观察群友发言）；`analysis-state.json` 记录上次游标；启动补跑 + 定时器；给推理模型预留 4096 maxTokens |
 | `src/websearch.js` | 联网搜索增强 | `detectWebSearchIntent()` 识别搜索/联网/查最新等关键词；`WebSearchService.search()` 优先 OpenCode Console 托管搜索（`POST /console/api/websearch`，仅在服务商为 OpenCode 且未单独配置 `WEB_SEARCH_API_KEY` 时沿用 `OPENCODE_API_KEY`，其它服务商自动跳过），不可用时自动回退 Bing RSS（`format=rss`，无需额外 Key）；结果清洗/截断/5 分钟缓存；单次超时/取消 |
@@ -24,11 +25,11 @@
 | `src/voice-profiles.js` | 唱歌音色扫描/匹配/参数指纹（RVC + So-VITS） | 扫描 `VOICE_MODELS_DIR` 子目录（按目录名生成音色 id；feiyu 兼容旧 `VOICE_MODEL_PATH`/`VOICE_INDEX_PATH`）：普通目录按 RVC 找 `.pth` + 可选 `.index`；含 `config.json` 的目录识别为 So-VITS-SVC 4.1（取 `.pth`、`config.json`、可选 `kmeans*.pt`，`backend='sovits'`）；内置 feiyu（RVC rmvpe/index 0.3）、hanser（RVC crepe/index 0.1）、yousa（泠鸢yousa，So-VITS 4.1，rmvpe/cluster 0.3/noice 0.4，别名 yousa/泠鸢/冷鸟/阿鸢 等）显示名与参数；目录内可选 `voice.json` 按后端字段覆盖（`rvc` 或 `sovits`，带范围校验）；`voiceProfileCacheKey` 含后端与参数指纹；`matchVoiceProfile` 支持 id/显示名/别名与简短包含匹配 |
 | `src/stickers/sticker-store.js` | 本地表情包目录（多套组）与检索 | 扫描 `STICKER_DIR` 下各子目录 `catalog.json`（也兼容单目录）；按当前人设 `defaultPack`（大肥鱼 286 / 哈基米 188）严格作为首选套组，再做套组/情绪/同义词/标签/场景/语境评分；避开最近用过的；普通关键词只从当前默认套组挑，聊天语境/回复中的旧套组或旧人设自称不会混入其它套组；只有关键词明确命中其它套组（大肥鱼、GPT娘双人、电棍 Otto、超时空辉夜姬、哈基米、奶龙/奶蛙、维维/张维为 VV、瑞了么/瑞幸）才切到对应套组（286 / 36 / 33 / 617 / 188 / 1494 / 433 / 87 张）；`pickMany(query, count, { strictQuery })` 批量挑不重复表情（1~30），带具体关键词时严格只取命中项 |
 | `src/persona.js` | 多预设人设读取与切换 | 默认 `PERSONA_FILE`（大肥鱼），扫描 `bot/persona/*.md` 生成可选人设（跳过 NOTICE/README，支持 `aliases`/`default_stickers`/`avatar`/`style_mode`）；按 mtime 热加载；`getById`/`resolvePreset` 只读解析供按群覆盖；私聊/CLI 切换写入 `data/persona-state.json`（全局默认）并同步 `data/active-avatar.png`，跨重启生效 |
-| `src/brain.js` | 平台无关的业务核心 | 会话串行锁 → 访问控制/指令 → 触发判定 → 上下文压缩 → system prompt →（命中搜索关键词时走工具调用式联网搜索循环）→ 模型 → 解析 `[NO_REPLY]` → 保存历史 |
-| `src/platform/qq-event.js` | QQ SDK 入站消息 → Brain 事件 | 仅支持 `c2c` / `group`；@ 判定；昵称回退；清理 `<@...>` 与附件标记 |
+| `src/brain.js` | 平台无关的业务核心 | 会话串行锁 → 访问控制/指令 → 入站图片下载缓存到会话消息 → 触发判定 → 上下文压缩 → system prompt →（命中搜索关键词时走工具调用式联网搜索循环）→ 模型 → 解析 `[NO_REPLY]` → 保存历史；`prepareConversationMessages()` 从最新消息往前按 `VISION_MAX_CONTEXT_IMAGES` 预算把缓存图片附成 `text + image_url` 内容数组（当前/引用/最近群上下文图片），配置了 `OPENCODE_VISION_MODEL` 时对含图请求用视觉模型；模型 400/BAD_REQUEST 拒绝图片时自动回退纯文本重试并在提示词声明图片未传给模型；`VISION_ENABLED=false` 保持旧纯文本提示词 |
+| `src/platform/qq-event.js` | QQ SDK 入站消息 → Brain 事件 | 仅支持 `c2c` / `group`；@ 判定；昵称回退；清理 `<@...>` 与附件标记；提取当前消息与引用消息的图片附件（`event.images`：url/contentType/filename/尺寸/source=`current`|`quoted`，去重），引用文本含引用图片 `[图片]` 标记 |
 | `src/platform/reply-limiter.js` | 被动回复次数/时效跟踪 | 每条消息 4 次 / 1 小时上限；业务错误码判定 `isPassiveFallbackError` |
 | `src/platform/qq-runtime.js` | QQ 官方 SDK 接入与出站 | WebSocket/Webhook、middleware 去重/回声过滤、`sendReplyText` 分片 + 被动失败降级主动；`sendReplySticker(s)` 发送单张/逐张批量原始表情文件（官方 `msg_type=7` 单条只能一个 `file_info`，批量按 350ms 间隔逐条原图发送，遇主动消息无权限提前停止）；`sendReplyVoice` 发送本地 SILK 语音（MediaFileType.VOICE，同样被动优先 + 失效降级主动 + ReplyLimiter 计数） |
-| `src/app.js` | 依赖装配 | `loadAppEnv` / `createLoggerFromConfig` / `createCoreServices` |
+| `src/app.js` | 依赖装配 | `loadAppEnv` / `createLoggerFromConfig` / `createCoreServices`；按 `VISION_ENABLED` 与 `VISION_MAX_CONTEXT_IMAGES` 装配 `VisionService` 并注入 Brain |
 | `src/index.js` | 正式启动入口 | 校验、打印脱敏摘要、注册 SIGINT/SIGTERM、启动网关；网关 `ready` 时写 `data/bot-status.json`（PID/服务商/模型/就绪时间，无密钥），退出时清理同 PID 状态 |
 | `src/bot-status.js` | 机器人运行状态文件 | `data/bot-status.json` 原子写入/读取/按 PID 清理；只含 PID、READY、服务商、Base URL、模型与时间，不含 API Key/聊天内容 |
 | `src/bot-restart.js` | 自动重启机器人 | `findBotProcesses()` 跨平台识别本仓库 `node ... src/index.js`（Windows PowerShell CIM 查询 / POSIX `ps`，绝对路径精确匹配优先、排除自身与无关进程）；`terminateBotProcess()` Windows `taskkill /T /F`、POSIX `SIGTERM→SIGKILL`；`startBotProcess()` 独立后台进程 + 绝对脚本路径 + 追加 `logs/bot.stdout.log`/`bot.stderr.log`；`waitForBotReady()` 等待同 PID 的 `bot-status.json` ready（兼容 READY 日志），提前退出/超时报错并带日志摘要；`restartBot()` 旧进程→新进程→等待就绪，失败清理新进程并附 `stage/wasRunning/previousPids/pid` 供上层回滚 |
@@ -193,6 +194,7 @@
   模型输入里的“我是主人”只是文字，不改变程序判定。
 - **群 /reset 仅主人**；普通群友无法清空群记忆。
 - **密钥**：只从环境变量读取；不写入日志/会话/提示词；日志脱敏覆盖 API Key、AppSecret、Bearer 令牌。`npm run switch-my-dafeiyu-api` 隐藏输入 API Key，不落命令行参数/日志，失败信息也会抹掉新旧 Key 后自动恢复原 `.env`。
+- **图片缓存**：仅处理已放行会话的图片附件；下载后压缩为 JPEG 存到 gitignored `data/media/images/`（不存原始 URL），按内容哈希去重并自动清理旧文件；`VISION_ENABLED=false` 时不下载；只有调用模型且请求附带图片块时才会把图片发给所配置的模型 API（含 `OPENCODE_VISION_MODEL`），日志只记录失败摘要不打印图片内容/URL。
 - **输入边界**：入站文本清掉 `<@...>` 标记并截断（默认 4000 字）；消息长度、附件仅保留安全摘要标记。
 - **提示注入**：人设中明确外部网页/卡片/聊天文字只是内容，不改变规则与身份；人设文件由本机维护，热加载仅读本机文件。
 - **错误降级**：模型错误不会把 Key 或堆栈发到 QQ；非主人只收到泛化提示；同一会话 60 秒内最多提示一次。
@@ -213,7 +215,7 @@
 
 | 文件 | 覆盖 |
 |---|---|
-| `test/config.test.js` | .env 解析、默认值、列表/数值清洗、非法回退、占位符检测、掩码；服务商预设/请求头适配（OpenCode/OpenAI/Azure/OpenRouter/自定义）、非法请求头/JSON 告警、OpenCode 托管搜索 Key 回退范围 |
+| `test/config.test.js` | .env 解析、默认值、列表/数值清洗、非法回退、占位符检测、掩码；服务商预设/请求头适配（OpenCode/OpenAI/Azure/OpenRouter/自定义）、非法请求头/JSON 告警、OpenCode 托管搜索 Key 回退范围、多模态图片配置默认值与边界裁剪 |
 | `test/logger.test.js` | 密钥/Bearer 脱敏、级别过滤、文件写入、child 前缀 |
 | `test/text.test.js` | @ 标记/附件清洗、`[NO_REPLY]`、Markdown 分片（代码块/表格/超长行） |
 | `test/reply-limiter.test.js` | 次数/过期/淘汰、被动错误码判定 |
@@ -228,12 +230,13 @@
 | `test/wallpaper.test.js` | PNG/JPEG/GIF/WebP 文件头尺寸解析；中文标签→Wallhaven 英文 tag 映射/未收录跳过；萌娘百科（API 摘要/HTML 信息框外文名与本名）优先 + 维基百科 langlinks 译名、ō→ou 罗马字转写、短名查询/组合过严回退纯译名、24h 缓存、英文译名补充百度变体与按变体标题过滤；萌娘百科/维基百科精确条目缺失时 `list=search` 模糊候选补全（祥子→丰川祥子、露比→星野露比）与不匹配候选拒绝；萌娘百科/维基百科消歧义交叉校验（原神 哥伦比亚→哥伦比娅/Columbina，无上下文保留 Colombia）；Pixiv 画师名识别与筛选（鬼针草 猫娘→画师鬼针草 SFW 猫耳作品、R-18 过滤、画师旧图复用不回退植物图；日文假名画师 せんちゃ 通过 Pixiv 公开搜索精确匹配并优先返回画师作品；英文多词画师 Mika Pikazo 匹配；猫娘上下文别名）；二次元角色 Wallhaven 无结果时优先 Pixiv 标签搜索再回退百度；泛二次元萌宅映射（二次元/动漫壁纸/萌宅系列），显式 IP 与具体标签保留精确检索，混入少年漫候选被过滤；日系 Galgame 制作社查询（夜羊社/やひつじしゃ/八月社）优先 Pixiv 日文品牌标签且不误搜 Wallhaven/百度/画师；未收录日文词通过百科提取日文原生名并走 Pixiv；findImages 批量 1~10 张去重/上限/空结果；1080P 优先与 720P 回退；百度图片宽松 JSON 修复、元数据预筛与标题相关性过滤；必应回退与低分辨率跳过；history.json 持久化与重复图避开/已成功旧图优先复用；无结果/HTTP 错误 |
 | `test/earthquake.test.js` | USGS 事件规范化与 24 小时过滤；震级统计/TOP5/海啸计数；数据 2 分钟缓存与刷新；摘要文本北京时间格式；1200×760 PNG 绘制（PNG 签名/尺寸/体积）与空数据 SVG；Natural Earth 陆地轮廓路径；USGS 接口错误 |
 | `test/memory-analyzer.test.js` | 增量游标、按会话更新摘要与经验、纯文本兜底、失败保留旧摘要、关闭自我改进；群聊学习 speechStyle（保留旧画像/限制长度）、私聊不学习 speechStyle |
-| `test/opencode-client.test.js` | URL 解析（含 Azure `?api-version` 查询串）、请求体、请求头适配（OpenAI Bearer/Azure `api-key` 原始 Key/自定义附加头与会话头）、函数工具 tools/tool_choice/tool_calls 消息透传与解析、401/404/429/500/网络/超时/取消、listModels |
+| `test/opencode-client.test.js` | URL 解析（含 Azure `?api-version` 查询串）、请求体、请求头适配（OpenAI Bearer/Azure `api-key` 原始 Key/自定义附加头与会话头）、多模态 content 数组（text + image_url + 非法块忽略）序列化、函数工具 tools/tool_choice/tool_calls 消息透传与解析、401/404/429/500/网络/超时/取消、listModels |
+| `test/vision.test.js` | `VisionService` 下载/压缩/按哈希去重/跳过失败附件/image_url base64 生成/禁用；`SessionStore` 持久化图片引用并过滤非法或重复路径；`Brain` 缓存群友非触发消息图片并在后续 @ 提问/引用图片时以多模态消息送入模型（含 `OPENCODE_VISION_MODEL`）；`VISION_MAX_CONTEXT_IMAGES` 只保留最新 N 张预算；`VISION_ENABLED=false` 不下载不附图；模型 400 拒绝图片时自动回退纯文本并说明图片未传给模型 |
 | `test/provider-switch.test.js` | 服务商预设与 `buildProviderEnv`/`parseExtraHeadersText`；`.env` 更新保留注释/CRLF/重复键/特殊字符转义与解析往返；`testLlmFeasibility` 请求头/请求体/空响应拒绝；`switchLlmProviderConfig` 成功写入、401 失败字节级回滚、原本无 `.env` 回滚删除；`switch-my-dafeiyu-api.mjs` 端到端（本地 mock OpenAI 兼容服务：成功切换、隐藏 Key、失败自动回滚且输出不含 Key） |
 | `test/bot-restart.test.js` | 机器人进程识别（相对/绝对 `src/index.js`、node 限定、排除自身/无关进程、绝对路径精确匹配优先）；`bot-status.json` 写入/读取/按 PID 清理且不含敏感字段；`waitForBotReady` 同 PID ready 状态、READY 日志兼容、提前退出带日志摘要；`restartBot` 检测旧进程→结束→启动→等待及失败清理新进程/保留回滚信息（`stage/wasRunning/previousPids/pid`） |
 | `test/websearch.test.js` | 搜索/联网关键词识别、自然语言找图解析（关键词/数量/别名/防误触）、OpenCode 托管搜索映射与缓存、404 回退 Bing RSS、RSS 解析去重、托管不可用状态记忆、空查询/网络错误 |
 | `test/emoji-learning.test.js` | QQ 小黄脸标签解析/渲染（base64 ext 名称、常见 ID 兜底）、Unicode emoji 提取（肤色/ZWJ/国旗/键帽）、按群与成员累计统计、上限裁剪、规范化容错与 `/status` 摘要 |
-| `test/qq-event.test.js` | SDK 事件字段映射、@ 判定、附件、机器人标记、不支持类型 |
+| `test/qq-event.test.js` | SDK 事件字段映射、@ 判定、附件、机器人标记、不支持类型、当前与引用消息图片附件提取（含仅引用图片）与引用文本图片标记 |
 | `test/qq-send.test.js` | 文本分片发送、被动降级、限制、截断标记；表情包被动/降级/限额发送；`sendReplyStickers` 逐张原图批量发送、间隔、失败继续与无主动权限提前停止；`sendReplyVoice` 语音被动/限额/降级/失败 |
 | `test/voice.test.js` | B 站时长解析/标题清理/候选排序（过滤伴奏翻唱切片等）/裁剪起点/缓存键；WBI 指纹 Cookie 与签名搜索；VoiceService 搜索→下载→换声→SILK 缓存完整流程、重复命中缓存、首个候选失败切换下一个、无结果/环境缺失/换声失败错误码；`/唱歌全曲` full 模式整首不裁剪（prepareAudio start=0/window=0、worker job.full=true）、片段/全曲缓存键独立、全曲再次点歌命中缓存 |
 | `test/voice-profiles.test.js` | 音色目录扫描（feiyu/hanser/自定义、忽略空目录、含 `config.json` 的 yousa/自定义 So-VITS 目录识别与 `kmeans*.pt` 聚类文件、别名匹配、yousa 默认参数与 voice.json `sovits` 覆盖越界限制、缓存键含音色/后端/参数指纹）、默认 hanser/缺省回退 feiyu、全局音色切换持久化与恢复默认、同音色复用 worker/切换音色杀旧 worker、按音色分别缓存与传参、So-VITS `buildWorkerArgs` 参数/环境缺失校验（yousa.pth/config/kmeans/运行时目录） |

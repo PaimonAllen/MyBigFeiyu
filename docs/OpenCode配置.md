@@ -114,6 +114,29 @@ OPENCODE_SUMMARY_MODEL=
 
 Go 用户例：`OPENCODE_JUDGE_MODEL=glm-5.3-flash`（或 `hy4-flash`），主模型保持 `deepseek-v4.1-flash`。
 
+## 3.1 多模态 / 图片理解（群友上下文图片）
+
+开启后（默认开启）大肥鱼可以直接看到群友/私聊发来的图片画面，而不再只看到 `[图片]` 文字标记：
+
+- **覆盖范围**：当前消息图片、引用/回复消息图片（`message_type=103` 的 `msg_elements` 附件）、以及最近群聊上下文里群友发过的图片（未 @ 机器人时也会缓存，之后 @ 提问「刚才那张图是什么」可以读到）。
+- **处理流程**：从 QQ 官方入站附件 URL 下载 → 跳过非图片/失败附件 → `sharp` 旋转/缩放/压缩为 JPEG（最长边默认 1280，白底）→ 按 SHA-256 去重保存到 gitignored 的 `data/media/images/` → 生成 OpenAI 兼容的 `content: [{type:'text',...},{type:'image_url',image_url:{url:'data:image/jpeg;base64,...'}}]` 消息块。
+- **上下文预算**：每次模型请求按最新消息优先，最多附带 `VISION_MAX_CONTEXT_IMAGES` 张图片（默认 4；超出预算的旧消息仍保留 `[图片]` 文本标记，不附图）。
+- **视觉模型**：留空 `OPENCODE_VISION_MODEL` 时用主模型 `OPENCODE_MODEL`；主模型只支持文本（例如部分文本模型）时请改用支持视觉的模型/服务商，或设置 `OPENCODE_VISION_MODEL`（与主模型共用当前服务商 base URL/Key）。带图请求会传 `model=OPENCODE_VISION_MODEL`。
+- **自动回退**：如果模型接口返回 400/BAD_REQUEST 拒绝图片输入，程序会自动去掉图片块用纯文本重试（并重写提示词明确告知模型本轮图片没有传到），机器人仍能正常聊天；日志会出现 `[vision] 模型接口拒绝图片输入`。若群友发图后机器人仍说看不到图，看这条日志或 `/status` 的「图片理解」状态。
+- **开关/清理**：`VISION_ENABLED=false` 完全不下载图片、只保留 `[图片]` 文字标记；图片缓存默认保留 7 天、最多 300 张，自动清理旧图；缓存图片不会提交到 Git。
+
+| 变量 | 默认 | 说明 |
+|---|---|---|
+| `VISION_ENABLED` | `true` | 是否下载并读取群友图片上下文 |
+| `OPENCODE_VISION_MODEL` | 空 | 视觉模型 ID（别名 `VISION_MODEL`）；留空使用主模型 |
+| `VISION_MAX_CONTEXT_IMAGES` | `4` | 每次请求最多附带最近 N 张上下文图片（0~16，0 等于不附图/不缓存） |
+| `VISION_MAX_IMAGE_BYTES` | `10485760` | 单张图片下载大小上限（字节，约 10MB） |
+| `VISION_MAX_DIMENSION` | `1280` | 压缩后最长边像素（256~4096） |
+| `VISION_DOWNLOAD_TIMEOUT_MS` | `15000` | 单张图片下载超时（毫秒） |
+| `VISION_CACHE_MAX_AGE_DAYS` / `VISION_CACHE_MAX_FILES` | `7` / `300` | 本地缓存保留天数 / 最多文件数 |
+
+> 说明：图片读取依赖支持 OpenAI Chat Completions 视觉格式（`image_url` data URL）的模型。历史旧会话中只有 `[图片]` 标记的记录无法补回原图，开启后新收到的图片才会进入上下文缓存。若只想省流量/隐私优先，可将 `VISION_ENABLED=false`。
+
 ## 4. 可调参数（一般不用改）
 
 | 变量 | 默认 | 说明 |
