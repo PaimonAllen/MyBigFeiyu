@@ -744,10 +744,10 @@ test('指令：/ping /status /reset 不调用模型；群里只有主人能 /res
   assert.deepEqual(fake.chatCalls().at(-1).messages.at(-1), { role: 'user', content: '[主人] /开心' });
 });
 
-test('模型错误：给主人可排查提示、60 秒内不重复打扰、不写入 assistant 历史', async () => {
+test('模型错误：不向 QQ 暴露机主/配置/路径信息，统一提示联系主人并限频', async () => {
   let now = 1_000_000;
   const llm = new FakeLLM(() => {
-    throw new LLMError('OpenCode API 认证失败（HTTP 401），请检查 OPENCODE_API_KEY', {
+    throw new LLMError('OpenCode API 认证失败（HTTP 401），C:\\Users\\Zhuoran Tian\\.env 请检查 OPENCODE_API_KEY', {
       status: 401,
       code: 'AUTH',
     });
@@ -759,7 +759,11 @@ test('模型错误：给主人可排查提示、60 秒内不重复打扰、不�
   });
 
   const first = await brain.handle(c2cEvent('在吗'));
-  assert.match(first.reply, /OPENCODE_API_KEY/);
+  assert.match(first.reply, /卡了一下/);
+  assert.match(first.reply, /联系主人处理/);
+  assert.equal(first.reply.includes('OPENCODE_API_KEY'), false);
+  assert.equal(first.reply.includes('Zhuoran'), false);
+  assert.equal(first.reply.includes('Users'), false);
   assert.equal(first.meta.error, true);
   assert.equal(first.meta.code, 'AUTH');
   assert.equal(first.meta.status, 401);
@@ -770,24 +774,28 @@ test('模型错误：给主人可排查提示、60 秒内不重复打扰、不�
 
   now += 60_001;
   const third = await brain.handle(c2cEvent('现在呢'));
-  assert.match(third.reply, /OPENCODE_API_KEY/);
+  assert.match(third.reply, /联系主人处理/);
+  assert.equal(third.reply.includes('OPENCODE_API_KEY'), false);
 
   const session = await sessions.load('c2c', 'owner-1');
   assert.equal(session.messages.every((m) => m.role === 'user'), true);
 
-  // 对朋友只给含糊提示，不暴露配置信息
+  // 对朋友同样只给通用提示，不暴露任何配置或机主信息
   const friend = await brain.handle(c2cEvent('嗨', { conversationId: 'friend-1', senderId: 'friend-1' }));
   assert.match(friend.reply, /卡了一下/);
+  assert.match(friend.reply, /联系主人处理/);
   assert.equal(friend.reply.includes('OPENCODE_API_KEY'), false);
 
-  // 404 提示核对 URL / 模型名
+  // 404 也不再公开 OPENCODE_BASE_URL / OPENCODE_MODEL
   const llm404 = new FakeLLM(() => {
     throw new LLMError('not found', { status: 404, code: 'NOT_FOUND' });
   });
   const b404 = makeBrain({ llm: llm404 });
   const reply404 = await b404.brain.handle(c2cEvent('在吗'));
-  assert.match(reply404.reply, /OPENCODE_BASE_URL/);
-  assert.match(reply404.reply, /OPENCODE_MODEL/);
+  assert.match(reply404.reply, /卡了一下/);
+  assert.match(reply404.reply, /联系主人处理/);
+  assert.equal(reply404.reply.includes('OPENCODE_BASE_URL'), false);
+  assert.equal(reply404.reply.includes('OPENCODE_MODEL'), false);
 });
 
 test('本地 CLI 事件免访问限制、始终按主人处理，错误直接返回详情', async () => {

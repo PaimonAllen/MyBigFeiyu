@@ -1,9 +1,10 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 
 const LEVELS = { debug: 10, info: 20, warn: 30, error: 40, silent: 100 };
 
-/** 从日志文本中抹掉已知密钥与 Bearer 令牌 */
+/** 从日志文本中抹掉已知密钥、Bearer 令牌与本机用户目录（避免日志/报错带出机主用户名） */
 export function redactSecrets(text, secrets = []) {
   let out = String(text ?? '');
   for (const secret of secrets) {
@@ -13,6 +14,22 @@ export function redactSecrets(text, secrets = []) {
   }
   out = out.replace(/\bBearer\s+(?!Bearer\b)(?!\[REDACTED\])[A-Za-z0-9._~+/=-]+/gi, 'Bearer [REDACTED]');
   out = out.replace(/([?&](?:access_token|token|key|secret)=)[^&\s]+/gi, '$1[REDACTED]');
+  const homeValues = new Set();
+  try {
+    homeValues.add(os.homedir());
+  } catch {
+    // ignore
+  }
+  if (process.env.USERPROFILE) homeValues.add(process.env.USERPROFILE);
+  if (process.env.HOME) homeValues.add(process.env.HOME);
+  for (const home of homeValues) {
+    if (!home || home.length < 4) continue;
+    out = out.split(home).join('~');
+    out = out.split(home.replace(/\\/g, '/')).join('~');
+  }
+  out = out.replace(/[A-Za-z]:\\Users\\[^\\\s"'<>|]+/gi, '~');
+  out = out.replace(/\/Users\/[^/\s"'<>]+/g, '~');
+  out = out.replace(/\/home\/[^/\s"'<>]+/g, '~');
   return out;
 }
 

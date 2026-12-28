@@ -83,6 +83,55 @@ export function parseNaturalImageSearch(text, { aliases = [] } = {}) {
   return { keyword: truncateText(keyword, 60).trim(), count };
 }
 
+/**
+ * 解析自然语言画图请求（如「帮我画一张芙宁娜 海边泳装」「画个 saber 海边」「大肥鱼画一张初音未来」）。
+ * 只认明确的「画/绘制」动词，避免把“生成代码/生成表格”等普通请求误判成画图；
+ * 命中返回 { topic }（横竖方图/seed 仍由 parseDrawRequest 统一处理）；普通聊天或疑问句返回 null。
+ */
+export function parseNaturalDrawRequest(text, { aliases = [] } = {}) {
+  let s = String(text ?? '')
+    .replace(/\r?\n/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!s || /^[/／]/.test(s)) return null;
+  s = s.replace(/^(?:@\S+\s*)+/, '').trim();
+  const sortedAliases = [...aliases]
+    .map((item) => String(item ?? '').trim())
+    .filter(Boolean)
+    .sort((a, b) => b.length - a.length);
+  for (const alias of sortedAliases) {
+    if (s.toLowerCase().startsWith(alias.toLowerCase())) {
+      s = s.slice(alias.length).replace(/^[\s,，:：]+/, '').trim();
+      break;
+    }
+  }
+  const re =
+    /^(?:(?:请|請|麻烦|麻煩|拜托|拜託|帮我|幫我|帮忙|幫忙|给我|給我|能不能|可不可以|可以|能|想请你|想請你|你能|你可以|你能不能)\s*)*(?:画|畫|绘制|繪製)\s*(一下|一张|一張|一幅|一个|一個|个|张|張|幅)?\s*([\s\S]+)$/;
+  const match = re.exec(s);
+  if (!match) return null;
+  const classifier = match[1] || '';
+  let topic = String(match[2] || '')
+    .trim()
+    .replace(/^[「」『』“”"'《》【】\[\]()（）]+|[「」『』“”"'《》【】\[\]()（）]+$/g, '')
+    .replace(/(?:[。.!！?？~～…]+|(?:\s*(?:吧|呀|啊|呢|嘛|呗|好不好|可以吗|行吗|谢谢|拜託|拜托))+)$/g, '')
+    .trim();
+  if (!topic) return null;
+  if (/^(?:风|風|饼|餅|大饼|大餅|重点|重點|圈|押|蛇|龙|龍|等号|等號|线|線|法|图|圖|画|畫)$/.test(topic)) {
+    return null;
+  }
+  if (
+    !classifier &&
+    /^(?:风|風|饼|餅|大饼|大餅|面|重点|重點|圈|押|线|線|法|图|圖|画|畫|家|室|廊|报|報|展|册|冊|笔|筆|纸|紙|板|架|具|师|師)/.test(
+      topic,
+    )
+  ) {
+    return null;
+  }
+  if (!classifier && topic.length < 2) return null;
+  if (/^(?:怎么|如何|为什么|為什麼|能不能|是不是)/.test(topic)) return null;
+  return { topic: truncateText(topic, 200).trim() };
+}
+
 export class WebSearchError extends Error {
   constructor(message, { status = 0, code = 'WEB_SEARCH_ERROR', detail = '' } = {}) {
     super(message);

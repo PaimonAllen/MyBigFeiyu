@@ -124,20 +124,24 @@ def main():
             torch.set_num_threads(1)
         except Exception:
             pass
+        try:
+            torch.set_num_interop_threads(1)
+        except Exception:
+            pass
     except Exception as err:
         emit({"ok": False, "error": f"Python 绘图依赖缺失：{err}"}, 1)
 
-    effective_mode = select_gpu_mode(requested_mode)
-    device_label = "cpu"
-    if effective_mode != "cpu":
-        device_label = torch.cuda.get_device_name(0)
-    if effective_mode == "cpu" and not torch.cuda.is_available():
-        log("CUDA 不可用，将使用 CPU（非常慢，请耐心等待）")
-
     started = time.time()
     try:
-        dtype = torch.float16 if effective_mode != "cpu" else torch.float32
-        log(f"加载模型 {model_dir}（{effective_mode} / {device_label} / {str(dtype).replace('torch.', '')}）")
+        # 注意：Windows + torch 2.3.1 下，若先初始化 CUDA（torch.cuda.* / mem_get_info / get_device_name）
+        # 再让 diffusers 用 safetensors 内存映射加载 SDXL，极易在 load_state_dict 触发 access violation。
+        # 因此必须先在 CPU 上加载模型，之后才探测显存/选择 GPU 模式；请求 cpu 时直接按 float32 加载。
+        requested_cpu = requested_mode == "cpu"
+        dtype = torch.float32 if requested_cpu else torch.float16
+        log(
+            f"加载模型 {model_dir}（{requested_mode} / {'cpu' if requested_cpu else 'cpu-load'} / "
+            f"{str(dtype).replace('torch.', '')}）"
+        )
         pipe = StableDiffusionXLPipeline.from_pretrained(
             model_dir,
             torch_dtype=dtype,
@@ -159,6 +163,16 @@ def main():
             pipe.set_progress_bar_config(disable=True)
         except Exception:
             pass
+
+        effective_mode = select_gpu_mode(requested_mode)
+        device_label = "cpu" if effective_mode == "cpu" else torch.cuda.get_device_name(0)
+        if effective_mode == "cpu" and not requested_cpu:
+            log("CUDA 不可用，将使用 CPU（非常慢，请耐心等待）")
+            pipe.to(dtype=torch.float32)
+            dtype = torch.float32
+        log(
+            f"模型加载完成（{effective_mode} / {device_label} / {str(dtype).replace('torch.', '')}）"
+        )
 
         if effective_mode == "resident":
             pipe.to("cuda")

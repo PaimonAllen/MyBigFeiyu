@@ -5,7 +5,7 @@ const LOOKUP_UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36 MyBigFeiyu/1.0';
 
 const CHARACTER_HINT_RE =
-  /(?:角色(?!扮演)|人物|登場角色|登场角色|虛擬歌手|虚拟歌手|虚拟主播|虛擬主播|虚拟偶像|虛擬偶像|vocaloid|vtuber|动漫人物|動漫人物|漫画角色|漫畫角色|游戏角色|遊戲角色|少女|少年|女仆|女僕|公主|王子|骑士|騎士|魔法少女|魔女|巫女|修女|吸血鬼|精灵|精靈|恶魔|惡魔|天使|兽娘|獸娘|女性|男性)/i;
+  /(?:角色(?!扮演)|人物|登場角色|登场角色|虛擬歌手|虚拟歌手|虚拟主播|虛擬主播|虚拟偶像|虛擬偶像|虚拟艺人|虛擬藝人|虚拟形象|虛擬形象|虚拟UP主|虛擬UP主|vup|vtuber|up主|唱见|唱見|配音|声优|聲優|\bcv\b|歌手|歌姬|主播|vocaloid|动漫人物|動漫人物|漫画角色|漫畫角色|游戏角色|遊戲角色|少女|少年|女仆|女僕|公主|王子|骑士|騎士|魔法少女|魔女|巫女|修女|吸血鬼|精灵|精靈|恶魔|惡魔|天使|兽娘|獸娘|女性|男性)/i;
 const CONCEPT_HINT_RE =
   /(?:萌属性|萌屬性|萌点|萌點|用语|用語|概念|网络流行语|網絡流行語|萌宅|控|属性|屬性|服饰|服飾|发型|髮型)/i;
 const NSFW_TERMS_RE =
@@ -21,7 +21,12 @@ const STOP_LOOKUP_TERMS = new Set([
   '写实', '寫實', '横图', '橫圖', '竖图', '豎圖', '方图', '方圖', '全身', '半身', '特写', '特寫', '肖像', '微笑', '眨眼',
   '回眸', '看镜头', '看鏡頭', '教室', '图书馆', '圖書館', '咖啡厅', '咖啡廳', '花园', '花園', '森林', '雪山', '雨天',
   '下雪', '樱花树下', '櫻花樹下', '月光', '月夜', '舞台', '演唱会', '演唱會', '校服', '制服', '水手服', '礼服', '禮服',
-  '旗袍', '汉服', '漢服', '龙娘', '龍娘', '狐娘', '兔娘', '猫耳娘', '貓耳娘',
+  '旗袍', '汉服', '漢服', '龙娘', '龍娘', '狐娘', '兔娘', '猫耳娘', '貓耳娘', '婚礼', '婚禮', '结婚', '結婚', '情人节',
+  '情人節', '圣诞节', '聖誕節', '春节', '春節', '夏日', '夏天', '冬天', '春天', '秋天', '泳池', '温泉', '溫泉', '餐厅',
+  '餐廳', '街道', '街头', '街頭', '公园', '公園', '游乐园', '遊樂園', '卧室', '臥室', '客厅', '客廳', '窗边', '窗邊',
+  '雨天', '雪地', '花海', '草地', '海滩', '海灘', 'beach', 'ocean', 'swimsuit', 'bikini', 'wedding', 'dress',
+  'school', 'classroom', 'city', 'night', 'forest', 'sakura', 'cherry blossoms', '女仆咖啡厅', '女僕咖啡廳',
+  '女仆咖啡', '女僕咖啡', 'maid cafe', 'cafe', '咖啡馆', '咖啡館',
 ]);
 
 const SERIES_EN_MAP = new Map(
@@ -107,6 +112,98 @@ const SERIES_EN_MAP = new Map(
     '崩坏': 'honkai',
   }),
 );
+
+/**
+ * 常见易错/易混角色的人工校正表（别名 → 正确角色 / Danbooru 角色标签 / 所属作品）。
+ * 只用于消歧义与标签校正，发色/瞳色等外观仍优先从萌娘百科信息框实时读取；信息框缺失时用 fallback 兜底。
+ */
+const CURATED_CHARACTERS = [
+  {
+    id: 'saber',
+    terms: [
+      'saber', 'saber (fate)', 'saber(fate)', '阿尔托莉雅', '阿尔托莉亚', '阿尔托莉雅·潘德拉贡',
+      '阿尔托莉雅潘德拉贡', 'artoria', 'artoria pendragon', 'altria', 'altria pendragon', 'セイバー',
+    ],
+    moegirlTitle: '阿尔托莉雅·潘德拉贡',
+    title: '阿尔托莉雅·潘德拉贡',
+    primaryName: 'Saber',
+    englishNames: ['Saber', 'Altria Pendragon', 'Artoria Pendragon'],
+    nativeNames: ['アルトリア・ペンドラゴン'],
+    series: { zh: 'Fate系列', en: 'fate', label: 'Fate系列' },
+    danbooruTags: ['saber (fate)', 'saber', 'fate'],
+    genderTag: '1girl',
+    appearanceFallback: ['blonde hair', 'green eyes', 'ahoge', 'ponytail', 'long hair'],
+  },
+  {
+    id: 'hanser',
+    terms: ['hanser', 'hanser (vtuber)', '憨色', 'hanser小姐姐'],
+    moegirlTitle: 'Hanser',
+    title: 'Hanser',
+    primaryName: 'Hanser',
+    englishNames: ['Hanser'],
+    nativeNames: [],
+    series: { zh: 'B站（VirtuaReal）', en: 'virtuareal', label: 'B站 · VirtuaReal' },
+    danbooruTags: ['hanser (vtuber)', 'virtuareal', 'indie utaite'],
+    genderTag: '1girl',
+    appearanceFallback: ['brown hair', 'yellow eyes'],
+  },
+  {
+    id: 'yousa',
+    terms: ['泠鸢yousa', '泠鳶yousa', '泠鸢', '泠鳶', '冷鸟', '冷鳥', '阿鸢', 'yousa', 'lingyuan yousa', 'lingyuan'],
+    moegirlTitle: '泠鸢yousa',
+    title: '泠鸢yousa',
+    primaryName: 'Yousa',
+    englishNames: ['Yousa'],
+    nativeNames: [],
+    series: { zh: 'B站（VirtuaReal）', en: 'virtuareal', label: 'B站 · VirtuaReal' },
+    danbooruTags: ['yousa', 'virtuareal', 'indie virtual youtuber'],
+    genderTag: '1girl',
+    appearanceFallback: ['brown hair', 'red eyes'],
+  },
+  {
+    id: 'rem',
+    terms: ['雷姆', '蕾姆', 'rem', 'レム', 'rem (re:zero)'],
+    moegirlTitle: '雷姆(Re:从零开始的异世界生活)',
+    title: '雷姆',
+    primaryName: 'Rem',
+    englishNames: ['Rem'],
+    nativeNames: ['レム'],
+    series: { zh: 'Re:从零开始的异世界生活', en: 're:zero', label: 'Re:从零开始的异世界生活' },
+    danbooruTags: ['rem (re:zero)', 'rem', 're:zero'],
+    genderTag: '1girl',
+    appearanceFallback: ['blue hair', 'blue eyes', 'maid', 'maid headdress'],
+  },
+];
+
+function normalizeCharacterKey(value) {
+  return String(value ?? '')
+    .normalize('NFKC')
+    .toLowerCase()
+    .replace(/[\s_\-·・.。，,！!?？:：;；'"“”‘’()（）[\]【】/\\|]+/g, '');
+}
+
+const CURATED_BY_TERM = new Map();
+const CURATED_BY_TITLE = new Map();
+for (const entry of CURATED_CHARACTERS) {
+  for (const term of [entry.id, ...(entry.terms || []), entry.title, entry.moegirlTitle]) {
+    const key = normalizeCharacterKey(term);
+    if (key && !CURATED_BY_TERM.has(key)) CURATED_BY_TERM.set(key, entry);
+  }
+  for (const title of [entry.title, entry.moegirlTitle]) {
+    const key = normalizeCharacterKey(title);
+    if (key && !CURATED_BY_TITLE.has(key)) CURATED_BY_TITLE.set(key, entry);
+  }
+}
+
+function findCuratedByTerm(term) {
+  const key = normalizeCharacterKey(term);
+  return key ? CURATED_BY_TERM.get(key) || null : null;
+}
+
+function findCuratedByTitle(title) {
+  const key = normalizeCharacterKey(title);
+  return key ? CURATED_BY_TITLE.get(key) || null : null;
+}
 
 const HAIR_COLOR_RULES = [
   [/渐变|漸變/, 'gradient hair'],
@@ -326,6 +423,8 @@ export const SEARCH_KEYWORD_TAGS = new Map(
     漢服: 'hanfu',
     婚纱: 'wedding dress',
     婚紗: 'wedding dress',
+    婚礼: 'wedding, wedding dress',
+    婚禮: 'wedding, wedding dress',
     花嫁: 'wedding dress',
     礼服: 'dress',
     禮服: 'dress',
@@ -682,11 +781,15 @@ function isLatinCharacterName(value) {
   return name.split(/\s+/).length <= 5;
 }
 
+const SCENE_PAGE_TITLE_RE =
+  /[（(](?:场景|場景|地点|地點|背景|概念|物品|食物|店铺|店鋪|建筑|建築|设定|設定)[)）]|(?:场景|場景|概念|用语|用語)$/;
+
 function scoreEvidence(ev, term, source) {
   if (!ev || ev.status !== 'ok' || ev.isDisambig) return -99;
   const text = `${ev.title || term}\n${ev.extract || ''}`;
   const extract = String(ev.extract || '').trim();
   const head = text.slice(0, 260);
+  if (SCENE_PAGE_TITLE_RE.test(ev.title || '')) return -50;
   if (!CHARACTER_HINT_RE.test(head)) return -50;
   // 游戏/动画/漫画作品本体条目常以《作品名》开头，不能当成角色
   if (/^《[^》]+》/.test(extract)) return -50;
@@ -719,6 +822,114 @@ function normalizeTopicSegments(topic) {
     .split(/[\s,，、。.!！?？;；/\\|()（）【】\[\]「」『』]+/)
     .map((item) => item.replace(/^[-_]+|[-_]+$/g, '').trim())
     .filter((item) => item.length >= 2 && item.length <= 24);
+}
+
+/** 从主题里切出候选角色名：优先保留人工表里的多词别名（如 Artoria Pendragon），再取其余非场景词 */
+function extractCandidateTerms(rawTopic) {
+  const text = String(rawTopic ?? '').replace(/\s+/g, ' ').trim();
+  if (!text) return [];
+  const tokens = text
+    .split(/[\s,，、。.!！?？;；/\\|()（）【】\[\]「」『』"“”'‘’]+/)
+    .map((item) => item.replace(/^[-_]+|[-_]+$/g, '').trim())
+    .filter((item) => item && item.length <= 24);
+  if (tokens.length === 0) return [];
+  const candidates = [];
+  const covered = new Set();
+  const addCandidate = (term) => {
+    const value = String(term ?? '').trim();
+    if (!value || value.length < 2 || value.length > 24) return;
+    if (STOP_LOOKUP_TERMS.has(value.toLowerCase())) return;
+    if (candidates.some((item) => item.toLowerCase() === value.toLowerCase())) return;
+    candidates.push(value);
+  };
+  // 连续词组的人工校正别名优先（如 "Artoria Pendragon"）
+  for (let len = Math.min(4, tokens.length); len >= 1; len -= 1) {
+    for (let i = 0; i + len <= tokens.length; i += 1) {
+      let overlaps = false;
+      for (let k = i; k < i + len; k += 1) {
+        if (covered.has(k)) overlaps = true;
+      }
+      if (overlaps) continue;
+      const phrase = tokens.slice(i, i + len).join(' ');
+      if (!findCuratedByTerm(phrase)) continue;
+      addCandidate(phrase);
+      for (let k = i; k < i + len; k += 1) covered.add(k);
+    }
+  }
+  for (let i = 0; i < tokens.length; i += 1) {
+    if (covered.has(i)) continue;
+    const token = tokens[i];
+    if (/^\d+$/.test(token)) continue;
+    addCandidate(token);
+  }
+  const allTokensAreStop =
+    tokens.length > 0 && tokens.every((token) => STOP_LOOKUP_TERMS.has(token.toLowerCase()));
+  if (
+    candidates.length === 0 &&
+    text.length <= 24 &&
+    !STOP_LOOKUP_TERMS.has(text.toLowerCase()) &&
+    !allTokensAreStop
+  ) {
+    addCandidate(text);
+  }
+  return candidates;
+}
+
+function combineCharacterProfiles(profiles, rawTopic) {
+  const characters = profiles.map(({ characters: _nested, ...rest }) => rest);
+  const girls = characters.filter((item) => item.genderTag === '1girl').length;
+  const boys = characters.length - girls;
+  const genderTags = [];
+  if (girls > 0) genderTags.push(girls === 1 ? '1girl' : `${girls}girls`);
+  if (boys > 0) genderTags.push(boys === 1 ? '1boy' : `${boys}boys`);
+  const isGenderTag = (tag) => /^\d+(?:girl|boy)s?$/.test(tag);
+  const characterTags = [];
+  const addTag = (tag) => {
+    const value = String(tag ?? '').trim().toLowerCase();
+    if (value && !characterTags.includes(value)) characterTags.push(value);
+  };
+  for (const tag of genderTags) addTag(tag);
+  for (const item of characters) {
+    for (const tag of item.characterTags || []) {
+      if (!isGenderTag(tag)) addTag(tag);
+    }
+  }
+  const appearanceTags = characters[0].appearanceTags
+    ? characters[0].appearanceTags.filter((tag) =>
+        characters.every((item) => (item.appearanceTags || []).includes(tag)),
+      )
+    : [];
+  const tags = [...new Set([...characterTags, ...appearanceTags])];
+  const sources = [...new Set(characters.flatMap((item) => item.sources || []))];
+  const primary = characters[0];
+  return {
+    ...primary,
+    found: true,
+    topic: rawTopic,
+    multi: true,
+    characters,
+    title: primary.title,
+    matchedTerm: primary.matchedTerm,
+    matchedTerms: characters.map((item) => item.matchedTerm).filter(Boolean),
+    primaryName: primary.primaryName,
+    englishNames: [...new Set(characters.flatMap((item) => item.englishNames || []))].slice(0, 8),
+    nativeNames: [...new Set(characters.flatMap((item) => item.nativeNames || []))].slice(0, 8),
+    sources,
+    summary: characters
+      .map((item) => item.summary)
+      .filter(Boolean)
+      .join(' / ')
+      .slice(0, 800),
+    fields: primary.fields || {},
+    genderTag: genderTags.join(', '),
+    characterTags,
+    appearanceTags,
+    tags,
+    evidenceText: characters
+      .map((item, index) => `## 角色 ${index + 1}：${item.title}\n${item.evidenceText || ''}`)
+      .join('\n')
+      .slice(0, 4000),
+  };
 }
 
 /**
@@ -805,91 +1016,166 @@ export class CharacterLookup {
     return '';
   }
 
-  async lookup(topic, { signal } = {}) {
-    const rawTopic = String(topic ?? '').replace(/\s+/g, ' ').trim();
-    if (!rawTopic) return { found: false, topic: '', tags: [] };
-    const cacheKey = rawTopic.toLowerCase();
-    const cached = this.cacheGet(cacheKey);
-    if (cached) return cached;
-
-    const segments = normalizeTopicSegments(rawTopic).filter((item) => !STOP_LOOKUP_TERMS.has(item));
-    const candidates = [];
-    const addCandidate = (term) => {
-      const value = String(term ?? '').trim();
-      if (!value || value.length < 2 || value.length > 24) return;
-      if (candidates.some((item) => item.toLowerCase() === value.toLowerCase())) return;
-      candidates.push(value);
+  async resolveTerm(term, { signal, rawTopic = term } = {}) {
+    const curated = findCuratedByTerm(term);
+    const fetchMoe = async (title) => {
+      try {
+        return (await this.wallpaper.getMoegirlEvidence?.(title)) || null;
+      } catch (err) {
+        this.logger?.debug?.(`[画图] 萌娘百科查询「${title}」失败：${err?.message || err}`);
+        return null;
+      }
     };
-    for (const segment of segments.slice(0, 4)) addCandidate(segment);
-    if (candidates.length === 0 && rawTopic.length <= 24 && !STOP_LOOKUP_TERMS.has(rawTopic)) {
-      addCandidate(rawTopic);
+    const fetchWiki = async (title) => {
+      try {
+        let ev = (await this.wallpaper.getWikipediaEvidence?.(title)) || null;
+        if (ev?.status === 'error') {
+          ev = (await this.wallpaper.getWikipediaEvidence?.(title)) || ev;
+        }
+        return ev;
+      } catch (err) {
+        this.logger?.debug?.(`[画图] 维基百科查询「${title}」失败：${err?.message || err}`);
+        return null;
+      }
+    };
+    const isUsable = (ev) => Boolean(ev && ev.status === 'ok' && !ev.isDisambig && ev.title);
+    let [moegirl, wikipedia] = await Promise.all([fetchMoe(term), fetchWiki(term)]);
+
+    if (curated) {
+      const curatedKeys = new Set(
+        [
+          curated.moegirlTitle,
+          curated.title,
+          curated.id,
+          ...(curated.englishNames || []),
+          ...(curated.nativeNames || []),
+        ]
+          .map((item) => normalizeEvidenceKey(item))
+          .filter(Boolean),
+      );
+      const matchesCurated = (ev) => isUsable(ev) && curatedKeys.has(normalizeEvidenceKey(ev.title));
+      // 人工表角色的百科/维基只接受标题确实对应的条目，忽略模糊搜索带出的同名/笔名噪点
+      if (!matchesCurated(moegirl)) moegirl = null;
+      if (!matchesCurated(wikipedia)) wikipedia = null;
     }
-    if (candidates.length === 0) {
-      const empty = { found: false, topic: rawTopic, reason: 'no_candidate', tags: [] };
-      this.cacheSet(cacheKey, empty);
-      return empty;
+
+    // 人工校正表命中：直接定位到正确的萌娘百科正式条目（如 saber → 阿尔托莉雅·潘德拉贡）
+    if (
+      curated?.moegirlTitle &&
+      (!isUsable(moegirl) ||
+        (normalizeEvidenceKey(moegirl.title) !== normalizeEvidenceKey(curated.moegirlTitle) &&
+          !findCuratedByTitle(moegirl.title)))
+    ) {
+      moegirl = null;
+      const exact = await fetchMoe(curated.moegirlTitle);
+      if (isUsable(exact)) moegirl = exact;
+    }
+
+    // 消歧义（如「雷姆」）：尝试用「角色」消歧词查维基百科角色条目
+    if (!curated && !isUsable(moegirl) && !isUsable(wikipedia) && term.length <= 12 && !/\s/.test(term)) {
+      const disambig = await fetchWiki(`${term} (角色)`);
+      if (isUsable(disambig)) wikipedia = disambig;
+    }
+
+    // 若维基百科给出了正式角色条目，用它当标题再查萌娘百科，补全信息框/别名
+    if (!curated && !isUsable(moegirl) && isUsable(wikipedia) && wikipedia.title) {
+      if (normalizeEvidenceKey(wikipedia.title) !== normalizeEvidenceKey(term)) {
+        const moeByTitle = await fetchMoe(wikipedia.title);
+        if (isUsable(moeByTitle)) moegirl = moeByTitle;
+      }
+    }
+
+    // 没有人工表时，从萌娘百科消歧义列表里挑角色条目候选（例如「雷姆」「Saber」）
+    if (!curated && moegirl?.isDisambig && !isUsable(wikipedia)) {
+      const entries = Array.isArray(moegirl.linkEntries) ? moegirl.linkEntries : [];
+      const candidateTitles = [];
+      const termKey = normalizeCharacterKey(term);
+      for (const entry of entries) {
+        const text = String(entry?.text || '');
+        if (!CHARACTER_HINT_RE.test(text)) continue;
+        for (const title of entry?.titles || []) {
+          const titleKey = normalizeCharacterKey(title);
+          if (!title || !titleKey || titleKey === termKey) continue;
+          if (SCENE_PAGE_TITLE_RE.test(title)) continue;
+          if (candidateTitles.some((item) => normalizeCharacterKey(item) === titleKey)) continue;
+          candidateTitles.push(title);
+          break;
+        }
+        if (candidateTitles.length >= 3) break;
+      }
+      for (const candidateTitle of candidateTitles) {
+        const candidateMoe = await fetchMoe(candidateTitle);
+        if (isUsable(candidateMoe)) {
+          moegirl = candidateMoe;
+          break;
+        }
+      }
     }
 
     const evidenceList = [];
-    await Promise.all(
-      candidates.map(async (term) => {
-        try {
-          let [moegirl, wikipedia] = await Promise.all([
-            this.wallpaper.getMoegirlEvidence?.(term),
-            this.wallpaper.getWikipediaEvidence?.(term),
-          ]);
-          // 消歧义（如「雷姆」）：尝试用「角色」消歧词查维基百科角色条目
-          if (
-            (!moegirl || moegirl.isDisambig) &&
-            (!wikipedia || wikipedia.isDisambig) &&
-            term.length <= 12 &&
-            !/\s/.test(term)
-          ) {
-            const disambig = await this.wallpaper.getWikipediaEvidence?.(`${term} (角色)`);
-            if (disambig && disambig.status === 'ok' && !disambig.isDisambig) {
-              wikipedia = disambig;
-              moegirl = null;
-            }
-          }
-          if (moegirl && !moegirl.isDisambig) evidenceList.push({ term, source: 'moegirl', ev: moegirl });
-          if (wikipedia && !wikipedia.isDisambig) evidenceList.push({ term, source: 'wikipedia', ev: wikipedia });
-        } catch (err) {
-          this.logger?.debug?.(`[画图] 百科查询「${term}」失败：${err?.message || err}`);
-        }
-      }),
-    );
-    if (evidenceList.length === 0) {
-      const missing = { found: false, topic: rawTopic, reason: 'lookup_failed', tags: [] };
-      this.cacheSet(cacheKey, missing);
-      return missing;
+    if (isUsable(moegirl)) evidenceList.push({ term, source: 'moegirl', ev: moegirl });
+    if (isUsable(wikipedia)) evidenceList.push({ term, source: 'wikipedia', ev: wikipedia });
+    for (const item of evidenceList) {
+      item.score = curated ? 10 : scoreEvidence(item.ev, item.term, item.source);
     }
-    for (const item of evidenceList) item.score = scoreEvidence(item.ev, item.term, item.source);
     evidenceList.sort((a, b) => b.score - a.score);
-    const best = evidenceList[0];
+    let best = evidenceList[0] || null;
+
+    if (curated) {
+      // 人工校正表命中：无论百科结果如何，都按正确角色生成；百科只用于补充外观/简介
+      const synthetic = {
+        status: 'ok',
+        title: curated.title || curated.moegirlTitle || term,
+        extract:
+          (isUsable(moegirl) && moegirl.extract) ||
+          (isUsable(wikipedia) && wikipedia.extract) ||
+          '',
+        aliasesRaw: [...(curated.englishNames || [])],
+        nativeAliasesRaw: [...(curated.nativeNames || [])],
+        isDisambig: false,
+      };
+      best = isUsable(moegirl)
+        ? { term, source: 'moegirl', ev: moegirl, score: 10 }
+        : { term, source: 'curated', ev: synthetic, score: 10 };
+    }
+
     if (!best || best.score < 5) {
-      const missing = {
-        found: false,
-        topic: rawTopic,
-        reason: 'not_character',
+      return {
+        profile: null,
         topCandidate: best?.ev?.title || '',
         topScore: best?.score ?? 0,
-        tags: [],
+        hadEvidence: evidenceList.length > 0,
       };
-      this.cacheSet(cacheKey, missing);
-      return missing;
     }
 
     // 同术语的另一个百科证据也用于补充别名/简介
     const sameTermEvidence = evidenceList.filter(
-      (item) => item.term.toLowerCase() === best.term.toLowerCase() && item.ev?.status === 'ok' && !item.ev.isDisambig,
+      (item) =>
+        item.term.toLowerCase() === best.term.toLowerCase() && item.ev?.status === 'ok' && !item.ev.isDisambig,
     );
-    const moe = sameTermEvidence.find((item) => item.source === 'moegirl')?.ev || (best.source === 'moegirl' ? best.ev : null);
-    const wiki = sameTermEvidence.find((item) => item.source === 'wikipedia')?.ev || (best.source === 'wikipedia' ? best.ev : null);
-    const infoHtml = moe?.title ? await this.fetchMoegirlHtml(moe.title, { signal }) : '';
+    const effectiveCurated =
+      curated || findCuratedByTitle(moegirl?.title || wikipedia?.title || best.ev?.title || '');
+    const moe =
+      (best.source === 'moegirl' ? best.ev : null) ||
+      sameTermEvidence.find((item) => item.source === 'moegirl')?.ev ||
+      (isUsable(moegirl) ? moegirl : null);
+    const wiki =
+      (best.source === 'wikipedia' ? best.ev : null) ||
+      sameTermEvidence.find((item) => item.source === 'wikipedia')?.ev ||
+      (isUsable(wikipedia) ? wikipedia : null);
+    const infoTitle =
+      moe?.title ||
+      effectiveCurated?.moegirlTitle ||
+      effectiveCurated?.title ||
+      wiki?.title ||
+      best.ev.title ||
+      '';
+    const infoHtml = infoTitle ? await this.fetchMoegirlHtml(infoTitle, { signal }) : '';
     const info = extractMoegirlCharacterInfo(infoHtml);
     const summary = String(moe?.extract || wiki?.extract || '').replace(/\s+/g, ' ').trim().slice(0, 800);
 
     const rawAliases = [
+      ...(effectiveCurated?.englishNames || []),
       ...info.foreignEn,
       ...(moe?.aliasesRaw || []),
       ...(wiki?.aliasesRaw || []),
@@ -914,6 +1200,7 @@ export class CharacterLookup {
     });
     const nativeNames = [
       ...new Set([
+        ...(effectiveCurated?.nativeNames || []),
         ...info.foreignJa,
         ...(moe?.nativeAliasesRaw || []),
         ...(wiki?.nativeAliasesRaw || []),
@@ -921,71 +1208,90 @@ export class CharacterLookup {
       ]),
     ].slice(0, 4);
 
-    let seriesZh = String(
-      info.fields.work ||
-        extractSeriesFromText(summary, best.ev?.extract || '', wiki?.extract || '') ||
-        '',
-    )
-      .replace(/^《|》$/g, '')
-      .replace(/[（(].*?[)）]/g, '')
-      .split(/[、,，；;]/)[0]
-      .trim()
-      .slice(0, 40);
-    if (SERIES_EXCLUDE_TITLES.has(seriesZh)) seriesZh = '';
-    if (!seriesZh) {
-      const combined = `${rawTopic} ${summary} ${best.ev?.title || ''}`.toLowerCase();
-      if (/vocaloid|ボーカロイド|初音未来|初音未來|初音ミク|hatsune miku/.test(combined)) {
-        seriesZh = 'VOCALOID';
-      } else if (/东方project|東方project|touhou|幻想乡|幻想鄉/.test(combined)) {
-        seriesZh = '东方Project';
+    let seriesZh = '';
+    let seriesEn = '';
+    let seriesLabel = '';
+    if (effectiveCurated?.series) {
+      seriesZh = String(effectiveCurated.series.zh || '');
+      seriesEn = String(effectiveCurated.series.en || '');
+      seriesLabel = String(effectiveCurated.series.label || '');
+    } else {
+      seriesZh = String(
+        info.fields.work ||
+          extractSeriesFromText(summary, best.ev?.extract || '', wiki?.extract || '') ||
+          '',
+      )
+        .replace(/^《|》$/g, '')
+        .replace(/[（(].*?[)）]/g, '')
+        .split(/[、,，；;]/)[0]
+        .trim()
+        .slice(0, 40);
+      if (SERIES_EXCLUDE_TITLES.has(seriesZh)) seriesZh = '';
+      if (!seriesZh) {
+        const combined = `${rawTopic} ${summary} ${best.ev?.title || ''}`.toLowerCase();
+        if (/vocaloid|ボーカロイド|初音未来|初音未來|初音ミク|hatsune miku/.test(combined)) {
+          seriesZh = 'VOCALOID';
+        } else if (/东方project|東方project|touhou|幻想乡|幻想鄉/.test(combined)) {
+          seriesZh = '东方Project';
+        }
+      }
+      seriesEn = await this.resolveSeriesEnglish(seriesZh);
+      if (!seriesEn && seriesFromAlias.length > 0) {
+        seriesEn = (await this.resolveSeriesEnglish(seriesFromAlias[0])) || seriesFromAlias[0].toLowerCase();
       }
     }
-    let seriesEn = await this.resolveSeriesEnglish(seriesZh);
-    if (!seriesEn && seriesFromAlias.length > 0) {
-      seriesEn = (await this.resolveSeriesEnglish(seriesFromAlias[0])) || seriesFromAlias[0].toLowerCase();
-    }
 
-    const primaryName = englishCandidates[0] || '';
+    const primaryName = effectiveCurated?.primaryName || englishCandidates[0] || '';
     const primaryLower = primaryName.toLowerCase();
     const nameTags = [];
     const addNameTag = (value) => {
       const tag = String(value ?? '').trim().toLowerCase();
       if (tag && !nameTags.includes(tag)) nameTags.push(tag);
     };
-    if (primaryLower) {
-      addNameTag(seriesEn ? `${primaryLower} (${seriesEn})` : primaryLower);
-      addNameTag(primaryLower);
+    if (effectiveCurated?.danbooruTags?.length) {
+      for (const tag of effectiveCurated.danbooruTags) addNameTag(tag);
+    } else {
+      if (primaryLower) {
+        addNameTag(seriesEn ? `${primaryLower} (${seriesEn})` : primaryLower);
+        addNameTag(primaryLower);
+      }
+      if (seriesEn) addNameTag(seriesEn);
     }
-    if (seriesEn) addNameTag(seriesEn);
 
-    const genderTag = detectGenderTag(info, summary, rawTopic);
+    const genderTag = effectiveCurated?.genderTag || detectGenderTag(info, summary, rawTopic);
     const appearanceTags = extractCharacterTagsFromInfo(info, {
       summary,
       fields: info.fields,
-      topic: rawTopic,
+      // 角色外观标签不混入主题场景词（海边/泳装等由 scene 翻译统一处理）
+      topic: '',
     });
+    for (const tag of effectiveCurated?.appearanceFallback || []) {
+      const normalized = String(tag ?? '').trim().toLowerCase();
+      if (normalized && !appearanceTags.includes(normalized)) appearanceTags.push(normalized);
+    }
     const characterTags = [...new Set([genderTag, ...nameTags])];
     const tags = [...new Set([...characterTags, ...appearanceTags])];
     const sourceLabels = [];
     if (moe?.status === 'ok') sourceLabels.push('萌娘百科');
     if (wiki?.status === 'ok') sourceLabels.push('维基百科');
-    const pageUrl = moe?.title
-      ? `${MOEGIRL_BASE_URL}/${encodeURIComponent(moe.title)}`
-      : '';
+    if (effectiveCurated && sourceLabels.length === 0) sourceLabels.push('角色资料库');
+    const pageUrl = moe?.title ? `${MOEGIRL_BASE_URL}/${encodeURIComponent(moe.title)}` : '';
 
     const profile = {
       found: true,
       topic: rawTopic,
-      matchedTerm: best.term,
-      title: moe?.title || wiki?.title || best.ev.title || best.term,
+      matchedTerm: term,
+      title: effectiveCurated?.title || moe?.title || wiki?.title || best.ev.title || term,
       source: best.source,
       sources: sourceLabels,
       pageUrl,
       summary,
-      englishNames: englishCandidates.slice(0, 4),
+      englishNames: effectiveCurated?.englishNames?.length
+        ? [...new Set([...effectiveCurated.englishNames, ...englishCandidates])].slice(0, 6)
+        : englishCandidates.slice(0, 4),
       primaryName,
       nativeNames,
-      series: { zh: seriesZh, en: seriesEn },
+      series: { zh: seriesZh, en: seriesEn, ...(seriesLabel ? { label: seriesLabel } : {}) },
       genderTag,
       characterTags,
       appearanceTags,
@@ -993,8 +1299,10 @@ export class CharacterLookup {
       fields: info.fields,
       foreignEn: info.foreignEn,
       foreignJa: info.foreignJa,
+      ...(effectiveCurated ? { curatedId: effectiveCurated.id } : {}),
       evidenceText: [
-        `title: ${moe?.title || wiki?.title || best.ev.title || best.term}`,
+        `title: ${effectiveCurated?.title || moe?.title || wiki?.title || best.ev.title || term}`,
+        effectiveCurated ? `curated: ${effectiveCurated.id}` : '',
         info.fields.hair ? `hair: ${info.fields.hair}` : '',
         info.fields.eyes ? `eyes: ${info.fields.eyes}` : '',
         info.fields.moe ? `moe: ${info.fields.moe}` : '',
@@ -1006,8 +1314,57 @@ export class CharacterLookup {
         .join('\n')
         .slice(0, 1600),
     };
-    this.cacheSet(cacheKey, profile);
-    return profile;
+    return { profile, topCandidate: profile.title, topScore: best.score ?? 10, hadEvidence: true };
+  }
+
+  async lookup(topic, { signal } = {}) {
+    const rawTopic = String(topic ?? '').replace(/\s+/g, ' ').trim();
+    if (!rawTopic) return { found: false, topic: '', tags: [] };
+    const cacheKey = rawTopic.toLowerCase();
+    const cached = this.cacheGet(cacheKey);
+    if (cached) return cached;
+
+    const candidates = extractCandidateTerms(rawTopic);
+    if (candidates.length === 0) {
+      const empty = { found: false, topic: rawTopic, reason: 'no_candidate', tags: [] };
+      this.cacheSet(cacheKey, empty);
+      return empty;
+    }
+
+    const results = await Promise.all(
+      candidates.slice(0, 5).map((term) => this.resolveTerm(term, { signal, rawTopic })),
+    );
+    const profiles = [];
+    const seen = new Set();
+    for (const result of results) {
+      const profile = result?.profile;
+      if (!profile?.found) continue;
+      const key = normalizeEvidenceKey(`${profile.title}|${profile.primaryName}`);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      profiles.push(profile);
+    }
+
+    if (profiles.length === 0) {
+      const hadEvidence = results.some((item) => item?.hadEvidence);
+      const top = results
+        .map((item) => ({ title: item?.topCandidate || '', score: Number(item?.topScore) || 0 }))
+        .sort((a, b) => b.score - a.score)[0];
+      const missing = {
+        found: false,
+        topic: rawTopic,
+        reason: hadEvidence ? 'not_character' : 'lookup_failed',
+        ...(top?.title ? { topCandidate: top.title } : {}),
+        ...(hadEvidence ? { topScore: top?.score ?? 0 } : {}),
+        tags: [],
+      };
+      this.cacheSet(cacheKey, missing);
+      return missing;
+    }
+
+    const combined = profiles.length === 1 ? profiles[0] : combineCharacterProfiles(profiles, rawTopic);
+    this.cacheSet(cacheKey, combined);
+    return combined;
   }
 }
 

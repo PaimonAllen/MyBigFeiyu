@@ -3,6 +3,7 @@ import { chunkMarkdownText, truncateText } from '../util/text.js';
 import { toBrainEvent } from './qq-event.js';
 import { ReplyLimiter, isPassiveFallbackError } from './reply-limiter.js';
 import { formatDrawResultCaption } from '../image-draw.js';
+import { formatDrawError } from '../util/user-error.js';
 
 function describeSendError(err) {
   const parts = [];
@@ -41,12 +42,11 @@ export function schedulePendingDrawDelivery({
     async (err) => {
       logger?.warn?.(`[画图] 后台任务失败 job=${pending.jobId}：${err?.message || err}`);
       try {
-        await sendReplyText(
-          bot,
-          target,
-          `画图失败啦…${truncateText(String(err?.message || '后台渲染出错'), 180)}`,
-          { config, logger, replyLimiter },
-        );
+        await sendReplyText(bot, target, formatDrawError(err, { config }), {
+          config,
+          logger,
+          replyLimiter,
+        });
       } catch (sendErr) {
         logger?.error?.(`[画图] 失败提示发送也失败：${describeSendError(sendErr)}`);
       }

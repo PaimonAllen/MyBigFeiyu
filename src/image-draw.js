@@ -16,6 +16,7 @@ import {
   parseLlmTagResponse,
 } from './image-prompt.js';
 import { truncateText } from './util/text.js';
+import { redactSensitiveText } from './util/user-error.js';
 
 export class ImageDrawError extends Error {
   constructor(message, { code = 'DRAW_ERROR', cause = undefined } = {}) {
@@ -147,7 +148,7 @@ export class ImageDrawService {
       throw new ImageDrawError('机器人正在停止，暂时不能提交画图任务。', { code: 'CANCELLED' });
     }
     if (!this.imageConfig.enabled) {
-      throw new ImageDrawError('画图功能现在关着（IMAGE_ENABLED=false）。', { code: 'DISABLED' });
+      throw new ImageDrawError('画图功能现在没开哦…请联系主人处理。', { code: 'DISABLED' });
     }
     const parsed = parseDrawRequest(topic);
     if (!parsed.topic) {
@@ -158,10 +159,8 @@ export class ImageDrawService {
     }
     const missing = this.missingAssets();
     if (missing.length > 0) {
-      throw new ImageDrawError(
-        `画图模型/环境还没准备好（缺少：${missing.join('、')}）。请先运行 node scripts/fetch-image-assets.mjs 与 scripts/setup-image.ps1。`,
-        { code: 'NOT_READY' },
-      );
+      this.logger?.warn?.(`[画图] 模型/环境未就绪：${missing.join(' / ')}`);
+      throw new ImageDrawError('画图模型/环境还没准备好，请联系主人处理。', { code: 'NOT_READY' });
     }
     const now = this.now();
     if (senderKey && this.cooldownMs > 0 && this.lastSubmitByKey.has(senderKey)) {
@@ -269,8 +268,8 @@ export class ImageDrawService {
         const result = await this.llm.chat(messages, {
           purpose: 'image-prompt',
           temperature: 0.2,
-          maxTokens: 800,
-          timeoutMs: 45000,
+          maxTokens: 1600,
+          timeoutMs: 60000,
           sessionId: 'mybigfeiyu-image-prompt',
         });
         llmTags = parseLlmTagResponse(result?.text);
@@ -332,11 +331,28 @@ export class ImageDrawService {
       gpu_mode: this.imageConfig.gpuMode,
     };
 
+    const invokeWorker = () =>
+      typeof this.workerRunner === 'function'
+        ? this.workerRunner(payload, job, this)
+        : this.runWorkerProcess(payload, job);
     let workerResult;
-    if (typeof this.workerRunner === 'function') {
-      workerResult = await this.workerRunner(payload, job, this);
-    } else {
-      workerResult = await this.runWorkerProcess(payload, job);
+    const workerStartedAt = this.now();
+    try {
+      workerResult = await invokeWorker();
+    } catch (err) {
+      const workerElapsed = Math.max(0, this.now() - workerStartedAt);
+      const retryable =
+        typeof this.workerRunner !== 'function' &&
+        err?.code === 'WORKER_FAILED' &&
+        workerElapsed < 120_000 &&
+        !/out of memory|显存|模型目录|缺少|not found|ENOENT/i.test(String(err?.message || ''));
+      if (!retryable || this.stopped) throw err;
+      this.logger?.warn?.(
+        `[画图] ${job.id} 渲染进程异常退出（${(workerElapsed / 1000).toFixed(1)}s），稍后自动重试一次`,
+      );
+      await this.sleep(3000);
+      if (this.stopped) throw new ImageDrawError('机器人正在停止，画图任务已取消。', { code: 'CANCELLED' });
+      workerResult = await invokeWorker();
     }
     let stat = null;
     try {
@@ -349,8 +365,13 @@ export class ImageDrawService {
     }
     this.cleanupOutputs();
     const elapsedMs = Math.max(0, this.now() - startedAt);
+    const characterLabel = prepared.profile?.found
+      ? prepared.profile.characters?.length > 1
+        ? prepared.profile.characters.map((item) => item.title).join(' / ')
+        : prepared.profile.title
+      : '通用';
     this.logger?.info?.(
-      `[画图] 完成任务 ${job.id}：${payload.width}x${payload.height} seed=${seed} 角色=${prepared.profile?.found ? prepared.profile.title : '通用'} 耗时=${(elapsedMs / 1000).toFixed(1)}s mode=${workerResult?.gpu_mode || payload.gpu_mode}`,
+      `[画图] 完成任务 ${job.id}：${payload.width}x${payload.height} seed=${seed} 角色=${characterLabel} 耗时=${(elapsedMs / 1000).toFixed(1)}s mode=${workerResult?.gpu_mode || payload.gpu_mode}`,
     );
     return {
       id: job.id,
@@ -393,7 +414,7 @@ export class ImageDrawService {
         });
       } catch (err) {
         reject(
-          new ImageDrawError(`无法启动绘图进程：${err?.message || err}`, {
+          new ImageDrawError(`无法启动绘图进程：${redactSensitiveText(err?.message || err)}`, {
             code: 'WORKER_FAILED',
             cause: err,
           }),
@@ -426,7 +447,7 @@ export class ImageDrawService {
       }, timeoutMs);
       child.on('error', (err) => {
         finish(
-          new ImageDrawError(`绘图进程启动失败：${err?.message || err}`, {
+          new ImageDrawError(`绘图进程启动失败：${redactSensitiveText(err?.message || err)}`, {
             code: 'WORKER_FAILED',
             cause: err,
           }),
@@ -473,26 +494,28 @@ export class ImageDrawService {
           finish(new ImageDrawError('画图任务已因机器人停止而取消。', { code: 'CANCELLED' }));
           return;
         }
-        const reason =
-          parsed?.error ||
-          stderrTail
-            .split(/\r?\n/)
-            .map((line) => line.trim())
-            .filter(Boolean)
-            .slice(-3)
-            .join(' | ') ||
-          `exit code ${code}`;
-        finish(
-          new ImageDrawError(`绘图失败：${truncateText(reason, 260)}`, {
-            code: timedOut ? 'TIMEOUT' : 'WORKER_FAILED',
-          }),
+        const tail = stderrTail
+          .split(/\r?\n/)
+          .map((line) => line.trim())
+          .filter(Boolean)
+          .slice(-3)
+          .join(' | ');
+        const reason = parsed?.error
+          ? parsed.error
+          : `exit code ${code}${tail ? `: ${tail}` : ''}`;
+        const drawErr = new ImageDrawError(
+          `绘图失败：${truncateText(redactSensitiveText(reason), 260)}`,
+          { code: timedOut ? 'TIMEOUT' : 'WORKER_FAILED' },
         );
+        drawErr.workerExitCode = code;
+        drawErr.workerTimedOut = timedOut;
+        finish(drawErr);
       });
       try {
         child.stdin?.end(JSON.stringify(payload));
       } catch (err) {
         finish(
-          new ImageDrawError(`无法向绘图进程发送任务：${err?.message || err}`, {
+          new ImageDrawError(`无法向绘图进程发送任务：${redactSensitiveText(err?.message || err)}`, {
             code: 'WORKER_FAILED',
             cause: err,
           }),
@@ -554,11 +577,26 @@ export class ImageDrawService {
 export function formatDrawResultCaption(result) {
   const profile = result.profile;
   const lines = [`画好啦～「${truncateText(result.topic, 60)}」`];
-  if (profile?.found) {
-    const series = profile.series?.en || profile.series?.zh || '';
-    const name = profile.primaryName || profile.title || profile.matchedTerm;
-    const source = profile.sources?.length ? `（联网参考：${profile.sources.join('/')}）` : '';
-    lines.push(`识别角色：${profile.title || name}${series ? ` · ${series}` : ''}${name && profile.title && name !== profile.title ? `（${name}）` : ''}${source}`);
+  const characters = Array.isArray(profile?.characters) && profile.characters.length > 0
+    ? profile.characters
+    : profile?.found
+      ? [profile]
+      : [];
+  if (characters.length > 0) {
+    const describe = (item) => {
+      const series = item.series?.label || item.series?.en || item.series?.zh || '';
+      const name = item.primaryName || item.title || item.matchedTerm;
+      const displayTitle = item.title || name;
+      const alias = name && displayTitle && name !== displayTitle ? `（${name}）` : '';
+      return `${displayTitle}${series ? ` · ${series}` : ''}${alias}`;
+    };
+    if (characters.length === 1) {
+      const item = characters[0];
+      const source = item.sources?.length ? `（联网参考：${item.sources.join('/')}）` : '';
+      lines.push(`识别角色：${describe(item)}${source}`);
+    } else {
+      lines.push(`识别角色：${characters.map(describe).join('；')}`);
+    }
   } else {
     lines.push('主题未匹配到具体动漫角色，按主题泛二次元绘制。');
   }

@@ -21,7 +21,9 @@ import { getImageModelPreset } from '../src/image-presets.js';
 import { ImageDrawError, ImageDrawService, formatDrawResultCaption } from '../src/image-draw.js';
 import { schedulePendingDrawDelivery } from '../src/platform/qq-runtime.js';
 import { ReplyLimiter } from '../src/platform/reply-limiter.js';
-import { c2cEvent, makeBrain, makeTempDir } from './helpers.js';
+import { parseNaturalDrawRequest } from '../src/websearch.js';
+import { formatDrawError, redactSensitiveText } from '../src/util/user-error.js';
+import { c2cEvent, groupEvent, makeBrain, makeTempDir } from './helpers.js';
 
 const FURINA_INFO_HTML = `
 <html><body>
@@ -192,6 +194,277 @@ test('CharacterLookup 联网检索真实角色（含引用信息框/消歧义/�
   assert.equal(catgirl.found, false);
   assert.equal(catgirl.reason, 'no_candidate');
   assert.ok(calls.includes('moe:芙宁娜'));
+});
+
+function makeCuratedLookup() {
+  const calls = [];
+  const moeEvidence = {
+    saber: {
+      status: 'ok',
+      title: 'Saber',
+      extract: 'Saber（セイバー）的本义可指军刀，也常特指《Fate》的阿尔托莉雅。',
+      aliasesRaw: ['Saber'],
+      nativeAliasesRaw: ['セイバー'],
+      isDisambig: true,
+      linkEntries: [],
+    },
+    '阿尔托莉雅·潘德拉贡': {
+      status: 'ok',
+      title: '阿尔托莉雅·潘德拉贡',
+      extract: '阿尔托莉雅·潘德拉贡是TYPE-MOON旗下《Fate系列》的登场角色，第五次圣杯战争时期的Saber。',
+      aliasesRaw: ['Altria Pendragon'],
+      nativeAliasesRaw: ['アルトリア・ペンドラゴン'],
+      isDisambig: false,
+    },
+    Hanser: {
+      status: 'ok',
+      title: 'Hanser',
+      extract: 'Hanser是2009年活跃至今的UP主，同时也作为唱见、CV。在2020年-2023年为虚拟艺人团体VirtuaReal Star成员。',
+      aliasesRaw: ['Hanser'],
+      nativeAliasesRaw: [],
+      isDisambig: false,
+    },
+    泠鸢yousa: {
+      status: 'ok',
+      title: '泠鸢yousa',
+      extract: '泠鸢yousa是活跃于网络的多元化歌手，曾为虚拟艺人团体VirtuaReal Star成员，现以个人势活动于b站。',
+      aliasesRaw: [],
+      nativeAliasesRaw: [],
+      isDisambig: false,
+    },
+    雷姆: {
+      status: 'ok',
+      title: '雷姆',
+      extract: '雷姆/蕾姆可以指：',
+      aliasesRaw: [],
+      nativeAliasesRaw: [],
+      isDisambig: true,
+      linkEntries: [],
+    },
+    '雷姆(Re:从零开始的异世界生活)': {
+      status: 'ok',
+      title: '雷姆(Re:从零开始的异世界生活)',
+      extract: '雷姆是《Re:从零开始的异世界生活》中登场的鬼族少女、女仆，是双胞胎拉姆的妹妹。',
+      aliasesRaw: ['Rem (Re:Zero)'],
+      nativeAliasesRaw: ['レム'],
+      isDisambig: false,
+    },
+  };
+  const wallpaper = {
+    async getMoegirlEvidence(term) {
+      calls.push(`moe:${term}`);
+      return (
+        moeEvidence[term] || {
+          status: 'missing',
+          title: term,
+          extract: '',
+          aliasesRaw: [],
+          nativeAliasesRaw: [],
+          isDisambig: false,
+        }
+      );
+    },
+    async getWikipediaEvidence(term) {
+      calls.push(`wiki:${term}`);
+      return {
+        status: 'missing',
+        title: term,
+        extract: '',
+        aliasesRaw: [],
+        nativeAliasesRaw: [],
+        isDisambig: false,
+      };
+    },
+    async lookupKeywordAliases() {
+      return [];
+    },
+  };
+  const lookup = new CharacterLookup({
+    wallpaper,
+    fetchImpl: async () => new Response('', { status: 200 }),
+  });
+  lookup.fetchMoegirlHtml = async (title) => {
+    if (title === '阿尔托莉雅·潘德拉贡') {
+      return '<div><span>发色</span></div><div>金发</div><div><span>瞳色</span></div><div>绿瞳</div><div><span>性别</span></div><div>女</div><div><span>萌点</span></div><div>呆毛、骑士</div>';
+    }
+    if (title === 'Hanser') {
+      return '<div><span>发色</span></div><div>棕发</div><div><span>瞳色</span></div><div>金瞳</div><div><span>萌点</span></div><div>歌姬、小天使</div>';
+    }
+    if (title === '泠鸢yousa') {
+      return '<div><span>发色</span></div><div>棕发</div><div><span>瞳色</span></div><div>红瞳</div><div><span>萌点</span></div><div>歌姬、汉服</div>';
+    }
+    if (title.includes('雷姆')) {
+      return '<div><span>发色</span></div><div>蓝发</div><div><span>瞳色</span></div><div>蓝瞳</div><div><span>萌点</span></div><div>女仆</div>';
+    }
+    return '';
+  };
+  return { lookup, calls };
+}
+
+test('CharacterLookup：saber/hanser/泠鸢yousa 正确归类，多角色合并与提示词/文案', async () => {
+  const { lookup } = makeCuratedLookup();
+
+  const saber = await lookup.lookup('Saber 海边');
+  assert.equal(saber.found, true);
+  assert.equal(saber.title, '阿尔托莉雅·潘德拉贡');
+  assert.equal(saber.genderTag, '1girl');
+  assert.equal(saber.series.en, 'fate');
+  assert.equal(saber.series.label, 'Fate系列');
+  assert.ok(saber.characterTags.includes('saber (fate)'));
+  assert.equal(saber.characterTags.includes('1boy'), false);
+  assert.ok(saber.appearanceTags.includes('blonde hair'));
+  assert.ok(saber.appearanceTags.includes('green eyes'));
+  assert.equal(saber.appearanceTags.includes('beach'), false); // 场景词不混入角色外观
+
+  const hanser = await lookup.lookup('憨色');
+  assert.equal(hanser.title, 'Hanser');
+  assert.equal(hanser.primaryName, 'Hanser');
+  assert.match(hanser.series.label, /B站/);
+  assert.ok(hanser.characterTags.includes('hanser (vtuber)'));
+  assert.ok(hanser.characterTags.includes('virtuareal'));
+  assert.ok(hanser.appearanceTags.includes('yellow eyes'));
+
+  const yousa = await lookup.lookup('冷鸟');
+  assert.equal(yousa.title, '泠鸢yousa');
+  assert.match(yousa.series.label, /B站/);
+  assert.ok(yousa.characterTags.includes('yousa'));
+  assert.ok(yousa.appearanceTags.includes('red eyes'));
+
+  const rem = await lookup.lookup('雷姆');
+  assert.equal(rem.primaryName, 'Rem');
+  assert.equal(rem.series.en, 're:zero');
+  assert.ok(rem.characterTags.includes('rem (re:zero)'));
+
+  const multi = await lookup.lookup('saber 泠鸢yousa hanser 婚礼');
+  assert.equal(multi.found, true);
+  assert.equal(multi.multi, true);
+  assert.equal(multi.characters.length, 3);
+  assert.equal(multi.genderTag, '3girls');
+  assert.deepEqual(
+    multi.characters.map((item) => item.title),
+    ['阿尔托莉雅·潘德拉贡', '泠鸢yousa', 'Hanser'],
+  );
+  assert.ok(multi.characterTags.includes('saber (fate)'));
+  assert.ok(multi.characterTags.includes('yousa'));
+  assert.ok(multi.characterTags.includes('hanser (vtuber)'));
+
+  const preset = getImageModelPreset('noobai-xl-vpred');
+  const local = buildDeterministicPrompt({ topic: 'saber 泠鸢yousa hanser 婚礼', profile: multi, preset });
+  assert.match(local.prompt, /3girls/);
+  assert.match(local.prompt, /saber \(fate\)/);
+  assert.match(local.prompt, /yousa/);
+  assert.match(local.prompt, /hanser \(vtuber\)/);
+  assert.match(local.prompt, /wedding/);
+  assert.match(local.prompt, /multiple girls/);
+  assert.equal(local.prompt.includes('solo'), false);
+
+  const llm = buildLlmPromptMessages({ topic: 'saber 泠鸢yousa hanser 婚礼', profile: multi, preset, localPrompt: local });
+  assert.match(llm[0].content, /multiple verified characters/i);
+  assert.match(llm[1].content, /"characters":\[/);
+  assert.match(llm[1].content, /hanser \(vtuber\)/);
+
+  const final = composeFinalPrompt({
+    topic: 'saber 泠鸢yousa hanser 婚礼',
+    profile: multi,
+    preset,
+    localPrompt: local,
+    llmTags: {
+      characterTags: ['solo', '1girl', 'yousa'],
+      sceneTags: ['wedding', '2girls'],
+      extraTags: [],
+      qualityTags: [],
+    },
+  });
+  assert.match(final.prompt, /3girls/);
+  assert.equal(final.prompt.includes('1girl'), false);
+  assert.equal(final.prompt.includes('solo'), false);
+  assert.match(final.prompt, /wedding/);
+
+  const caption = formatDrawResultCaption({
+    topic: 'saber 泠鸢yousa hanser 婚礼',
+    profile: multi,
+    modelShort: 'NoobAI-XL V-Pred',
+    width: 832,
+    height: 1216,
+    seed: 123,
+    elapsedMs: 81000,
+  });
+  assert.match(caption, /阿尔托莉雅·潘德拉贡/);
+  assert.match(caption, /Fate系列/);
+  assert.match(caption, /泠鸢yousa/);
+  assert.match(caption, /Hanser/);
+  assert.match(caption, /B站 · VirtuaReal/);
+  assert.equal(caption.includes('undefined'), false);
+});
+
+test('自然语言画图解析与 Brain 分流（不调用模型）；错误提示脱敏并引导联系主人', async () => {
+  assert.deepEqual(parseNaturalDrawRequest('帮我画一张芙宁娜 海边泳装'), { topic: '芙宁娜 海边泳装' });
+  assert.deepEqual(parseNaturalDrawRequest('大肥鱼画一张 saber 海边', { aliases: ['大肥鱼'] }), {
+    topic: 'saber 海边',
+  });
+  assert.deepEqual(parseNaturalDrawRequest('画个 泠鸢yousa hanser 婚礼'), { topic: '泠鸢yousa hanser 婚礼' });
+  assert.equal(parseNaturalDrawRequest('画风挺好看的'), null);
+  assert.equal(parseNaturalDrawRequest('画画真难'), null);
+  assert.equal(parseNaturalDrawRequest('画饼'), null);
+  assert.equal(parseNaturalDrawRequest('生成一段 Python 代码'), null);
+  assert.equal(parseNaturalDrawRequest('/画图 芙宁娜'), null);
+
+  const submitted = [];
+  const never = new Promise(() => {});
+  const fakeGenerator = {
+    preset: { shortLabel: 'NoobAI-XL V-Pred' },
+    submit({ topic, senderKey }) {
+      submitted.push({ topic, senderKey });
+      return { id: `img-nat-${submitted.length}`, ahead: 0, topic, preset: 'noobai-xl-vpred', promise: never };
+    },
+  };
+  const { brain, sessions, llm } = makeBrain({ imageGenerator: fakeGenerator });
+  const res = await brain.handle(c2cEvent('帮我画一张芙宁娜 海边泳装'));
+  assert.equal(res.meta.command, 'draw');
+  assert.equal(res.meta.natural, true);
+  assert.ok(res.pendingImage?.promise);
+  assert.match(res.reply, /后台绘制/);
+  assert.equal(submitted[0].topic, '芙宁娜 海边泳装');
+  assert.equal(llm.chatCalls().length, 0);
+  const session = await sessions.load('c2c', 'owner-1');
+  assert.equal(session.messages.at(-1).role, 'assistant');
+  assert.match(session.messages.at(-1).content, /收到/);
+
+  const chat = await brain.handle(c2cEvent('画风挺好看的'));
+  assert.notEqual(chat?.meta?.command, 'draw');
+  assert.equal(submitted.length, 1);
+
+  const group = await brain.handle(groupEvent('大肥鱼 画一张 saber 海边', { mentioned: false }));
+  assert.equal(group.meta.command, 'draw');
+  assert.equal(group.meta.natural, true);
+  assert.equal(submitted.length, 2);
+  assert.equal(submitted[1].topic, 'saber 海边');
+
+  // 提交画图任务时的任意底层错误也不能把机主路径/用户名发到 QQ
+  const throwingGenerator = {
+    preset: { shortLabel: 'NoobAI-XL V-Pred' },
+    submit() {
+      throw new Error('boom C:\\Users\\Zhuoran Tian\\.cache\\secret\\model');
+    },
+  };
+  const { brain: failingBrain } = makeBrain({ imageGenerator: throwingGenerator });
+  const failed = await failingBrain.handle(c2cEvent('/画图 芙宁娜'));
+  assert.equal(failed.meta.error, true);
+  assert.match(failed.reply, /画图失败/);
+  assert.match(failed.reply, /联系主人处理/);
+  assert.equal(/Zhuoran|Users|secret|C:\\/i.test(failed.reply), false);
+
+  // 通用脱敏：home 路径、allowlist openid、密钥都不能出现在错误文案
+  const redacted = redactSensitiveText('C:\\Users\\Zhuoran Tian\\x owner-secret-1234', {
+    config: { qq: { ownerOpenIds: ['owner-secret-1234'] }, llm: { apiKey: 'sk-secret-123456' } },
+  });
+  assert.equal(/Zhuoran|Users|owner-secret-1234/.test(redacted), false);
+  assert.match(redacted, /~/);
+  const safeError = formatDrawError(
+    new ImageDrawError('绘图失败：C:\\Users\\Zhuoran Tian\\noobai-xl-vpred load failed', { code: 'WORKER_FAILED' }),
+  );
+  assert.match(safeError, /联系主人处理/);
+  assert.equal(/Zhuoran|Users|noobai|C:\\/i.test(safeError), false);
 });
 
 test('提示词：确定性提示词 + LLM 标签解析/安全过滤/颜色冲突过滤', () => {
@@ -560,6 +833,28 @@ test('schedulePendingDrawDelivery：后台完成后补发文案+图片，失败�
   });
   assert.equal(calls.length, 1);
   assert.equal(calls[0].type, 'text');
-  assert.match(calls[0].content, /画图失败啦/);
   assert.match(calls[0].content, /显存不足/);
+  assert.match(calls[0].content, /联系主人处理/);
+
+  // 底层报错带机主用户名/路径时，发到 QQ 的提示必须完全脱敏
+  calls.length = 0;
+  await schedulePendingDrawDelivery({
+    bot,
+    target,
+    pending: {
+      jobId: 'img-3',
+      promise: Promise.reject(
+        new Error('绘图失败：加载模型 C:\\Users\\Zhuoran Tian\\.cache\\mybigfeiyu\\image-models\\noobai-xl-vpred 失败'),
+      ),
+    },
+    config: { ...config, qq: { ...config.qq, ownerOpenIds: ['owner-secret-openid'], c2cAllowlist: ['friend-secret-openid'] } },
+    replyLimiter,
+    logger: { info() {}, warn() {}, error() {} },
+  });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].type, 'text');
+  assert.match(calls[0].content, /画图失败/);
+  assert.match(calls[0].content, /联系主人处理/);
+  assert.equal(/Zhuoran|Users|noobai|C:\\/i.test(calls[0].content), false);
+  assert.equal(calls[0].content.includes('owner-secret-openid'), false);
 });
