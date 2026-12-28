@@ -86,6 +86,7 @@ export function makeBrain({
   voice = null,
   webSearch = null,
   vision = null,
+  imageGenerator = null,
 } = {}) {
   const made = makeTestConfig(env, rootDir);
   const { config, tmp } = made;
@@ -110,6 +111,7 @@ export function makeBrain({
     voice,
     webSearch,
     vision,
+    imageGenerator,
     ...(clock ? { clock } : {}),
     ...(random ? { random } : {}),
     ...(now ? { now } : {}),

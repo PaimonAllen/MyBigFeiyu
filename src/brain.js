@@ -118,6 +118,15 @@ const COMMAND_ALIASES = new Map([
   ['tutu', 'tutu'],
   ['找图', 'tutu'],
   ['壁纸', 'tutu'],
+  ['画图', 'draw'],
+  ['畫圖', 'draw'],
+  ['绘图', 'draw'],
+  ['繪圖', 'draw'],
+  ['绘画', 'draw'],
+  ['繪畫', 'draw'],
+  ['生图', 'draw'],
+  ['生圖', 'draw'],
+  ['draw', 'draw'],
   ['唱歌', 'sing'],
   ['点歌', 'sing'],
   ['翻唱', 'sing'],
@@ -243,6 +252,7 @@ export class BigFeiyuBrain {
     voice = null,
     webSearch = null,
     vision = null,
+    imageGenerator = null,
     now = () => new Date(),
     clock = () => Date.now(),
     random = Math.random,
@@ -264,6 +274,7 @@ export class BigFeiyuBrain {
     this.voice = voice;
     this.webSearch = webSearch;
     this.vision = vision;
+    this.imageGenerator = imageGenerator;
     this.now = now;
     this.clock = clock;
     this.random = random;
@@ -1061,6 +1072,7 @@ export class BigFeiyuBrain {
       '/今日核爆 [关键词] — 自动扒一条 AI 进展新闻（可带关键词检索，如 /今日核爆 OpenAI、/今日核爆 机器人），用「新智元 / 核弹瘫坐」的夸张整活风格改写（附真实来源）',
       '/天气 城市名 — 查询全球城市/区县当前天气与今天/明天/后天预报（支持模糊匹配与联网搜索兜底，如 /天气 北京、/天气 杭州西湖区、/天气 姜堰；也支持 /weather 城市名）',
       '/图图 <关键词> — 联网搜索并推送清晰壁纸图（模糊匹配优先萌娘百科/维基百科在线译名与交叉消歧义，条目缺失时用百科搜索候选补全；日文假名/英文/中文画师名自动识别 Pixiv 画师并优先返回该画师 SFW 作品；二次元角色/作品在 Wallhaven 无结果时增加 Pixiv 标签搜索（Pixiv 搜索来源排在百度/必应之前）；泛二次元词（如 /图图 二次元、/图图 动漫壁纸、/图图 二次元高浓度）默认优先萌宅原创美少女/Vtuber 并过滤大众少年漫候选，明确指定 IP 或标签时保留精确检索；再搜百度/必应图片；清晰度优先 1080P+、至少 720P；每次检索自动保存并尽量不重复；支持 /图图3张 鬼针草 一次发多张（1~10 张），如 /图图 星空 4K、/图图 二次元、/图图 原神 哥伦比亚、/图图 せんちゃ、/图图 鬼针草 猫娘、/图图 芙宁娜 coser、/图图 超时空辉夜姬）',
+      '/画图 <主题>（别名 /绘图 /绘画 /draw）— 联网检索真实动漫角色与设定（参考图图：萌娘百科/维基百科/信息框），用开源 NoobAI-XL V-Pred 1.0 本地后台渲染二次元插画并自动发图；全年龄向，可加 横图/方图/竖图 与 --seed N，如 /画图 芙宁娜 海边泳装、/画图 横图 初音未来 樱花树下；允许长时间后台排队渲染，画好后自动发出来',
       '/唱歌 <歌名> [歌手] — 用当前唱歌音色翻唱一段副歌语音（默认 hanser，可用 /音色 查看或切换 hanser / yousa / 大肥鱼；B 站找原曲音频 → 分离人声 → RVC / So-VITS 换声 → 混音）约 45 秒；首次生成需等待十几秒，同曲同音色之后直接发缓存语音，如 /唱歌 雨爱 杨丞琳、/唱歌 晴天',
       '/唱歌全曲 <歌名> [歌手] — 用当前唱歌音色翻唱整首完整版（不截断，约 3~5 分钟；也支持 /唱歌 全曲 歌名、/唱歌完整版 歌名）；首次整首合成约 30~90 秒，同曲同音色之后直接发缓存语音，如 /唱歌全曲 雨爱 杨丞琳',
       '/音色（或 /切换音色）[音色名] — 查看/切换唱歌音色：默认 hanser 声线，可切换泠鸢yousa（yousa，别名冷鸟/阿鸢）、大肥鱼（feiyu）声线；私聊切换改全局默认，群里切换只影响本群，/音色 跟随全局 清除本群设置，/音色 恢复默认 还原默认；只有主人能修改',
@@ -1183,6 +1195,12 @@ export class BigFeiyuBrain {
       this.config.vision?.enabled
         ? `- 图片理解：开（最多读取 ${this.config.vision.maxContextImages} 张上下文图片${this.config.vision.model ? `，视觉模型 ${this.config.vision.model}` : ''}）`
         : '- 图片理解：关',
+      (() => {
+        const status = this.imageGenerator?.status?.();
+        if (!status || !status.enabled) return '- 画图：关';
+        if (!status.ready) return `- 画图：未就绪（缺少：${status.missing.join('、')}）`;
+        return `- 画图：就绪（${status.model}${status.running ? '，渲染中' : ''}；队列 ${status.queueLength}/${status.maxQueue}）`;
+      })(),
       personaLine,
       ...(personaPackLine ? [personaPackLine] : []),
       ...(speechStyleLine ? [speechStyleLine] : []),
@@ -2097,6 +2115,44 @@ export class BigFeiyuBrain {
       }
       if (cmd.name === 'status') {
         return { reply: await this.statusReply(event, session, isOwner), meta: { command: 'status' } };
+      }
+      if (cmd.name === 'draw') {
+        const topic = (cmd.rest || '').trim();
+        if (!this.imageGenerator || !this.config.image?.enabled) {
+          return {
+            reply: '画图功能现在没开哦…请检查 .env 里的 IMAGE_ENABLED，以及模型/环境是否已安装。',
+            meta: { command: 'draw', disabled: true },
+          };
+        }
+        if (!topic) {
+          return {
+            reply:
+              '用法：/画图 <主题>\n例：/画图 芙宁娜 海边泳装、/画图 初音未来 樱花树下、/画图 横图 猫娘 女仆咖啡厅\n会先联网核对真实动漫角色设定，再用本地开源二次元模型后台渲染，画好后自动发图；支持 横图/方图/竖图 与 --seed N，仅全年龄向。',
+            meta: { command: 'draw', usage: true },
+          };
+        }
+        try {
+          const job = this.imageGenerator.submit({
+            topic,
+            senderKey: `${event.platform}:${scope}:${event.senderId}`,
+          });
+          const modelLabel =
+            this.imageGenerator.preset?.shortLabel ||
+            this.imageGenerator.preset?.label ||
+            this.config.image?.preset ||
+            '二次元模型';
+          const queueText = job.ahead > 0 ? `，前面还有 ${job.ahead} 个任务` : '';
+          return {
+            reply: `收到～正在联网核对角色设定并后台绘制：${truncateText(job.topic || topic, 80)}（任务 ${job.id}${queueText}）\n使用 ${modelLabel} 本地渲染，耗时可能较长，画好后会自动发出来～`,
+            pendingImage: { jobId: job.id, promise: job.promise },
+            meta: { command: 'draw', jobId: job.id, queueAhead: job.ahead, preset: job.preset },
+          };
+        } catch (err) {
+          return {
+            reply: `画图暂时画不了：${truncateText(err?.message || String(err), 260)}`,
+            meta: { command: 'draw', error: true, code: err?.code || 'DRAW_FAILED' },
+          };
+        }
       }
     }
 

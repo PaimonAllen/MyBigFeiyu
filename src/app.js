@@ -14,6 +14,7 @@ import { PersonaStore } from './persona.js';
 import { VoiceService } from './voice.js';
 import { WebSearchService } from './websearch.js';
 import { VisionService } from './vision.js';
+import { ImageDrawService } from './image-draw.js';
 import { BigFeiyuBrain } from './brain.js';
 
 export function loadAppEnv({ rootDir = ROOT_DIR, env = process.env } = {}) {
@@ -114,6 +115,12 @@ export function createCoreServices({ config, logger }) {
           cacheMaxFiles: config.vision.cacheMaxFiles,
         })
       : null;
+  const imageGenerator = new ImageDrawService({
+    config,
+    llm,
+    wallpaper,
+    logger,
+  });
   const brain = new BigFeiyuBrain({
     config,
     llm,
@@ -129,6 +136,7 @@ export function createCoreServices({ config, logger }) {
     voice,
     webSearch,
     vision,
+    imageGenerator,
   });
   const memoryAnalyzer = new MemoryAnalyzer({
     config,
@@ -137,5 +145,5 @@ export function createCoreServices({ config, logger }) {
     sessions,
     logger,
   });
-  return { llm, sessions, chatArchive, memoryAnalyzer, personaStore, stickers, news, weather, wallpaper, earthquake, voice, webSearch, vision, brain };
+  return { llm, sessions, chatArchive, memoryAnalyzer, personaStore, stickers, news, weather, wallpaper, earthquake, voice, webSearch, vision, imageGenerator, brain };
 }

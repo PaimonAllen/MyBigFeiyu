@@ -137,6 +137,12 @@ Go 用户例：`OPENCODE_JUDGE_MODEL=glm-5.3-flash`（或 `hy4-flash`），主�
 
 > 说明：图片读取依赖支持 OpenAI Chat Completions 视觉格式（`image_url` data URL）的模型。历史旧会话中只有 `[图片]` 标记的记录无法补回原图，开启后新收到的图片才会进入上下文缓存。若只想省流量/隐私优先，可将 `VISION_ENABLED=false`。
 
+### 多模态与 `/画图` 的关系
+
+- `/画图` 的**联网检索真实动漫角色**（萌娘百科/维基百科摘要 + 萌娘百科信息框发色/瞳色/萌点/外文名/作品/性别等）和**本地 NoobAI-XL V-Pred 1.0 后台渲染**不依赖对话 API 的图片输入/输出能力，绘图推理在本地 Python diffusers 完成。
+- 当 `IMAGE_LLM_PROMPT=true`（默认）时，`/画图` 会额外调用一次当前对话模型（`OPENCODE_MODEL`，`purpose=image-prompt`）把已联网核对的角色设定+主题整理成更准确的 Danbooru 标签；模型不可用/返回非法 JSON 时自动回退本地确定性提示词，不影响出图。不想消耗对话模型 token 可设 `IMAGE_LLM_PROMPT=false`。
+- 绘图模型权重/环境配置见 `.env.example` 的 `IMAGE_*` 段与 README；权重约 6.5GB 不随 Git 分发。
+
 ## 4. 可调参数（一般不用改）
 
 | 变量 | 默认 | 说明 |

@@ -243,3 +243,11 @@ MyBigFeiyu 站在开源社区和官方 SDK 的肩膀上。这里列出实际使�
 
 - 本仓库对 MIT / MITNC 项目的引用均保留了版权与许可声明（本文件 + `third_party/licenses/` + `bot/assets/big-blue-fish/licenses/` + 源码头注释）。
 - 我们自己的修改：独立 Node.js 架构、OpenCode 客户端、会话记忆与摘要、群聊触发与自动接话、聊天归档与每小时记忆分析（含按群群友说话风格画像）、本地表情包检索与富媒体发送、按群切换人设与拟人模仿模式、诊断与 CLI 工具、人设的 QQ 场景改写、头像去底合成等，详见仓库 Git 历史。
+
+## 16. 本地开源二次元画图（`/画图`）
+
+- **模型**：**NoobAI-XL V-Pred 1.0**（HuggingFace：[`Laxhar/noobai-XL-Vpred-1.0`](https://huggingface.co/Laxhar/noobai-XL-Vpred-1.0)），基于 `Laxhar/noobai-XL_v1.0` / Illustrious-XL / SDXL 的 v-prediction 动漫模型，由 Laxhar Lab 发布。
+- **许可**：**Fair AI Public License 1.0-SD**（<https://freedevproject.org/faipl-1.0-sd/>）+ NoobAI 附加使用条款；**禁止任何商业化使用**（包括把模型权重、衍生模型或生成结果用于收费服务/商业产品等），仅限个人非商业使用；使用本功能即表示遵守该许可。模型权重约 6.5GB，不随 Git 分发，由 `scripts/fetch-image-assets.mjs` 下载到 gitignored 目录（默认 `runtime/image-models/`，可通过 `IMAGE_MODEL_DIR` 放到其它磁盘），可随时删除。
+- **运行组件**：`diffusers`（Apache-2.0）、`transformers`（Apache-2.0）、`accelerate`（Apache-2.0）、`PyTorch`（BSD-3-Clause）等开源依赖通过 `scripts/setup-image.ps1` 安装到本地 Python 环境，不随仓库分发。
+- **联网角色参考**：`/画图` 复用 `/图图` 的萌娘百科/维基百科公开条目的摘要与信息框（发色、瞳色、萌点、外文名、作品、性别等）辅助生成提示词；百科内容版权归原作者/平台所有，本项目仅在生成时实时查询并缓存短时结果，不存储百科正文。
+- **生成图片**：AI 生成的二次元同人插画仅供个人非商业娱乐；涉及的具体动漫角色/作品版权仍归原作者与权利方所有，生成图不代表官方美术，请勿冒充官方或用于商业用途。生成图片保存在 gitignored 的 `data/image-gen/`，按 `IMAGE_KEEP_DAYS` / `IMAGE_KEEP_FILES` 自动清理。

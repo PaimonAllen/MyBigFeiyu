@@ -46,8 +46,18 @@ export async function main() {
   let services = null;
   try {
     services = createCoreServices({ config, logger });
-    const { personaStore, brain, memoryAnalyzer, stickers, voice } = services;
+    const { personaStore, brain, memoryAnalyzer, stickers, voice, imageGenerator } = services;
     analyzer = memoryAnalyzer;
+    const imageStatus = imageGenerator?.status?.();
+    if (imageStatus) {
+      logger.info(
+        imageStatus.enabled
+          ? imageStatus.ready
+            ? `[画图] 本地画图就绪：模型=${imageStatus.model} 目录=${imageStatus.modelDir} 队列上限=${imageStatus.maxQueue} 超时=${Math.round((config.image.timeoutMs || 0) / 60000)}分钟`
+            : `[画图] 本地画图未就绪：缺少 ${imageStatus.missing.join(' / ')}`
+          : '[画图] 本地画图已关闭（IMAGE_ENABLED=false）',
+      );
+    }
     const persona = await personaStore.get();
     logger.info(`人格「${persona.name}」加载成功${persona.version ? `（${persona.version}）` : ''}，正文 ${persona.body.length} 字`);
     if (config.stickerEnabled) {
@@ -105,6 +115,7 @@ export async function main() {
       ac.abort();
       analyzer?.stop();
       services?.voice?.stop?.();
+      services?.imageGenerator?.stop?.();
       runtime.stop();
     } catch {
       // 忽略停止过程中的次生错误

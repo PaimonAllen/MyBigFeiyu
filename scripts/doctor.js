@@ -121,6 +121,24 @@ async function main() {
   console.log(
     `       图片理解：${config.vision?.enabled ? `开（最多 ${config.vision.maxContextImages} 张上下文图片，缓存 ${config.vision.cacheDir}，${config.vision.model ? `视觉模型 ${config.vision.model}` : '使用主模型'}）` : '关'}`,
   );
+  const imageMissing = [];
+  if (config.image?.enabled) {
+    if (!fs.existsSync(config.image.pythonPath)) imageMissing.push('Python 绘图环境');
+    if (!fs.existsSync(config.image.workerScript)) imageMissing.push('scripts/image/generate.py');
+    const requiredModelFiles = [
+      'model_index.json',
+      'unet/diffusion_pytorch_model.safetensors',
+      'vae/diffusion_pytorch_model.safetensors',
+      'text_encoder/model.safetensors',
+      'text_encoder_2/model.safetensors',
+    ];
+    if (requiredModelFiles.some((rel) => !fs.existsSync(path.join(config.image.modelDir, rel)))) {
+      imageMissing.push('绘图模型权重（未下载完整，运行 node scripts/fetch-image-assets.mjs）');
+    }
+  }
+  console.log(
+    `       本地画图：${config.image?.enabled ? (imageMissing.length === 0 ? `就绪（预设 ${config.image.preset}，模型目录 ${config.image.modelDir}，GPU 模式 ${config.image.gpuMode}，最多排队 ${config.image.maxQueue}，超时 ${Math.round(config.image.timeoutMs / 60000)} 分钟）` : `未就绪（缺少 ${imageMissing.join(' / ')}；运行 node scripts/fetch-image-assets.mjs 与 scripts/setup-image.ps1）`) : '关'}`,
+  );
 
   console.log('\n人设与数据');
   try {

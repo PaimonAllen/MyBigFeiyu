@@ -3,6 +3,7 @@ import readline from 'node:readline/promises';
 import { maskSecret, validateLlmConfig } from '../src/config.js';
 import { loadAppEnv, createCoreServices } from '../src/app.js';
 import { createLogger } from '../src/logger.js';
+import { formatDrawResultCaption } from '../src/image-draw.js';
 
 function parseArgs(argv) {
   let once = null;
@@ -82,13 +83,24 @@ async function main() {
     return lines.join('\n');
   }
 
+  async function awaitPendingDraw(result) {
+    if (!result?.pendingImage?.promise) return result;
+    console.log('[画图] 本地后台渲染中，请稍候（可能需要数分钟）…');
+    const rendered = await result.pendingImage.promise;
+    return {
+      ...result,
+      reply: `${result.reply || ''}\n${formatDrawResultCaption(rendered)}\n[图片已保存：${rendered.path}]`.trim(),
+    };
+  }
+
   const { once } = parseArgs(process.argv.slice(2));
   if (once !== null) {
     try {
-      const result = await send(once);
+      const result = await awaitPendingDraw(await send(once));
       console.log(formatResult(result));
     } finally {
       core?.voice?.stop?.();
+      core?.imageGenerator?.stop?.();
     }
     return;
   }
@@ -109,13 +121,20 @@ async function main() {
       const text = line.trim();
       if (!text) continue;
       if (text === '/exit' || text === '/quit' || text === '/退出') break;
-      const result = await send(text);
+      let result;
+      try {
+        result = await awaitPendingDraw(await send(text));
+      } catch (err) {
+        console.log(`\n画图失败：${err?.message || err}\n`);
+        continue;
+      }
       if (result && (result.reply || result.sticker)) console.log(`\n大肥鱼> ${formatResult(result)}\n`);
       else console.log('\n（大肥鱼没有回复）\n');
     }
   } finally {
     rl.close();
     core?.voice?.stop?.();
+    core?.imageGenerator?.stop?.();
   }
 }
 

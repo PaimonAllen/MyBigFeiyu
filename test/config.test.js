@@ -254,6 +254,65 @@ test('loadConfig 多模态图片配置默认值与边界裁剪', () => {
   assert.equal(alias.vision.model, 'vision-model-b');
 });
 
+test('loadConfig 本地画图配置默认值与边界裁剪', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mbf-config-'));
+  const defaults = loadConfig({ env: {}, rootDir: root });
+  assert.equal(defaults.image.enabled, true);
+  assert.equal(defaults.image.preset, 'noobai-xl-vpred');
+  assert.equal(defaults.image.modelDir, path.join(root, 'runtime', 'image-models', 'noobai-xl-vpred'));
+  assert.equal(defaults.image.pythonPath, path.join(root, 'runtime', 'image-venv', 'Scripts', 'python.exe'));
+  assert.equal(defaults.image.outDir, path.join(root, 'data', 'image-gen'));
+  assert.equal(defaults.image.width, 832);
+  assert.equal(defaults.image.height, 1216);
+  assert.equal(defaults.image.steps, 30);
+  assert.equal(defaults.image.cfgScale, 4.5);
+  assert.equal(defaults.image.timeoutMs, 1800000);
+  assert.equal(defaults.image.maxQueue, 8);
+  assert.equal(defaults.image.cooldownSec, 15);
+  assert.equal(defaults.image.gpuMode, 'auto');
+  assert.equal(defaults.image.useLlmPrompt, true);
+  assert.equal(defaults.image.seed, -1);
+
+  const custom = loadConfig({
+    env: {
+      IMAGE_ENABLED: 'false',
+      IMAGE_MODEL_PRESET: 'animagine-xl-4.0',
+      IMAGE_MODEL_DIR: 'models/my-model',
+      IMAGE_PYTHON: 'runtime/custom-python/python.exe',
+      IMAGE_GPU_MODE: 'weird',
+      IMAGE_WIDTH: '99999',
+      IMAGE_HEIGHT: '1',
+      IMAGE_STEPS: '999',
+      IMAGE_CFG_SCALE: '99',
+      IMAGE_TIMEOUT_MS: '5',
+      IMAGE_MAX_QUEUE: '100',
+      IMAGE_COOLDOWN_SEC: '-1',
+      IMAGE_LLM_PROMPT: 'false',
+      IMAGE_SEED: '123',
+    },
+    rootDir: root,
+  });
+  assert.equal(custom.image.enabled, false);
+  assert.equal(custom.image.preset, 'animagine-xl-4.0');
+  assert.equal(custom.image.modelDir, path.join(root, 'models', 'my-model'));
+  assert.equal(custom.image.pythonPath, path.join(root, 'runtime', 'custom-python', 'python.exe'));
+  assert.equal(custom.image.gpuMode, 'auto');
+  assert.equal(custom.image.width, 1536);
+  assert.equal(custom.image.height, 512);
+  assert.equal(custom.image.steps, 80);
+  assert.equal(custom.image.cfgScale, 15);
+  assert.equal(custom.image.timeoutMs, 60000);
+  assert.equal(custom.image.maxQueue, 50);
+  assert.equal(custom.image.cooldownSec, 0);
+  assert.equal(custom.image.useLlmPrompt, false);
+  assert.equal(custom.image.seed, 123);
+  assert.ok(custom.warnings.some((w) => w.includes('IMAGE_GPU_MODE')));
+
+  const unknown = loadConfig({ env: { IMAGE_MODEL_PRESET: 'nope' }, rootDir: root });
+  assert.equal(unknown.image.preset, 'noobai-xl-vpred');
+  assert.ok(unknown.warnings.some((w) => w.includes('IMAGE_MODEL_PRESET')));
+});
+
 test('maskSecret 不泄露完整密钥', () => {
   assert.equal(maskSecret(''), '(未设置)');
   assert.equal(maskSecret('abcdef'), '***');

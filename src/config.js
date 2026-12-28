@@ -8,6 +8,7 @@ import {
   normalizeExtraHeaders,
   normalizeSessionHeader,
 } from './llm/provider-presets.js';
+import { DEFAULT_IMAGE_MODEL_PRESET, getImageModelPreset } from './image-presets.js';
 
 export const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -225,6 +226,29 @@ export function loadConfig({ env = process.env, rootDir = ROOT_DIR } = {}) {
     historyMaxMessages - 1,
   );
 
+  const imagePresetRaw = str(env, 'IMAGE_MODEL_PRESET', DEFAULT_IMAGE_MODEL_PRESET) || DEFAULT_IMAGE_MODEL_PRESET;
+  const matchedImagePreset = getImageModelPreset(imagePresetRaw);
+  if (!matchedImagePreset) {
+    warnings.push(`IMAGE_MODEL_PRESET=${imagePresetRaw} 未识别，已回退为 ${DEFAULT_IMAGE_MODEL_PRESET}`);
+  }
+  const imagePreset = matchedImagePreset || getImageModelPreset(DEFAULT_IMAGE_MODEL_PRESET);
+  const rawImageGpuMode = str(env, 'IMAGE_GPU_MODE', 'auto').toLowerCase();
+  const imageGpuMode = ['auto', 'resident', 'offload', 'sequential', 'cpu'].includes(rawImageGpuMode)
+    ? rawImageGpuMode
+    : 'auto';
+  if (imageGpuMode !== rawImageGpuMode) {
+    warnings.push(`IMAGE_GPU_MODE=${rawImageGpuMode} 无效，已回退为 auto`);
+  }
+  const rawImagePython = str(env, 'IMAGE_PYTHON', '');
+  let imagePythonRel = rawImagePython || 'runtime/image-venv/Scripts/python.exe';
+  if (!rawImagePython) {
+    const imageVenvPy = path.join(rootDir, 'runtime', 'image-venv', 'Scripts', 'python.exe');
+    const voiceVenvPy = path.join(rootDir, 'runtime', 'voice-venv', 'Scripts', 'python.exe');
+    if (!fs.existsSync(imageVenvPy) && fs.existsSync(voiceVenvPy)) {
+      imagePythonRel = 'runtime/voice-venv/Scripts/python.exe';
+    }
+  }
+
   const dataDir = path.resolve(rootDir, str(env, 'DATA_DIR', 'data') || 'data');
   const voiceDir = path.resolve(rootDir, str(env, 'VOICE_DIR', 'bot/assets/voice') || 'bot/assets/voice');
   const voicePython = path.resolve(
@@ -381,6 +405,32 @@ export function loadConfig({ env = process.env, rootDir = ROOT_DIR } = {}) {
       cacheMaxAgeDays: int(env, 'VISION_CACHE_MAX_AGE_DAYS', 7, { min: 1, max: 365 }),
       cacheMaxFiles: int(env, 'VISION_CACHE_MAX_FILES', 300, { min: 10, max: 5000 }),
       cacheDir: path.resolve(dataDir, 'media', 'images'),
+    },
+    image: {
+      enabled: bool(env, 'IMAGE_ENABLED', true),
+      preset: imagePreset.id,
+      modelDir: path.resolve(
+        rootDir,
+        str(env, 'IMAGE_MODEL_DIR', '') || path.join('runtime', 'image-models', imagePreset.modelDirName),
+      ),
+      pythonPath: path.resolve(rootDir, imagePythonRel),
+      workerScript: path.resolve(
+        rootDir,
+        str(env, 'IMAGE_WORKER_SCRIPT', 'scripts/image/generate.py') || 'scripts/image/generate.py',
+      ),
+      outDir: path.resolve(dataDir, 'image-gen'),
+      width: int(env, 'IMAGE_WIDTH', imagePreset.width, { min: 512, max: 1536 }),
+      height: int(env, 'IMAGE_HEIGHT', imagePreset.height, { min: 512, max: 1536 }),
+      steps: int(env, 'IMAGE_STEPS', imagePreset.steps, { min: 8, max: 80 }),
+      cfgScale: float(env, 'IMAGE_CFG_SCALE', imagePreset.cfgScale, { min: 1, max: 15 }),
+      timeoutMs: int(env, 'IMAGE_TIMEOUT_MS', 1800000, { min: 60000, max: 7200000 }),
+      maxQueue: int(env, 'IMAGE_MAX_QUEUE', 8, { min: 1, max: 50 }),
+      cooldownSec: int(env, 'IMAGE_COOLDOWN_SEC', 15, { min: 0, max: 3600 }),
+      gpuMode: imageGpuMode,
+      useLlmPrompt: bool(env, 'IMAGE_LLM_PROMPT', true),
+      keepDays: int(env, 'IMAGE_KEEP_DAYS', 7, { min: 1, max: 30 }),
+      keepFiles: int(env, 'IMAGE_KEEP_FILES', 200, { min: 10, max: 2000 }),
+      seed: int(env, 'IMAGE_SEED', -1, { min: -1, max: 2147483647 }),
     },
   };
 

@@ -2,6 +2,7 @@ import { QQBot, messageFilter } from '@tencent-connect/qqbot-nodejs';
 import { chunkMarkdownText, truncateText } from '../util/text.js';
 import { toBrainEvent } from './qq-event.js';
 import { ReplyLimiter, isPassiveFallbackError } from './reply-limiter.js';
+import { formatDrawResultCaption } from '../image-draw.js';
 
 function describeSendError(err) {
   const parts = [];
@@ -9,6 +10,48 @@ function describeSendError(err) {
   if (err?.httpStatus !== undefined) parts.push(`httpStatus=${err.httpStatus}`);
   if (err?.message) parts.push(err.message);
   return parts.join(' ') || String(err);
+}
+
+/**
+ * 后台画图任务完成后自动补发文案+图片（或失败提示）。返回 Promise 便于测试/日志收尾。
+ */
+export function schedulePendingDrawDelivery({
+  bot,
+  target,
+  pending,
+  config,
+  logger = null,
+  replyLimiter = null,
+}) {
+  if (!pending?.promise) return Promise.resolve();
+  return Promise.resolve(pending.promise).then(
+    async (rendered) => {
+      if (!rendered?.path) return;
+      try {
+        const caption = formatDrawResultCaption(rendered);
+        await sendReplyText(bot, target, caption, { config, logger, replyLimiter });
+        await sendReplySticker(bot, target, rendered.path, { logger, replyLimiter });
+        logger?.info?.(
+          `[画图] 已发送结果 ${rendered.id}（${rendered.width}x${rendered.height} seed=${rendered.seed} 耗时=${((rendered.elapsedMs || 0) / 1000).toFixed(1)}s）`,
+        );
+      } catch (sendErr) {
+        logger?.error?.(`[画图] 结果发送失败 job=${pending.jobId}：${describeSendError(sendErr)}`);
+      }
+    },
+    async (err) => {
+      logger?.warn?.(`[画图] 后台任务失败 job=${pending.jobId}：${err?.message || err}`);
+      try {
+        await sendReplyText(
+          bot,
+          target,
+          `画图失败啦…${truncateText(String(err?.message || '后台渲染出错'), 180)}`,
+          { config, logger, replyLimiter },
+        );
+      } catch (sendErr) {
+        logger?.error?.(`[画图] 失败提示发送也失败：${describeSendError(sendErr)}`);
+      }
+    },
+  );
 }
 
 /**
@@ -319,6 +362,18 @@ export function createQqRuntime({ config, brain, logger }) {
         } catch (err) {
           logger.error(`[qq] 语音发送失败（${voice.name || '唱歌'}）：${describeSendError(err)}`);
         }
+      }
+
+      // /画图：先回复受理文案，本地模型在后台排队渲染完成后自动补发图片
+      if (result.pendingImage?.promise) {
+        void schedulePendingDrawDelivery({
+          bot,
+          target: msg.replyTarget,
+          pending: result.pendingImage,
+          config,
+          logger,
+          replyLimiter,
+        });
       }
     } catch (err) {
       logger.error(`[qq] 消息处理异常：${err?.stack || err?.message || err}`);
