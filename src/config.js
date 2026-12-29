@@ -443,6 +443,9 @@ export function loadConfig({ env = process.env, rootDir = ROOT_DIR } = {}) {
       refsDir:
         str(env, 'TTS_REFS_DIR', '~/mybigfeiyu-gpu/tts/feiyuniang/refs') ||
         '~/mybigfeiyu-gpu/tts/feiyuniang/refs',
+      dafeiyuRefsDir:
+        str(env, 'TTS_DAFEIYU_REFS_DIR', '~/mybigfeiyu-gpu/tts/dafeiyu/refs') ||
+        '~/mybigfeiyu-gpu/tts/dafeiyu/refs',
       device: str(env, 'TTS_DEVICE', 'cpu') || 'cpu',
       dtype: str(env, 'TTS_DTYPE', 'float16') || 'float16',
       style: str(env, 'TTS_STYLE', '清晰') || '清晰',

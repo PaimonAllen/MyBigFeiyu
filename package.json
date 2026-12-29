@@ -16,6 +16,7 @@
     "gpu:status": "node scripts/gpu-status.mjs",
     "fetch:tts": "node scripts/fetch-tts-assets.mjs",
     "setup:tts": "node scripts/setup-tts-nodes.mjs",
+    "extract:dafeiyu-ref": "node scripts/extract-dafeiyu-ref.mjs",
     "switch-my-dafeiyu-api": "node scripts/switch-my-dafeiyu-api.mjs",
     "analyze-memory": "node scripts/analyze-memory.js",
     "test": "node --test",

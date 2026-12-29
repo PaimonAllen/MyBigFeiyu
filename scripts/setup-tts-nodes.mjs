@@ -99,6 +99,12 @@ if (!hasFlag('--skip-refs') && !fs.existsSync(localRefsDir)) {
   console.error(`本机参考音目录不存在：${localRefsDir}\n请先运行：node scripts/fetch-tts-assets.mjs --skip-model`);
   process.exit(1);
 }
+const localDafeiyuRefsDir = path.resolve(
+  ROOT,
+  String(tts.dafeiyuRefsDir || '').startsWith('/') || String(tts.dafeiyuRefsDir || '').startsWith('~/')
+    ? 'bot/assets/voice/models/dafeiyu/refs'
+    : tts.dafeiyuRefsDir || 'bot/assets/voice/models/dafeiyu/refs',
+);
 
 for (const host of hosts) {
   console.log(`\n=== 配置 TTS 节点 ${host}`);
@@ -108,6 +114,7 @@ for (const host of hosts) {
   const workerScript = remotePath(remoteHome, tts.workerScript || '~/mybigfeiyu-gpu/scripts/tts/qwen_tts_worker.py');
   const modelDir = remotePath(remoteHome, tts.modelDir || '~/mybigfeiyu-gpu/models/Qwen3-TTS-12Hz-1.7B-Base');
   const refsDir = remotePath(remoteHome, tts.refsDir || '~/mybigfeiyu-gpu/tts/feiyuniang/refs');
+  const dafeiyuRefsDir = remotePath(remoteHome, tts.dafeiyuRefsDir || '~/mybigfeiyu-gpu/tts/dafeiyu/refs');
   const venvDir = dirnamePosix(dirnamePosix(pythonPath));
   const remoteRoot = dirnamePosix(dirnamePosix(modelDir));
   const fetchScript = `${remoteRoot}/scripts/fetch-tts-assets.mjs`;
@@ -115,13 +122,27 @@ for (const host of hosts) {
   const localFetch = path.join(ROOT, 'scripts', 'fetch-tts-assets.mjs');
 
   console.log('[1/4] 同步 worker 脚本/资源下载脚本/参考音…');
-  run('ssh', [...sshBaseArgs(host), `mkdir -p ${quoteArg(dirnamePosix(workerScript))} ${quoteArg(dirnamePosix(fetchScript))} ${quoteArg(modelDir)} ${quoteArg(refsDir)}`]);
+  run('ssh', [...sshBaseArgs(host), `mkdir -p ${quoteArg(dirnamePosix(workerScript))} ${quoteArg(dirnamePosix(fetchScript))} ${quoteArg(modelDir)} ${quoteArg(refsDir)} ${quoteArg(dafeiyuRefsDir)}`]);
   run('scp', ['-q', localWorker, `${host}:${workerScript}`]);
   run('scp', ['-q', localFetch, `${host}:${fetchScript}`]);
   if (!hasFlag('--skip-refs')) {
     const refFiles = fs.readdirSync(localRefsDir).filter((name) => fs.statSync(path.join(localRefsDir, name)).isFile());
     if (refFiles.length > 0) {
       run('scp', ['-q', ...refFiles.map((name) => path.join(localRefsDir, name)), `${host}:${refsDir}/`]);
+    }
+    if (fs.existsSync(localDafeiyuRefsDir)) {
+      const dafeiyuFiles = fs
+        .readdirSync(localDafeiyuRefsDir)
+        .filter((name) => fs.statSync(path.join(localDafeiyuRefsDir, name)).isFile());
+      if (dafeiyuFiles.length > 0) {
+        run('scp', [
+          '-q',
+          ...dafeiyuFiles.map((name) => path.join(localDafeiyuRefsDir, name)),
+          `${host}:${dafeiyuRefsDir}/`,
+        ]);
+      }
+    } else {
+      console.warn(`本机未找到大肥鱼参考音目录 ${localDafeiyuRefsDir}，跳过同步（/切换声线 大肥鱼 将不可用）`);
     }
   }
 
@@ -162,6 +183,7 @@ for (const host of hosts) {
     `test -x ${quoteArg(pythonPath)}`,
     `test -f ${quoteArg(workerScript)}`,
     `test -f ${quoteArg(refsDir)}/B01_669.wav`,
+    `test -f ${quoteArg(dafeiyuRefsDir)}/dafeiyu_ref.wav && echo '大肥鱼声线参考音：已就绪' || echo '提示：未找到 大肥鱼 参考音（dafeiyu_ref.wav），仅 肥鱼娘 可用'`,
     `test -f ${quoteArg(modelDir)}/model.safetensors`,
     `test -f ${quoteArg(modelDir)}/speech_tokenizer/model.safetensors`,
     `${quoteArg(pythonPath)} -c "import torch, torchaudio, qwen_tts, transformers, soundfile; print('tts node ok:', torch.__version__, torch.cuda.is_available())"`,

@@ -1174,7 +1174,7 @@ export class BigFeiyuBrain {
     }
     if (this.ttsEnabled()) {
       lines.push(
-        '- 说话语音（TTS）：/切换声线 肥鱼娘（或 /音色 肥鱼娘）切换说话声线，/说话 <文本>（别名 /tts）由程序用「肥鱼娘」TTS 合成语音发送；普通聊天回复也可能由程序随机额外附带一条语音（文字仍会发送）。语音由程序合成，不是你亲口说的；不要承诺一定附语音，也不要假装已经发送语音。',
+        '- 说话语音（TTS）：/切换声线 大肥鱼（或 /切换声线 肥鱼娘）切换说话声线，/说话 <文本>（别名 /tts）由程序用当前 TTS 声线合成语音发送；普通聊天回复也可能由程序随机额外附带一条语音（文字仍会发送）。语音由程序合成，不是你亲口说的；不要承诺一定附语音，也不要假装已经发送语音。',
       );
     }
     lines.push(
@@ -1252,8 +1252,9 @@ export class BigFeiyuBrain {
       '/画图 <主题>（别名 /绘图 /绘画 /draw，也支持直接说「画一张…」）— 联网检索真实动漫角色与设定（参考图图：萌娘百科/维基百科/信息框，支持空格分隔多角色与常见别名校正，如 saber→Fate、泠鸢yousa/hanser→B站 VirtuaReal），用开源 NoobAI-XL V-Pred 1.0 本地后台渲染二次元插画并自动发图；全年龄向，可加 横图/方图/竖图 与 --seed N，如 /画图 芙宁娜 海边泳装、/画图 泠鸢yousa hanser 婚礼；允许长时间后台排队渲染，画好后自动发出来',
       '/唱歌 <歌名> [歌手] — 用当前唱歌音色翻唱一段副歌语音（默认 hanser，可用 /音色 查看或切换 hanser / yousa / 大肥鱼；B 站找原曲音频 → 分离人声 → RVC / So-VITS 换声 → 混音）约 45 秒；首次生成需等待十几秒，同曲同音色之后直接发缓存语音，如 /唱歌 雨爱 杨丞琳、/唱歌 晴天',
       '/唱歌全曲 <歌名> [歌手] — 用当前唱歌音色翻唱整首完整版（不截断，约 3~5 分钟；也支持 /唱歌 全曲 歌名、/唱歌完整版 歌名）；首次整首合成约 30~90 秒，同曲同音色之后直接发缓存语音，如 /唱歌全曲 雨爱 杨丞琳',
-      '/音色（或 /切换音色、/切换声线）[音色名] — 查看/切换声线：唱歌音色默认 hanser，可切换泠鸢yousa（yousa，别名冷鸟/阿鸢）、大肥鱼（feiyu）；说话 TTS 声线「肥鱼娘」（feiyuniang，鲸鱼娘参考音 + Qwen3-TTS 零样本克隆）；私聊切换改全局默认，群里切换只影响本群，/音色 跟随全局 清除本群设置，/音色 恢复默认 还原默认；只有主人能修改',
-      '/说话 <文本>（别名 /tts、/朗读）— 用当前说话声线（默认肥鱼娘）把文本合成语音发出来；普通聊天回复也会按概率混合少量语音（文字正常发送，语音后台补发）',
+      '/音色（或 /切换音色）[音色名] — 查看/切换唱歌音色：默认 hanser，可切换泠鸢yousa（yousa，别名冷鸟/阿鸢）、大肥鱼（feiyu，翻唱）；/音色 跟随全局 清除本群设置，/音色 恢复默认 还原默认；只有主人能修改',
+      '/切换声线 [声线名] — 查看/切换说话 TTS 声线：大肥鱼（dafeiyu，视频同款高音声线，Qwen3-TTS 零样本克隆）、肥鱼娘（feiyuniang，鲸鱼娘参考音）；私聊改全局默认，群里只影响本群；/切换声线 大肥鱼 即可切换，只有主人能修改',
+      '/说话 <文本>（别名 /tts、/朗读）— 用当前说话声线（可用 /切换声线 大肥鱼 或 /切换声线 肥鱼娘 切换）把文本合成语音发出来；普通聊天回复也会按概率混合少量语音（文字正常发送，语音后台补发）',
       '/地震速报 — 获取过去 24 小时全球地震信息（USGS），绘制全球震中分布图 + 逐小时统计图并推送（如 /地震速报、/地震）',
       '/修改人设 [人设名]（或 /切换人设）— 主人专用：私聊切换全局默认人设，群里切换只影响本群；/切换人设 拟人 使用本群群友口吻模仿模式，/切换人设 跟随全局 清除本群单独设置；同步默认表情包与本地形象（不清空记忆）',
       '/reset — 清空当前会话上下文与记忆摘要（保留经验笔记、群活跃度和唱歌音色设置；群聊仅主人可用）',
@@ -1647,6 +1648,9 @@ export class BigFeiyuBrain {
       if (cmd.name === 'voice') {
         const arg = (cmd.rest || '').trim();
         const inGroup = event.scope === 'group';
+        const rawVoiceCmd = /^\s*[/／]([A-Za-z\u4e00-\u9fa5]+)/.exec(content)?.[1] || '';
+        // “/切换声线 ...”“/声线 ...” 优先按 TTS 说话声线解析；历史 /音色 仍优先翻唱音色（/音色 大肥鱼 = 翻唱 feiyu）
+        const invokedAsVoiceLine = rawVoiceCmd.includes('声线');
         const service = this.voice;
         const hasSinging = Boolean(
           this.config.voice?.enabled &&
@@ -1719,13 +1723,13 @@ export class BigFeiyuBrain {
           if (active) {
             lines.push(
               '',
-              '用法：/切换音色 <音色名> 或 /音色 <音色名>，例如 /音色 hanser、/音色 yousa、/切换音色 大肥鱼；/音色 跟随全局 清除本群单独设置，/音色 恢复默认 还原默认。',
+              '用法：/音色 <唱歌音色名>，例如 /音色 hanser、/音色 yousa、/切换音色 大肥鱼（翻唱）；/音色 跟随全局 清除本群单独设置，/音色 恢复默认 还原默认。',
             );
           }
           if (activeTts) {
             lines.push(
               ...(active ? [] : ['']),
-              '用法：/切换声线 肥鱼娘 或 /音色 肥鱼娘 切换说话声线；/说话 <文本>（别名 /tts）用当前说话声线发语音，普通聊天也会随机混合少量语音。',
+              '用法：/切换声线 <说话声线名>，例如 /切换声线 大肥鱼、/切换声线 肥鱼娘（也可 /音色 肥鱼娘、/音色 dafeiyu）；/说话 <文本>（别名 /tts）用当前说话声线发语音，普通聊天也会随机混合少量语音。',
             );
           }
           lines.push(
@@ -1744,15 +1748,37 @@ export class BigFeiyuBrain {
             },
           };
         }
-        const ttsVoice =
-          ttsService && typeof ttsService.resolveVoice === 'function'
-            ? ttsService.resolveVoice(arg)
-            : ttsService
-              ? resolveTtsVoiceProfile(arg)
-              : null;
+        let ttsVoice = null;
+        if (ttsService) {
+          try {
+            ttsVoice =
+              typeof ttsService.resolveVoice === 'function'
+                ? ttsService.resolveVoice(arg)
+                : resolveTtsVoiceProfile(arg);
+          } catch {
+            ttsVoice = null;
+          }
+        }
+        let profile = null;
+        if (hasSinging) {
+          try {
+            profile = service.resolveProfile(arg);
+          } catch {
+            profile = null;
+          }
+        }
+        let targetKind = null;
+        if (invokedAsVoiceLine) {
+          if (ttsVoice && ttsService) targetKind = 'tts';
+          else if (profile && hasSinging) targetKind = 'sing';
+        } else {
+          if (profile && hasSinging) targetKind = 'sing';
+          else if (ttsVoice && ttsService) targetKind = 'tts';
+        }
         if (!isOwner) {
+          const ttsIntent = targetKind === 'tts' || (invokedAsVoiceLine && !profile && Boolean(ttsService));
           return {
-            reply: ttsVoice ? '切换声线只有主人能用哦。' : '切换唱歌音色只有主人能用哦。',
+            reply: ttsIntent ? '切换声线只有主人能用哦。' : '切换唱歌音色只有主人能用哦。',
             meta: { command: 'voice', denied: true },
           };
         }
@@ -1768,6 +1794,7 @@ export class BigFeiyuBrain {
         ]);
         const resetKeys = new Set(['默认', '恢复默认', 'default', 'reset', '重置']);
         if (inGroup && (inheritKeys.has(lower) || resetKeys.has(lower))) {
+          const hadTtsOverride = Boolean(session.ttsVoiceId);
           session.voiceId = null;
           if (ttsService) session.ttsVoiceId = null;
           await this.sessions.save(session);
@@ -1776,7 +1803,7 @@ export class BigFeiyuBrain {
             const name = inherited?.name || '全局默认';
             this.logger?.info?.(`[voice] 主人清除了本群唱歌音色覆盖，跟随全局默认「${name}」`);
             return {
-              reply: `好哒～本群唱歌音色已恢复跟随全局默认「${name}」，下次点歌生效（不会清空本群记忆和聊天记录）。`,
+              reply: `好哒～本群唱歌音色已恢复跟随全局默认「${name}」，下次点歌生效${hadTtsOverride && ttsService ? '；同时已清除本群说话声线覆盖' : ''}（不会清空本群记忆和聊天记录）。`,
               meta: {
                 command: 'voice',
                 voice: inherited?.id || '',
@@ -1795,7 +1822,7 @@ export class BigFeiyuBrain {
           };
         }
         if (resetKeys.has(lower)) {
-          if (!hasSinging && ttsService) {
+          if ((!hasSinging && ttsService) || (invokedAsVoiceLine && ttsService)) {
             try {
               const restored =
                 typeof ttsService.resetDefaultVoice === 'function'
@@ -1827,7 +1854,7 @@ export class BigFeiyuBrain {
             meta: { command: 'voice', voice: restored?.id || '', reset: true },
           };
         }
-        if (ttsVoice && ttsService) {
+        if (targetKind === 'tts' && ttsVoice && ttsService) {
           try {
             if (inGroup) {
               session.ttsVoiceId = ttsVoice.id;
@@ -1854,23 +1881,23 @@ export class BigFeiyuBrain {
             };
           }
         }
-        if (!hasSinging) {
-          const available = ttsVoices.map((item) => `${item.name}（${item.id}）`).join(' / ') || '（暂无）';
-          return {
-            reply: `没有找到「${truncateText(arg, 20)}」这个音色呢…可用：${available}（例如 /切换声线 肥鱼娘）。`,
-            meta: { command: 'voice', found: false },
-          };
-        }
-        let profile = null;
-        try {
-          profile = service.resolveProfile(arg);
-        } catch {
-          profile = null;
-        }
-        if (!profile) {
+        if (targetKind !== 'sing' || !profile || !hasSinging) {
+          const ttsAvailable = ttsVoices.map((item) => `${item.name}（${item.id}）`).join(' / ') || '（暂无）';
+          if (invokedAsVoiceLine) {
+            return {
+              reply: `没有找到「${truncateText(arg, 20)}」这个说话声线呢…可用：${ttsAvailable}（例如 /切换声线 大肥鱼、/切换声线 肥鱼娘）。`,
+              meta: { command: 'voice', found: false },
+            };
+          }
+          if (!hasSinging) {
+            return {
+              reply: `没有找到「${truncateText(arg, 20)}」这个音色呢…可用：${ttsAvailable}（例如 /切换声线 大肥鱼、/切换声线 肥鱼娘）。`,
+              meta: { command: 'voice', found: false },
+            };
+          }
           const available = profiles.map((item) => `${item.name}（${item.id}）`).join(' / ') || '（暂无）';
           const ttsHint = ttsVoices.length
-            ? `；说话声线：${ttsVoices.map((item) => `${item.name}（${item.id}）`).join(' / ')}`
+            ? `；说话声线（用 /切换声线）：${ttsVoices.map((item) => `${item.name}（${item.id}）`).join(' / ')}`
             : '';
           return {
             reply: `没有找到「${truncateText(arg, 20)}」这个唱歌音色呢…可用：${available}${ttsHint}（例如 /音色 hanser、/音色 yousa、/切换音色 大肥鱼）。`,
@@ -1914,7 +1941,7 @@ export class BigFeiyuBrain {
         if (!raw) {
           const activeTts = this.resolveTtsVoiceFor(event, session);
           return {
-            reply: `用法：/说话 <文本>（别名 /tts、/朗读），用当前说话声线「${activeTts?.name || '肥鱼娘'}」合成语音发送；例如 /说话 你好呀～；可用 /切换声线 肥鱼娘 切换说话声线。`,
+            reply: `用法：/说话 <文本>（别名 /tts、/朗读），用当前说话声线「${activeTts?.name || '大肥鱼'}」合成语音发送；例如 /说话 你好呀～；可用 /切换声线 大肥鱼、/切换声线 肥鱼娘 切换说话声线。`,
             meta: { command: 'tts', usage: true, ttsVoice: activeTts?.id || '' },
           };
         }
@@ -1935,22 +1962,22 @@ export class BigFeiyuBrain {
         try {
           const result = await service.speak(speechText, { voiceId: voice.id, signal });
           const durationSec = Number(result?.durationSec) || 0;
-          const label = result?.voiceLabel || voice.label || '肥鱼娘 TTS 声线';
+          const label = result?.voiceLabel || voice.label || '大肥鱼 TTS 声线';
           return {
             reply: '',
             voice: {
               path: result.path,
-              name: `${result.voiceName || voice.name || '肥鱼娘'}说话-${truncateText(speechText, 14)}`,
+              name: `${result.voiceName || voice.name || '大肥鱼'}说话-${truncateText(speechText, 14)}`,
               durationSec,
               cached: Boolean(result.cached),
               voiceId: result.voiceId || voice.id,
-              voiceName: result.voiceName || voice.name || '肥鱼娘',
+              voiceName: result.voiceName || voice.name || '大肥鱼',
               voiceLabel: label,
             },
             meta: {
               command: 'tts',
               voiceId: result.voiceId || voice.id,
-              voiceName: result.voiceName || voice.name || '肥鱼娘',
+              voiceName: result.voiceName || voice.name || '大肥鱼',
               text: truncateText(speechText, 100),
               durationSec,
               cached: Boolean(result.cached),

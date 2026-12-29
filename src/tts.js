@@ -36,9 +36,25 @@ export const TTS_VOICE_PROFILES = Object.freeze({
       '肥鱼娘声线',
       '鲸鱼娘声线',
       'feiyuniang',
-      'feiyu-tts',
       'jingjing',
       'jingjing-voice',
+    ],
+  }),
+  dafeiyu: Object.freeze({
+    id: 'dafeiyu',
+    name: '大肥鱼',
+    label: '大肥鱼 TTS 声线',
+    description:
+      '视频 BV1AFpB6TEaR 分离人声参考的 Qwen3-TTS 零样本高音可爱声线（参考源为 Synthesizer V 夢ノ結唱 HALO 翻唱片段，仅个人非商用）',
+    aliases: [
+      '大肥鱼',
+      '大肥鱼声线',
+      '大肥鱼说话',
+      '大肥鱼TTS',
+      'dafeiyu',
+      'da-fei-yu',
+      'feiyu-tts',
+      'video-halo',
     ],
   }),
 });
@@ -228,6 +244,7 @@ export class TtsService {
     this.remoteHosts = Array.isArray(this.ttsConfig.remoteHosts)
       ? this.ttsConfig.remoteHosts.map((item) => String(item || '').trim()).filter(Boolean)
       : [];
+    this.dafeiyuRefsDir = this.ttsConfig.dafeiyuRefsDir || '~/mybigfeiyu-gpu/tts/dafeiyu/refs';
     this.cacheDir = this.ttsConfig.cacheDir || path.join(config.dataDir || 'data', 'tts', 'cache');
     this.workDir = this.ttsConfig.workDir || path.join(config.dataDir || 'data', 'tts', 'work');
     this.stateFile = this.ttsConfig.stateFile || path.join(config.dataDir || 'data', 'tts', 'state.json');
@@ -312,6 +329,7 @@ export class TtsService {
       voiceName: voice?.name || '',
       engine: 'qwen3-tts',
       model: 'Qwen3-TTS-12Hz-1.7B-Base',
+      voices: this.listVoices().map((item) => item.id),
       remote: this.remoteHosts.length > 0,
       remoteHosts: this.remoteHosts,
       style: this.style,
@@ -327,6 +345,7 @@ export class TtsService {
     const workerScript = c.workerScript || '~/mybigfeiyu-gpu/scripts/tts/qwen_tts_worker.py';
     const modelDir = c.modelDir || '~/mybigfeiyu-gpu/models/Qwen3-TTS-12Hz-1.7B-Base';
     const refsDir = c.refsDir || '~/mybigfeiyu-gpu/tts/feiyuniang/refs';
+    const dafeiyuRefsDir = c.dafeiyuRefsDir || '~/mybigfeiyu-gpu/tts/dafeiyu/refs';
     const device = String(c.device || 'cpu');
     const dtype = String(c.dtype || 'float16');
     const threads = Math.max(1, Math.min(64, Number(c.threads) || 8));
@@ -335,6 +354,8 @@ export class TtsService {
       modelDir,
       '--refs-dir',
       refsDir,
+      '--dafeiyu-refs-dir',
+      dafeiyuRefsDir,
       '--device',
       device,
       '--dtype',
@@ -350,6 +371,8 @@ export class TtsService {
         remotePathExpr(modelDir),
         '--refs-dir',
         remotePathExpr(refsDir),
+        '--dafeiyu-refs-dir',
+        remotePathExpr(dafeiyuRefsDir),
         '--device',
         quoteShellArg(device),
         '--dtype',
@@ -464,8 +487,9 @@ export class TtsService {
         }
         if (message?.event === 'ready') {
           worker.ready = true;
+          const voiceIds = Array.isArray(message.voices) && message.voices.length ? message.voices.join(',') : 'feiyuniang';
           this.logger?.info?.(
-            `[tts] Qwen3-TTS 工作进程就绪（voice=肥鱼娘 host=${host || 'local'} device=${message.device || '?'} load=${message.load_seconds ?? '?'}s）`,
+            `[tts] Qwen3-TTS 工作进程就绪（voices=${voiceIds} host=${host || 'local'} device=${message.device || '?'} load=${message.load_seconds ?? '?'}s）`,
           );
           worker.resolveReady(message);
           return;
@@ -640,7 +664,9 @@ export class TtsService {
         reject: (err) => finish(reject, err),
       });
       try {
-        worker.child.stdin.write(`${JSON.stringify({ id, text, style, seed })}\n`);
+        worker.child.stdin.write(
+          `${JSON.stringify({ id, text, voice_id: voiceId, style, seed })}\n`,
+        );
       } catch (err) {
         finish(reject, new TtsError(`向说话语音进程发送任务失败：${err?.message || err}`, { code: 'WORKER_FAILED' }));
         this.killWorker(worker);

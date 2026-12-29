@@ -13,13 +13,14 @@ import { ReplyLimiter } from '../src/platform/reply-limiter.js';
 import { FakeLLM, c2cEvent, groupEvent, makeBrain, makeTempDir, makeTestConfig } from './helpers.js';
 
 const FISH_VOICE = resolveTtsVoiceProfile('肥鱼娘');
+const DAFEIYU_VOICE = resolveTtsVoiceProfile('大肥鱼');
 
 function makeFakeTts(overrides = {}) {
   let defaultId = overrides.defaultId || 'feiyuniang';
   const calls = [];
   return {
     calls,
-    voices: [FISH_VOICE],
+    voices: [FISH_VOICE, DAFEIYU_VOICE],
     listVoices() {
       return this.voices;
     },
@@ -42,12 +43,13 @@ function makeFakeTts(overrides = {}) {
     async speak(text, options = {}) {
       calls.push({ text, ...options });
       if (overrides.fail) throw overrides.fail;
+      const profile = resolveTtsVoiceProfile(options.voiceId || defaultId) || FISH_VOICE;
       return {
-        path: 'C:/tmp/tts/feiyuniang.silk',
+        path: `C:/tmp/tts/${profile.id}.silk`,
         text,
-        voiceId: options.voiceId || 'feiyuniang',
-        voiceName: '肥鱼娘',
-        voiceLabel: '肥鱼娘 TTS 声线',
+        voiceId: profile.id,
+        voiceName: profile.name,
+        voiceLabel: profile.label,
         durationSec: 1.8,
         cached: false,
         bytes: 18000,
@@ -60,6 +62,11 @@ test('TTS：肥鱼娘声线别名解析、朗读文本清洗与可朗读判断',
   assert.equal(resolveTtsVoiceProfile('肥鱼娘').id, 'feiyuniang');
   assert.equal(resolveTtsVoiceProfile('鲸鱼娘').id, 'feiyuniang');
   assert.equal(resolveTtsVoiceProfile('feiyuniang').id, 'feiyuniang');
+  assert.equal(resolveTtsVoiceProfile('大肥鱼').id, 'dafeiyu');
+  assert.equal(resolveTtsVoiceProfile('大肥鱼声线').id, 'dafeiyu');
+  assert.equal(resolveTtsVoiceProfile('dafeiyu').id, 'dafeiyu');
+  assert.equal(resolveTtsVoiceProfile('feiyu-tts').id, 'dafeiyu');
+  assert.equal(resolveTtsVoiceProfile('feiyu'), null);
   assert.equal(resolveTtsVoiceProfile('hanser'), null);
 
   const clean = prepareSpeechText('**你好呀** [表情:开心]\n看这里 https://example.com 世界！', { maxChars: 100 });
@@ -85,6 +92,7 @@ test('TtsService：合成/缓存/状态持久化与远端 SSH 启动参数', asy
       TTS_WORKER_SCRIPT: '~/mybigfeiyu-gpu/scripts/tts/qwen_tts_worker.py',
       TTS_MODEL_DIR: '~/mybigfeiyu-gpu/models/Qwen3-TTS-12Hz-1.7B-Base',
       TTS_REFS_DIR: '~/mybigfeiyu-gpu/tts/feiyuniang/refs',
+      TTS_DAFEIYU_REFS_DIR: '~/mybigfeiyu-gpu/tts/dafeiyu/refs',
       TTS_REPLY_PROBABILITY: '0.2',
     },
     tmp,
@@ -93,6 +101,7 @@ test('TtsService：合成/缓存/状态持久化与远端 SSH 启动参数', asy
   config.tts.workDir = path.join(tmp, 'tts-work');
   config.tts.stateFile = path.join(tmp, 'tts-state.json');
   let workerCalls = 0;
+  const requests = [];
   let now = 1000;
   const service = new TtsService({
     config,
@@ -100,7 +109,7 @@ test('TtsService：合成/缓存/状态持久化与远端 SSH 启动参数', asy
     now: () => now,
     workerRunner: async (request) => {
       workerCalls += 1;
-      assert.equal(request.voiceId, 'feiyuniang');
+      requests.push(request);
       assert.equal(request.style, '清晰');
       return {
         audio_base64: Buffer.alloc(200, 7).toString('base64'),
@@ -131,11 +140,18 @@ test('TtsService：合成/缓存/状态持久化与远端 SSH 启动参数', asy
   assert.equal(workerCalls, 1);
   assert.equal(second.path, first.path);
 
-  const saved = await service.setDefaultVoice('肥鱼娘');
-  assert.equal(saved.id, 'feiyuniang');
+  assert.equal(requests[0].voiceId, 'feiyuniang');
+  const saved = await service.setDefaultVoice('大肥鱼');
+  assert.equal(saved.id, 'dafeiyu');
   assert.equal(fs.existsSync(config.tts.stateFile), true);
   const service2 = new TtsService({ config, logger: null });
-  assert.equal(service2.getDefaultVoiceId(), 'feiyuniang');
+  assert.equal(service2.getDefaultVoiceId(), 'dafeiyu');
+
+  const fish = await service.speak('你好呀，大肥鱼来啦');
+  assert.equal(fish.voiceId, 'dafeiyu');
+  assert.equal(fish.voiceName, '大肥鱼');
+  assert.equal(requests[1].voiceId, 'dafeiyu');
+  assert.equal(service.status().voices.includes('dafeiyu'), true);
 
   const launch = service.buildWorkerLaunch('1110-2-tzr');
   assert.equal(launch.command, 'ssh');
@@ -143,6 +159,7 @@ test('TtsService：合成/缓存/状态持久化与远端 SSH 启动参数', asy
   const remoteCmd = launch.args.at(-1);
   assert.match(remoteCmd, /\$HOME\/mybigfeiyu-gpu\/tts-venv\/bin\/python/);
   assert.match(remoteCmd, /\$HOME\/mybigfeiyu-gpu\/scripts\/tts\/qwen_tts_worker\.py/);
+  assert.match(remoteCmd, /--dafeiyu-refs-dir "\$HOME\/mybigfeiyu-gpu\/tts\/dafeiyu\/refs"/);
   assert.match(remoteCmd, /--default-style '清晰'/);
 
   service.stop();
@@ -184,6 +201,17 @@ test('指令：/切换声线 肥鱼娘、/音色 列表与 /说话 TTS（私聊/
   const status = await brain.handle(c2cEvent('/status'));
   assert.match(status.reply, /说话声线（TTS）：开（肥鱼娘（feiyuniang/);
 
+  // /切换声线 大肥鱼 切换到视频同款 TTS 声线；/音色 大肥鱼 仍保留翻唱语义（如启用唱歌声线时）
+  const bigFish = await brain.handle(c2cEvent('/切换声线 大肥鱼'));
+  assert.equal(bigFish.meta.command, 'voice');
+  assert.equal(bigFish.meta.ttsVoice, 'dafeiyu');
+  assert.match(bigFish.reply, /说话声线（TTS）已切换为「大肥鱼」/);
+  const listAfter = await brain.handle(c2cEvent('/音色'));
+  assert.match(listAfter.reply, /大肥鱼（dafeiyu/);
+  assert.equal(listAfter.meta.ttsVoice, 'dafeiyu');
+  const backFish = await brain.handle(c2cEvent('/切换声线 肥鱼娘'));
+  assert.equal(backFish.meta.ttsVoice, 'feiyuniang');
+
   // /说话 合成语音
   const speak = await brain.handle(c2cEvent('/说话 你好呀，今天也要开心～'));
   assert.equal(speak.meta.command, 'tts');
@@ -205,6 +233,49 @@ test('指令：/切换声线 肥鱼娘、/音色 列表与 /说话 TTS（私聊/
   assert.equal(failed.meta.error, true);
   assert.match(failed.reply, /联系主人处理/);
   assert.equal(/boom/.test(failed.reply), false);
+});
+
+test('指令消歧：同时启用翻唱与 TTS 时，/切换声线 大肥鱼 切换 TTS，/音色 大肥鱼 仍切换翻唱 feiyu', async () => {
+  const tts = makeFakeTts();
+  const singProfile = {
+    id: 'feiyu',
+    name: '大肥鱼',
+    label: '大肥鱼声线',
+    description: 'FeiyuVoice-RVC v2 大肥鱼声线',
+    aliases: ['大肥鱼', 'feiyu', 'dafeiyu'],
+  };
+  let singDefault = 'hanser';
+  const voice = {
+    listProfiles: () => [singProfile],
+    resolveProfile: (q) => (['大肥鱼', 'feiyu', 'dafeiyu'].includes(String(q).trim()) ? singProfile : null),
+    getDefaultProfile: () => singProfile,
+    setDefaultVoice: async (q) => {
+      const p = q === '大肥鱼' || q === 'feiyu' ? singProfile : null;
+      if (p) singDefault = p.id;
+      return p;
+    },
+    resetDefaultVoice: async () => singProfile,
+  };
+  const { brain } = makeBrain({ voice, tts, env: { TTS_REPLY_PROBABILITY: '0' } });
+
+  const singing = await brain.handle(c2cEvent('/音色 大肥鱼'));
+  assert.equal(singing.meta.voice, 'feiyu');
+  assert.equal(singing.meta.ttsVoice, undefined);
+  assert.equal(singDefault, 'feiyu');
+
+  const speaking = await brain.handle(c2cEvent('/切换声线 大肥鱼'));
+  assert.equal(speaking.meta.ttsVoice, 'dafeiyu');
+  assert.equal(speaking.meta.name, '大肥鱼');
+  assert.match(speaking.reply, /说话声线（TTS）已切换为「大肥鱼」/);
+
+  const listed = await brain.handle(c2cEvent('/音色'));
+  assert.equal(listed.meta.voice, 'feiyu');
+  assert.equal(listed.meta.ttsVoice, 'dafeiyu');
+  assert.match(listed.reply, /说话声线（TTS）.*当前：大肥鱼（dafeiyu/);
+
+  const speak = await brain.handle(c2cEvent('/说话 大肥鱼来啦'));
+  assert.equal(speak.voice.voiceId, 'dafeiyu');
+  assert.match(speak.voice.name, /大肥鱼说话/);
 });
 
 test('普通聊天回复按概率混合 TTS 语音：正文保留，pendingVoice 后台补发；默认/冷却生效', async () => {
