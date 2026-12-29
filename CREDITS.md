@@ -161,7 +161,7 @@ MyBigFeiyu 站在开源社区和官方 SDK 的肩膀上。这里列出实际使�
 
 ## 11. 翻唱语音（/唱歌）：hanser / 泠鸢yousa / FeiyuVoice-RVC 声库与推理栈
 
-- **功能**：`/唱歌 <歌名>` 用当前唱歌音色（默认 **hanser 声线**，可用 `/音色` 切换为 **泠鸢yousa 声线（yousa）** 或 **feiyu 大肥鱼声线**）翻唱约 45 秒副歌；`/唱歌全曲 <歌名>`（别名 `/唱歌完整版`、`/唱歌整首`、`/singfull`，也支持 `/唱歌 全曲 歌名`）翻唱整首完整版（不截断）；**音源优先 B 站**（B 站搜索+热门版本识别：支持无空格/括号/同音错字如「雨爱司风版 → 雨爱司凤版」，优先音乐分区、非音乐视频不采用），**B 站无可信音乐候选/失败时回退网易云曲库**（公开搜索接口 + 匿名可播外链，过滤 VIP/伴奏）；之后 `HTDemucs` 分离人声/伴奏 → RVC v2 或 So-VITS-SVC 4.1 换成当前音色 → 混音 → `silk-wasm` 编码为 SILK 后经 QQ 官方语音消息发送；生成结果缓存在 gitignored 的 `data/voice/cache/`（片段/全曲/音色分别使用独立缓存键，缓存键含音色 id、后端与推理参数指纹；网易云兜底缓存会记录实际歌名/歌手）。`/音色`（别名 `/切换音色`、`/修改音色`、`/voice`）查看/切换音色：私聊改全局默认（`data/voice/state.json`），群里改本群会话 `voiceId`，`/音色 跟随全局` 清除本群覆盖，仅主人可改。
+- **功能**：`/唱歌 <歌名>` 用当前唱歌音色（默认 **hanser 声线**，可用 `/音色` 切换为 **泠鸢yousa 声线（yousa）** 或 **feiyu 大肥鱼声线**）翻唱约 45 秒副歌；`/唱歌全曲 <歌名>`（别名 `/唱歌完整版`、`/唱歌整首`、`/singfull`，也支持 `/唱歌 全曲 歌名`）翻唱整首完整版（不截断）；**音源优先 B 站**（B 站搜索+热门版本识别：支持无空格/括号/同音错字如「雨爱司风版 → 雨爱司凤版」，优先音乐分区、非音乐视频不采用），**B 站无可信音乐候选/失败时回退网易云曲库**（公开搜索接口 + 匿名可播外链，过滤 VIP/伴奏）；之后 `HTDemucs` 分离人声/伴奏 → RVC v2 或 So-VITS-SVC 4.1 换成当前音色 → 混音 → `silk-wasm` 编码为 SILK 后经 QQ 官方语音消息发送；生成结果缓存在 gitignored 的 `data/voice/cache/`（片段/全曲/音色分别使用独立缓存键，缓存键含音色 id、后端与推理参数指纹；网易云兜底缓存会记录实际歌名/歌手）。`/音色`（别名 `/切换音色`、`/修改音色`、`/声线`、`/切换声线`、`/voice`）查看/切换音色：唱歌音色私聊改全局默认（`data/voice/state.json`），群里改本群会话 `voiceId`，`/音色 跟随全局` 清除本群覆盖，仅主人可改；同一指令也识别说话 TTS 声线「肥鱼娘」（`feiyuniang`，见第 17 节），走独立设置 `ttsVoiceId` / `data/tts/state.json`。
 
 - **泠鸢yousa 声线（`yousa`，可切换；仅个人本地非商业自用）**：**[yousaforever/yousa_so-vits-svc4.1_v1](https://huggingface.co/yousaforever/yousa_so-vits-svc4.1_v1)**（So-VITS-SVC 4.1 歌声转换，iteration 569 / 25,000 步）。
   - 使用文件（由 `scripts/fetch-voice-assets.mjs` 下载并校验 SHA-256 到 gitignored 的 `bot/assets/voice/models/yousa/`）：`yousa.pth`（原 `G_25000.pth`，542,789,405 字节，SHA-256 `4bd2ebf081dbf11c5ae9b6f9b3f3029bc2133d44f7b9d8a35af2cc7a654c2cb1`）、`config.json`（1,575 字节，SHA-256 `cd99b95671695cc7bc26e37ecb8acacb1b555fc7b5caf11b95dc8b32052b99ad`）、`kmeans_10000.pt`（15,422,521 字节，SHA-256 `51851476dc93038a6c77031b562e5bc65a73800a09cd4a5c5d21e98290f1c221`）；权重/配置/聚类模型均**未修改**。
@@ -221,7 +221,9 @@ MyBigFeiyu 站在开源社区和官方 SDK 的肩膀上。这里列出实际使�
 | `FeiyuVoice-RVC-v2.pth` / `FeiyuVoice-RVC-v1.index`（`/唱歌` 大肥鱼音色声库，本地下载不随 Git 分发） | 自定义 `feiyuvoice-distribution-notice`：**无统一开源/商业许可，仅限个人非商业使用并需保留署名**；原始素材来自 B 站 星落落_oi（已获训练授权） | 来自 `Esmerubphire/FeiyuVoice-RVC`；参数 RMVPE / pitch 0 / index 0.3 / protect 0.33；详见 `bot/assets/voice/ATTRIBUTION.md` 与模型 `NOTICE.md`/`COPYRIGHT.md`；媒体/权重不随 Git 分发；源歌曲音频版权归原权利人所有，仅按需缓存于 `data/voice/` |
 | `yousa.pth` / `config.json` / `kmeans_10000.pt`（`/唱歌` 泠鸢yousa 声线，本地下载不随 Git 分发） | 第三方粉丝二创模型（`yousaforever/yousa_so-vits-svc4.1_v1`，仓库标注 GPL-3.0；训练数据 `yousaforever/yousa_data_0` 来自网络收集的泠鸢yousa 歌曲音频）；权利归泠鸢yousa 本人/创作组/相关权利人所有，**未获本人或官方授权**；仅限个人本地非商业自用，禁止公开分发/商用/冒充 | 来自 `yousaforever/yousa_so-vits-svc4.1_v1`（So-VITS-SVC 4.1，iteration 569，25,000 步）；`scripts/fetch-voice-assets.mjs` 下载并校验 SHA-256，保存到 gitignored 的 `bot/assets/voice/models/yousa/`；默认 `f0Predictor=rmvpe`、`clusterInferRatio=0.3`、`noiceScale=0.4`；详见 `bot/assets/voice/ATTRIBUTION.md` 与 `NOTICE.md` |
 | So-VITS-SVC 4.1-Stable 源码（commit `730930d3...`）与 RMVPE 基频模型（`runtime/voice-sovits/`，gitignore，不随 Git 分发） | **AGPL-3.0**（So-VITS-SVC）；RMVPE 模型遵循上游许可；仅本地个人非商业使用 | 由 `scripts/fetch-voice-assets.mjs` 按 SHA-256 下载并解压；本项目仅通过自有 `scripts/voice/sovits_engine.py` 调用其推理接口，不复制源码进仓库；详见 `bot/assets/voice/ATTRIBUTION.md` |
-| `silk-wasm`、`mpg123-decoder`（npm 依赖） | MIT | 通过 npm 安装；SILK 语音编码与可选音频解码 |
+| `silk-wasm`、`mpg123-decoder`（npm 依赖） | MIT | 通过 npm 安装；SILK 语音编码与可选音频解码（翻唱与 TTS 共用） |
+| `mynya/jingjing-voice` 参考音（肥鱼娘/鲸鱼娘 TTS 声线，本地/远端 gitignored，不随 Git 分发） | 上游允许非商业使用并要求署名作者 **B站 @萌音nya**（仅个人非商业，不得商用/冒充/违法用途） | 来自 B 站视频 `BV1Uh2wzXEVF` 对应的 `https://github.com/mynya/jingjing-voice`（commit `b5d3928...`）；本项目只使用 `refs/` 参考音做 Qwen3-TTS 零样本克隆，不下载微调权重；`scripts/fetch-tts-assets.mjs` 按 SHA-256 下载并生成 `NOTICE.md`；详见第 17 节 |
+| `Qwen3-TTS-12Hz-1.7B-Base` 模型权重（远端/本地 gitignored，约 4.5GB，不随 Git 分发） | **Apache-2.0**（© Alibaba Cloud / Qwen Team）；仅个人非商业娱乐使用 | 来自 Hugging Face `Qwen/Qwen3-TTS-12Hz-1.7B-Base`（ModelScope 镜像 `Qwen/Qwen3-TTS-12Hz-1.7B-Base`）；`scripts/fetch-tts-assets.mjs` 下载并逐文件 SHA-256 校验；推理依赖 `qwen-tts 0.1.1`、`transformers 4.57.3`、`accelerate 1.12.0`、`librosa`、`soundfile`、`sox`、`onnxruntime`、`einops` 等上游开源组件；详见第 17 节 |
 | B 站公开接口 / 网易云音乐公开搜索与匿名外链（`/唱歌` 音源） | 音频版权归原唱片公司/歌手/上传者/词曲作者所有；本项目仅做本地个人非商业翻唱 | 优先 B 站（热门版本识别、音乐分区过滤、无空格/同音错字匹配）；B 站无可信候选时回退网易云公开搜索（不登录、不存 Cookie、过滤 VIP/伴奏，匿名可播曲目临时下载处理完即删）；不随仓库分发源音频，仅按需缓存于 gitignored 的 `data/voice/`；详见 `bot/assets/voice/ATTRIBUTION.md` |
 | Python 翻唱推理环境（`runtime/voice-venv/`，gitignore）：demucs、rvc-python、fairseq、faiss-cpu、librosa、scikit-learn 等 | 各上游开源许可（demucs 为 MIT）；HTDemucs 权重与 HuBERT/RMVPE 基础模型按各自上游条款使用；So-VITS-SVC 源码为 AGPL-3.0（仅运行时下载到 gitignored 目录） | 仅在本机安装与下载，不随 Git 分发；见 `scripts/setup-voice.ps1`、`scripts/fetch-voice-assets.mjs` 与 `bot/assets/voice/ATTRIBUTION.md` |
 | `/地震速报` 地震数据（USGS `summary/all_day.geojson`） | 美国政府公开数据 / Public Domain（USGS Earthquake Hazards Program） | 实时通过 HTTPS 拉取近 24 小时全球地震，仅 2 分钟内存缓存，不存储离线地震数据；速报图保存在 gitignored 的 `data/earthquake/` 并自动清理 |
@@ -242,7 +244,7 @@ MyBigFeiyu 站在开源社区和官方 SDK 的肩膀上。这里列出实际使�
 ## 15. 修改声明
 
 - 本仓库对 MIT / MITNC 项目的引用均保留了版权与许可声明（本文件 + `third_party/licenses/` + `bot/assets/big-blue-fish/licenses/` + 源码头注释）。
-- 我们自己的修改：独立 Node.js 架构、OpenCode 客户端、会话记忆与摘要、群聊触发与自动接话、聊天归档与每小时记忆分析（含按群群友说话风格画像）、本地表情包检索与富媒体发送、按群切换人设与拟人模仿模式、诊断与 CLI 工具、人设的 QQ 场景改写、头像去底合成等，详见仓库 Git 历史。
+- 我们自己的修改：独立 Node.js 架构、OpenCode 客户端、会话记忆与摘要、群聊触发与自动接话、聊天归档与每小时记忆分析（含按群群友说话风格画像）、本地表情包检索与富媒体发送、按群切换人设与拟人模仿模式、说话 TTS 工作进程/零样本克隆编排与普通回复混合语音、诊断与 CLI 工具、人设的 QQ 场景改写、头像去底合成等，详见仓库 Git 历史。
 
 ## 16. 本地开源二次元画图（`/画图`）
 
@@ -251,3 +253,12 @@ MyBigFeiyu 站在开源社区和官方 SDK 的肩膀上。这里列出实际使�
 - **运行组件**：`diffusers`（Apache-2.0）、`transformers`（Apache-2.0）、`accelerate`（Apache-2.0）、`PyTorch`（BSD-3-Clause）等开源依赖通过 `scripts/setup-image.ps1` 安装到本地 Python 环境，不随仓库分发。
 - **联网角色参考**：`/画图` 复用 `/图图` 的萌娘百科/维基百科公开条目的摘要与信息框（发色、瞳色、萌点、外文名、作品、性别等）辅助生成提示词；百科内容版权归原作者/平台所有，本项目仅在生成时实时查询并缓存短时结果，不存储百科正文。
 - **生成图片**：AI 生成的二次元同人插画仅供个人非商业娱乐；涉及的具体动漫角色/作品版权仍归原作者与权利方所有，生成图不代表官方美术，请勿冒充官方或用于商业用途。生成图片保存在 gitignored 的 `data/image-gen/`，按 `IMAGE_KEEP_DAYS` / `IMAGE_KEEP_FILES` 自动清理。
+
+## 17. 说话语音（TTS：`/说话`、`/切换声线 肥鱼娘`、普通回复混合语音）
+
+- **声线来源与参考音**：B 站视频 **[BV1Uh2wzXEVF《鲸鱼娘终版声音模型已开源！情绪丰富真实！》](https://www.bilibili.com/video/BV1Uh2wzXEVF/)** 简介指向的开源项目 **[mynya/jingjing-voice](https://github.com/mynya/jingjing-voice)**（作者 **B站 @萌音nya**，<https://space.bilibili.com/548945918>；固定 commit `b5d3928c58bcfbe36bd8af37e52dd6034be709d2`）。上游项目的「鲸鱼娘 / 肥鱼娘」说话声线通过多套参考音实现，本项目**不下载、不训练、不再分发任何微调权重**，仅使用 `refs/` 下的参考音 WAV 与对应参考文本做 Qwen3-TTS 零样本声音克隆（5 种风格：清晰 `B01_669.wav`、撒娇 `05_408.wav`、温柔 `07_434.wav`、吃醋 `05_690.wav`、轻声 `12_1247.wav`；完整 `refs/` 目录按上游清单同步到 gitignored 目录）。参考音与上游 README/署名文件由 `scripts/fetch-tts-assets.mjs` 按 SHA-256 下载/校验，不随仓库提交。
+- **上游署名与使用限制**：按上游项目与作者 **B站 @萌音nya** 的要求，衍生/使用须保留作者署名与出处；上游仅限**非商业使用**，不得商用、冒充本人/官方或用于违法侵权内容；如权利人要求会删除本地文件。`bot/assets/voice/models/feiyuniang/NOTICE.md` 与远端 `~/mybigfeiyu-gpu/tts/feiyuniang/` 会随资源下载保留说明。
+- **底模**：**[Qwen3-TTS-12Hz-1.7B-Base](https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-Base)**（ModelScope 镜像 `Qwen/Qwen3-TTS-12Hz-1.7B-Base`，约 4.54GB），由 **Alibaba Cloud / Qwen Team** 发布，许可 **Apache-2.0**；`scripts/fetch-tts-assets.mjs` 多连接断点续传并逐文件 SHA-256 校验，下载到 gitignored 目录或远端 `~/mybigfeiyu-gpu/models/Qwen3-TTS-12Hz-1.7B-Base`，不随仓库分发。Qwen3-TTS 的 `speech_tokenizer` 组件同时存在于权重目录中。
+- **推理与编码组件**：`qwen-tts==0.1.1`、`transformers==4.57.3`、`accelerate==1.12.0`、`librosa`、`soundfile`、`sox`、`onnxruntime`、`einops`、`torch/torchaudio` 等安装在 gitignored 的远端/本地 Python 环境（`scripts/setup-tts-nodes.mjs`），各自遵循上游开源许可；本地 `ffmpeg` 转 PCM + `silk-wasm`（MIT）编码为 QQ 语音 SILK。工作进程 `scripts/tts/qwen_tts_worker.py` 为本项目原创代码，调用上游 `Qwen3TTSModel.generate_voice_clone()`；不复制上游推理源码进仓库。
+- **隐私与缓存**：TTS 生成的 SILK 与文本/声线/风格元数据缓存在 gitignored 的 `data/tts/`；TTS 节点为自有服务器/本机环境，参考音与模型不随 Git 分发；普通聊天混合语音概率/冷却可关闭（`TTS_REPLY_ENABLED=false` 或 `TTS_REPLY_PROBABILITY=0`）。
+- **与翻唱 `/唱歌` 的区别**：视频 BV1Uh2wzXEVF 对应的是 **TTS 说话模型/参考音**，不是 RVC/So-VITS 翻唱权重；`/唱歌` 的 hanser / 泠鸢yousa / feiyu 声线保持原有 RVC / So-VITS-SVC 方案不变，说话 TTS 使用独立声线选择（`ttsVoiceId` / `data/tts/state.json`）。

@@ -100,6 +100,7 @@ async function main() {
       console.log(formatResult(result));
     } finally {
       core?.voice?.stop?.();
+      core?.tts?.stop?.();
       core?.imageGenerator?.stop?.();
       core?.gpuScheduler?.stop?.();
     }
@@ -135,6 +136,7 @@ async function main() {
   } finally {
     rl.close();
     core?.voice?.stop?.();
+    core?.tts?.stop?.();
     core?.imageGenerator?.stop?.();
     core?.gpuScheduler?.stop?.();
   }

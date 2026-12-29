@@ -12,6 +12,7 @@ import { WallpaperFetcher } from './wallpaper.js';
 import { EarthquakeReporter } from './earthquake.js';
 import { PersonaStore } from './persona.js';
 import { VoiceService } from './voice.js';
+import { TtsService } from './tts.js';
 import { WebSearchService } from './websearch.js';
 import { VisionService } from './vision.js';
 import { ImageDrawService } from './image-draw.js';
@@ -105,6 +106,12 @@ export function createCoreServices({ config, logger }) {
         ffmpegPath: config.voice.ffmpegPath,
       })
     : null;
+  const tts = config.tts?.enabled
+    ? new TtsService({
+        config,
+        logger,
+      })
+    : null;
   const webSearch = config.webSearch?.enabled
     ? new WebSearchService({
         logger,
@@ -151,6 +158,7 @@ export function createCoreServices({ config, logger }) {
     wallpaper,
     earthquake,
     voice,
+    tts,
     webSearch,
     vision,
     imageGenerator,
@@ -162,5 +170,5 @@ export function createCoreServices({ config, logger }) {
     sessions,
     logger,
   });
-  return { llm, sessions, chatArchive, memoryAnalyzer, personaStore, stickers, news, weather, wallpaper, earthquake, voice, webSearch, vision, gpuScheduler, imageGenerator, brain };
+  return { llm, sessions, chatArchive, memoryAnalyzer, personaStore, stickers, news, weather, wallpaper, earthquake, voice, tts, webSearch, vision, gpuScheduler, imageGenerator, brain };
 }

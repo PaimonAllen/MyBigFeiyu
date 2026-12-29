@@ -15,6 +15,7 @@ import { formatEarthquakeSummary } from './earthquake.js';
 import { detectWebSearchIntent, parseNaturalDrawRequest, parseNaturalImageSearch } from './websearch.js';
 import { formatEmojiProfileSummary, recordEmojiUsage } from './emoji-learning.js';
 import { formatChatError, formatDrawError } from './util/user-error.js';
+import { isSpeakableReply, prepareSpeechText, resolveTtsVoiceProfile } from './tts.js';
 
 const WEB_SEARCH_TOOL = {
   type: 'function',
@@ -148,12 +149,17 @@ const COMMAND_ALIASES = new Map([
   ['persona', 'persona'],
   ['音色', 'voice'],
   ['切换音色', 'voice'],
+  ['切换声线', 'voice'],
   ['修改音色', 'voice'],
   ['声线', 'voice'],
   ['唱歌音色', 'voice'],
   ['音色列表', 'voice'],
   ['voice', 'voice'],
   ['voices', 'voice'],
+  ['说话', 'tts'],
+  ['tts', 'tts'],
+  ['朗读', 'tts'],
+  ['念', 'tts'],
   ['频率', 'activity'],
   ['活跃度', 'activity'],
   ['活跃', 'activity'],
@@ -251,6 +257,7 @@ export class BigFeiyuBrain {
     wallpaper = null,
     earthquake = null,
     voice = null,
+    tts = null,
     webSearch = null,
     vision = null,
     imageGenerator = null,
@@ -273,6 +280,7 @@ export class BigFeiyuBrain {
     this.wallpaper = wallpaper;
     this.earthquake = earthquake;
     this.voice = voice;
+    this.tts = tts;
     this.webSearch = webSearch;
     this.vision = vision;
     this.imageGenerator = imageGenerator;
@@ -281,6 +289,7 @@ export class BigFeiyuBrain {
     this.random = random;
     this.lock = new KeyedLock();
     this.errorNoticeAt = new Map();
+    this.lastTtsReplyAt = new Map();
   }
 
   isOwner(event) {
@@ -438,6 +447,81 @@ export class BigFeiyuBrain {
   voiceLabelFor(profile) {
     if (!profile) return '';
     return profile.label || (profile.id === 'feiyu' ? '大肥鱼声线' : `${profile.name || profile.id} 声线`);
+  }
+
+  ttsEnabled() {
+    return Boolean(this.tts && this.config.tts?.enabled !== false);
+  }
+
+  resolveTtsVoiceFor(event, session) {
+    if (!this.ttsEnabled()) return null;
+    const override =
+      event?.scope === 'group' && typeof session?.ttsVoiceId === 'string' && session.ttsVoiceId.trim()
+        ? session.ttsVoiceId.trim()
+        : '';
+    let id = override;
+    if (!id) {
+      try {
+        id =
+          (typeof this.tts.getDefaultVoiceId === 'function' ? this.tts.getDefaultVoiceId() : '') ||
+          this.config.tts?.defaultVoiceId ||
+          'feiyuniang';
+      } catch {
+        id = this.config.tts?.defaultVoiceId || 'feiyuniang';
+      }
+    }
+    try {
+      const resolved =
+        typeof this.tts.resolveVoice === 'function' ? this.tts.resolveVoice(id) : resolveTtsVoiceProfile(id);
+      if (resolved) return resolved;
+    } catch {
+      // ignore
+    }
+    return resolveTtsVoiceProfile(id) || resolveTtsVoiceProfile('feiyuniang');
+  }
+
+  /**
+   * 普通聊天回复是否随机附带一条 TTS 语音：
+   * 按概率、长度、冷却与内容可读性判断；返回 pendingVoice 供 QQ 运行时在正文后补发语音。
+   */
+  maybeQueueMixedVoice({ reply, event, session, trigger }) {
+    const service = this.tts;
+    const cfg = this.config.tts || {};
+    if (!this.ttsEnabled() || !service || cfg.replyEnabled === false) return null;
+    if (event.platform === 'cli') return null;
+    const probability = Number(cfg.replyProbability);
+    if (!(probability > 0)) return null;
+    if (this.random() >= probability) return null;
+    const minChars = Math.max(1, Number(cfg.replyMinChars) || 2);
+    const maxChars = Math.max(minChars, Number(cfg.replyMaxChars) || 80);
+    if (!isSpeakableReply(reply, { minChars, maxChars })) return null;
+    const rawLength = String(reply ?? '').trim().length;
+    if (rawLength > maxChars + 20) return null;
+    const speechText = prepareSpeechText(reply, { maxChars });
+    if (!speechText || speechText.length < minChars) return null;
+    const voice = this.resolveTtsVoiceFor(event, session);
+    if (!voice) return null;
+    const now = this.clock();
+    const cooldownMs = Math.max(0, Number(cfg.replyCooldownSec) || 0) * 1000;
+    const key = `${event.platform}:${event.scope}:${event.conversationId}`;
+    const last = this.lastTtsReplyAt.get(key) || 0;
+    if (cooldownMs > 0 && last > 0 && now - last < cooldownMs) return null;
+    this.lastTtsReplyAt.set(key, now);
+    const promise = Promise.resolve()
+      .then(() => service.speak(speechText, { voiceId: voice.id }))
+      .then((result) => ({
+        ...result,
+        text: speechText,
+        voiceId: result?.voiceId || voice.id,
+        voiceName: result?.voiceName || voice.name,
+      }));
+    promise.catch((err) => {
+      this.logger?.warn?.(`[tts] 混合语音生成失败：${err?.message || err}`);
+    });
+    this.logger?.info?.(
+      `[tts] 普通回复排队混合语音 voice=${voice.id} trigger=${trigger || '?'} chars=${speechText.length}`,
+    );
+    return { promise, text: speechText, voiceId: voice.id, voiceName: voice.name };
   }
 
   async getActivePersonaSafe(event = null, session = null) {
@@ -1088,6 +1172,11 @@ export class BigFeiyuBrain {
         '- 画图能力：用户发 /画图 主题，或自然地说「画一张…」「帮我画…」时，程序会发起本地后台画图任务并回复受理文案；画好或失败由程序自动补发结果。你不是自己亲手画图，也看不到渲染进度；没有收到程序受理/完成结果前不要声称已经开始或已经画好。',
       );
     }
+    if (this.ttsEnabled()) {
+      lines.push(
+        '- 说话语音（TTS）：/切换声线 肥鱼娘（或 /音色 肥鱼娘）切换说话声线，/说话 <文本>（别名 /tts）由程序用「肥鱼娘」TTS 合成语音发送；普通聊天回复也可能由程序随机额外附带一条语音（文字仍会发送）。语音由程序合成，不是你亲口说的；不要承诺一定附语音，也不要假装已经发送语音。',
+      );
+    }
     lines.push(
       '- 安全与报错：程序抛出的错误细节、文件路径、配置键名、密钥、openid 或其他人的隐私都不要编造或扩散；如果收到程序给出的失败提示，就按该提示自然转达（通常请对方稍后再试或联系主人处理）。',
     );
@@ -1163,7 +1252,8 @@ export class BigFeiyuBrain {
       '/画图 <主题>（别名 /绘图 /绘画 /draw，也支持直接说「画一张…」）— 联网检索真实动漫角色与设定（参考图图：萌娘百科/维基百科/信息框，支持空格分隔多角色与常见别名校正，如 saber→Fate、泠鸢yousa/hanser→B站 VirtuaReal），用开源 NoobAI-XL V-Pred 1.0 本地后台渲染二次元插画并自动发图；全年龄向，可加 横图/方图/竖图 与 --seed N，如 /画图 芙宁娜 海边泳装、/画图 泠鸢yousa hanser 婚礼；允许长时间后台排队渲染，画好后自动发出来',
       '/唱歌 <歌名> [歌手] — 用当前唱歌音色翻唱一段副歌语音（默认 hanser，可用 /音色 查看或切换 hanser / yousa / 大肥鱼；B 站找原曲音频 → 分离人声 → RVC / So-VITS 换声 → 混音）约 45 秒；首次生成需等待十几秒，同曲同音色之后直接发缓存语音，如 /唱歌 雨爱 杨丞琳、/唱歌 晴天',
       '/唱歌全曲 <歌名> [歌手] — 用当前唱歌音色翻唱整首完整版（不截断，约 3~5 分钟；也支持 /唱歌 全曲 歌名、/唱歌完整版 歌名）；首次整首合成约 30~90 秒，同曲同音色之后直接发缓存语音，如 /唱歌全曲 雨爱 杨丞琳',
-      '/音色（或 /切换音色）[音色名] — 查看/切换唱歌音色：默认 hanser 声线，可切换泠鸢yousa（yousa，别名冷鸟/阿鸢）、大肥鱼（feiyu）声线；私聊切换改全局默认，群里切换只影响本群，/音色 跟随全局 清除本群设置，/音色 恢复默认 还原默认；只有主人能修改',
+      '/音色（或 /切换音色、/切换声线）[音色名] — 查看/切换声线：唱歌音色默认 hanser，可切换泠鸢yousa（yousa，别名冷鸟/阿鸢）、大肥鱼（feiyu）；说话 TTS 声线「肥鱼娘」（feiyuniang，鲸鱼娘参考音 + Qwen3-TTS 零样本克隆）；私聊切换改全局默认，群里切换只影响本群，/音色 跟随全局 清除本群设置，/音色 恢复默认 还原默认；只有主人能修改',
+      '/说话 <文本>（别名 /tts、/朗读）— 用当前说话声线（默认肥鱼娘）把文本合成语音发出来；普通聊天回复也会按概率混合少量语音（文字正常发送，语音后台补发）',
       '/地震速报 — 获取过去 24 小时全球地震信息（USGS），绘制全球震中分布图 + 逐小时统计图并推送（如 /地震速报、/地震）',
       '/修改人设 [人设名]（或 /切换人设）— 主人专用：私聊切换全局默认人设，群里切换只影响本群；/切换人设 拟人 使用本群群友口吻模仿模式，/切换人设 跟随全局 清除本群单独设置；同步默认表情包与本地形象（不清空记忆）',
       '/reset — 清空当前会话上下文与记忆摘要（保留经验笔记、群活跃度和唱歌音色设置；群聊仅主人可用）',
@@ -1330,6 +1420,25 @@ export class BigFeiyuBrain {
       `- 经验笔记：${Array.isArray(session.lessons) ? session.lessons.length : 0} 条；聊天本地归档=${this.config.chatArchiveEnabled ? '开' : '关'}；每小时分析=${this.config.memoryAnalysisEnabled ? '开' : '关'}`,
       `- 表情包：${this.config.stickerEnabled ? `开（已加载 ${this.stickers?.count || 0} 张）` : '关'}`,
       voiceLine,
+      ...(this.ttsEnabled()
+        ? (() => {
+            const activeTts = this.resolveTtsVoiceFor(event, session);
+            const cfg = this.config.tts || {};
+            const scopeNote =
+              event.scope === 'group' && session.ttsVoiceId
+                ? '，本群单独设置'
+                : event.scope === 'group'
+                  ? '，跟随全局默认'
+                  : '';
+            const mixNote =
+              cfg.replyEnabled !== false && Number(cfg.replyProbability) > 0
+                ? `；普通回复混合语音概率 ${Math.round(Number(cfg.replyProbability) * 100)}%、冷却 ${Number(cfg.replyCooldownSec) || 0} 秒`
+                : '；普通回复混合语音=关';
+            return [
+              `- 说话声线（TTS）：开（${activeTts?.name || '肥鱼娘'}（${activeTts?.id || 'feiyuniang'}${scopeNote}），/说话 <文本> 可发语音${mixNote}）`,
+            ];
+          })()
+        : ['- 说话声线（TTS）：关']),
       `- 群聊自动接话：${label}（${detail}）`,
     ].join('\n');
   }
@@ -1539,50 +1648,87 @@ export class BigFeiyuBrain {
         const arg = (cmd.rest || '').trim();
         const inGroup = event.scope === 'group';
         const service = this.voice;
-        if (!this.config.voice?.enabled || !service) {
+        const hasSinging = Boolean(
+          this.config.voice?.enabled &&
+            service &&
+            typeof service.listProfiles === 'function' &&
+            typeof service.getDefaultProfile === 'function',
+        );
+        const ttsService = this.ttsEnabled() ? this.tts : null;
+        const ttsVoices =
+          ttsService && typeof ttsService.listVoices === 'function' ? ttsService.listVoices() : [];
+        if (!hasSinging && ttsVoices.length === 0) {
           return { reply: '唱歌功能现在没开哦…请联系主人处理。', meta: { command: 'voice', disabled: true } };
         }
-        if (typeof service.listProfiles !== 'function' || typeof service.getDefaultProfile !== 'function') {
-          return { reply: '现在还没有可切换的唱歌音色呢…请联系主人处理。', meta: { command: 'voice' } };
-        }
         let profiles = [];
-        try {
-          profiles = service.listProfiles();
-        } catch {
-          profiles = [];
-        }
         let globalProfile = null;
-        try {
-          globalProfile = await service.getDefaultProfile();
-        } catch {
-          globalProfile = null;
+        if (hasSinging) {
+          try {
+            profiles = service.listProfiles();
+          } catch {
+            profiles = [];
+          }
+          try {
+            globalProfile = await service.getDefaultProfile();
+          } catch {
+            globalProfile = null;
+          }
         }
         if (!arg) {
-          if (profiles.length === 0 || !globalProfile) {
+          const active = hasSinging && globalProfile ? (await this.resolveVoiceFor(event, session)) || globalProfile : null;
+          const activeTts = ttsService ? this.resolveTtsVoiceFor(event, session) : null;
+          if (!active && !activeTts) {
             return {
-              reply: '唱歌音色还没安装好…请联系主人处理。',
+              reply: '音色还没准备好…请联系主人处理。',
               meta: { command: 'voice' },
             };
           }
-          const active = (await this.resolveVoiceFor(event, session)) || globalProfile;
-          const scopeNote = inGroup && session.voiceId ? '，本群单独设置' : inGroup ? '，跟随全局默认' : '';
-          const lines = [
-            `唱歌音色 🎤 ${inGroup ? '本群' : ''}当前：${active.name}（${active.id}${scopeNote}）`,
-          ];
-          if (inGroup) lines.push(`全局默认音色：${globalProfile.name}（${globalProfile.id}）`);
-          lines.push('', '可用音色：');
-          for (const profile of profiles) {
-            const keys = [...new Set([profile.id, profile.name, ...(profile.aliases || [])])]
-              .filter(Boolean)
-              .slice(0, 6);
-            const mark = profile.id === active.id ? ' ← 当前' : '';
+          const lines = [];
+          if (active) {
+            const scopeNote = inGroup && session.voiceId ? '，本群单独设置' : inGroup ? '，跟随全局默认' : '';
+            lines.push(`唱歌音色 🎤 ${inGroup ? '本群' : ''}当前：${active.name}（${active.id}${scopeNote}）`);
+            if (inGroup && globalProfile) lines.push(`全局默认音色：${globalProfile.name}（${globalProfile.id}）`);
+            lines.push('', '可用音色：');
+            for (const profile of profiles) {
+              const keys = [...new Set([profile.id, profile.name, ...(profile.aliases || [])])]
+                .filter(Boolean)
+                .slice(0, 6);
+              const mark = profile.id === active.id ? ' ← 当前' : '';
+              lines.push(
+                `- ${profile.name}（${profile.id}${profile.description ? `，${profile.description}` : ''}；可用：${keys.join(' / ')}）${mark}`,
+              );
+            }
+          }
+          if (activeTts) {
+            const ttsScopeNote =
+              inGroup && session.ttsVoiceId ? '，本群单独设置' : inGroup ? '，跟随全局默认' : '';
             lines.push(
-              `- ${profile.name}（${profile.id}${profile.description ? `，${profile.description}` : ''}；可用：${keys.join(' / ')}）${mark}`,
+              '',
+              `说话声线（TTS）🗣️ ${inGroup ? '本群' : ''}当前：${activeTts.name}（${activeTts.id}${ttsScopeNote}）`,
+            );
+            for (const voice of ttsVoices) {
+              const keys = [...new Set([voice.id, voice.name, ...(voice.aliases || [])])]
+                .filter(Boolean)
+                .slice(0, 6);
+              const mark = voice.id === activeTts.id ? ' ← 当前' : '';
+              lines.push(
+                `- ${voice.name}（${voice.id}${voice.description ? `，${voice.description}` : ''}；可用：${keys.join(' / ')}）${mark}`,
+              );
+            }
+          }
+          if (active) {
+            lines.push(
+              '',
+              '用法：/切换音色 <音色名> 或 /音色 <音色名>，例如 /音色 hanser、/音色 yousa、/切换音色 大肥鱼；/音色 跟随全局 清除本群单独设置，/音色 恢复默认 还原默认。',
+            );
+          }
+          if (activeTts) {
+            lines.push(
+              ...(active ? [] : ['']),
+              '用法：/切换声线 肥鱼娘 或 /音色 肥鱼娘 切换说话声线；/说话 <文本>（别名 /tts）用当前说话声线发语音，普通聊天也会随机混合少量语音。',
             );
           }
           lines.push(
-            '',
-            '用法：/切换音色 <音色名> 或 /音色 <音色名>，例如 /音色 hanser、/音色 yousa、/切换音色 大肥鱼；/音色 跟随全局 清除本群单独设置，/音色 恢复默认 还原默认。',
             inGroup
               ? '群里切换只影响本群，不会清空本群记忆或其他设置；私聊切换会修改全局默认音色。只有主人能修改。'
               : '私聊切换会修改全局默认音色（所有跟随全局的群和私聊都会生效）；不会清空记忆或其他设置。只有主人能修改。',
@@ -1591,14 +1737,24 @@ export class BigFeiyuBrain {
             reply: lines.join('\n'),
             meta: {
               command: 'voice',
-              voice: active.id,
-              globalVoice: globalProfile.id,
-              list: profiles.map((profile) => profile.id),
+              ...(active
+                ? { voice: active.id, globalVoice: globalProfile?.id || '', list: profiles.map((profile) => profile.id) }
+                : {}),
+              ...(activeTts ? { ttsVoice: activeTts.id, ttsList: ttsVoices.map((voice) => voice.id) } : {}),
             },
           };
         }
+        const ttsVoice =
+          ttsService && typeof ttsService.resolveVoice === 'function'
+            ? ttsService.resolveVoice(arg)
+            : ttsService
+              ? resolveTtsVoiceProfile(arg)
+              : null;
         if (!isOwner) {
-          return { reply: '切换唱歌音色只有主人能用哦。', meta: { command: 'voice', denied: true } };
+          return {
+            reply: ttsVoice ? '切换声线只有主人能用哦。' : '切换唱歌音色只有主人能用哦。',
+            meta: { command: 'voice', denied: true },
+          };
         }
         const lower = arg.toLowerCase();
         const inheritKeys = new Set([
@@ -1613,21 +1769,48 @@ export class BigFeiyuBrain {
         const resetKeys = new Set(['默认', '恢复默认', 'default', 'reset', '重置']);
         if (inGroup && (inheritKeys.has(lower) || resetKeys.has(lower))) {
           session.voiceId = null;
+          if (ttsService) session.ttsVoiceId = null;
           await this.sessions.save(session);
-          const inherited = (await this.resolveVoiceFor(event, session)) || globalProfile;
-          const name = inherited?.name || '全局默认';
-          this.logger?.info?.(`[voice] 主人清除了本群唱歌音色覆盖，跟随全局默认「${name}」`);
+          if (hasSinging) {
+            const inherited = (await this.resolveVoiceFor(event, session)) || globalProfile;
+            const name = inherited?.name || '全局默认';
+            this.logger?.info?.(`[voice] 主人清除了本群唱歌音色覆盖，跟随全局默认「${name}」`);
+            return {
+              reply: `好哒～本群唱歌音色已恢复跟随全局默认「${name}」，下次点歌生效（不会清空本群记忆和聊天记录）。`,
+              meta: {
+                command: 'voice',
+                voice: inherited?.id || '',
+                globalVoice: globalProfile?.id || '',
+                ...(ttsService ? { ttsVoice: this.resolveTtsVoiceFor(event, session)?.id || '' } : {}),
+                inherited: true,
+              },
+            };
+          }
+          const inheritedTts = this.resolveTtsVoiceFor(event, session);
+          const name = inheritedTts?.name || '全局默认';
+          this.logger?.info?.(`[tts] 主人清除了本群说话声线覆盖，跟随全局默认「${name}」`);
           return {
-            reply: `好哒～本群唱歌音色已恢复跟随全局默认「${name}」，下次点歌生效（不会清空本群记忆和聊天记录）。`,
-            meta: {
-              command: 'voice',
-              voice: inherited?.id || '',
-              globalVoice: globalProfile?.id || '',
-              inherited: true,
-            },
+            reply: `好哒～本群说话声线已恢复跟随全局默认「${name}」，下次 /说话 生效。`,
+            meta: { command: 'voice', ttsVoice: inheritedTts?.id || '', inherited: true },
           };
         }
         if (resetKeys.has(lower)) {
+          if (!hasSinging && ttsService) {
+            try {
+              const restored =
+                typeof ttsService.resetDefaultVoice === 'function'
+                  ? await ttsService.resetDefaultVoice()
+                  : ttsService.resolveVoice?.(this.config.tts?.defaultVoiceId || 'feiyuniang');
+              const name = restored?.name || '肥鱼娘';
+              return {
+                reply: `好哒～说话声线已恢复默认「${name}」，接下来生效。`,
+                meta: { command: 'voice', ttsVoice: restored?.id || '', reset: true },
+              };
+            } catch (err) {
+              this.logger?.warn?.(`[tts] 恢复默认说话声线失败：${err?.message || err}`);
+              return { reply: '恢复默认说话声线失败了…请稍后再试或联系主人处理。', meta: { command: 'voice', error: true } };
+            }
+          }
           let restored = null;
           try {
             restored =
@@ -1644,6 +1827,40 @@ export class BigFeiyuBrain {
             meta: { command: 'voice', voice: restored?.id || '', reset: true },
           };
         }
+        if (ttsVoice && ttsService) {
+          try {
+            if (inGroup) {
+              session.ttsVoiceId = ttsVoice.id;
+              await this.sessions.save(session);
+              this.logger?.info?.(`[tts] 主人将本群说话声线切换为「${ttsVoice.name}」（${ttsVoice.id}）`);
+              return {
+                reply: `好哒～本群说话声线（TTS）已切换为「${ttsVoice.name}」（仅影响本群，/说话 文本 可用；后续部分回复会混合语音）。`,
+                meta: { command: 'voice', ttsVoice: ttsVoice.id, name: ttsVoice.name, groupOverride: true },
+              };
+            }
+            if (typeof ttsService.setDefaultVoice === 'function') {
+              await ttsService.setDefaultVoice(ttsVoice.id);
+            }
+            this.logger?.info?.(`[tts] 主人将全局默认说话声线切换为「${ttsVoice.name}」（${ttsVoice.id}）`);
+            return {
+              reply: `好哒～说话声线（TTS）已切换为「${ttsVoice.name}」，接下来 /说话 文本 可用；后续部分回复会混合语音。`,
+              meta: { command: 'voice', ttsVoice: ttsVoice.id, name: ttsVoice.name },
+            };
+          } catch (err) {
+            this.logger?.error?.(`[tts] 切换说话声线失败：${err?.message || err}`);
+            return {
+              reply: '切换说话声线失败了…请联系主人处理。',
+              meta: { command: 'voice', error: true },
+            };
+          }
+        }
+        if (!hasSinging) {
+          const available = ttsVoices.map((item) => `${item.name}（${item.id}）`).join(' / ') || '（暂无）';
+          return {
+            reply: `没有找到「${truncateText(arg, 20)}」这个音色呢…可用：${available}（例如 /切换声线 肥鱼娘）。`,
+            meta: { command: 'voice', found: false },
+          };
+        }
         let profile = null;
         try {
           profile = service.resolveProfile(arg);
@@ -1652,8 +1869,11 @@ export class BigFeiyuBrain {
         }
         if (!profile) {
           const available = profiles.map((item) => `${item.name}（${item.id}）`).join(' / ') || '（暂无）';
+          const ttsHint = ttsVoices.length
+            ? `；说话声线：${ttsVoices.map((item) => `${item.name}（${item.id}）`).join(' / ')}`
+            : '';
           return {
-            reply: `没有找到「${truncateText(arg, 20)}」这个唱歌音色呢…可用：${available}（例如 /音色 hanser、/音色 yousa、/音色 大肥鱼）。`,
+            reply: `没有找到「${truncateText(arg, 20)}」这个唱歌音色呢…可用：${available}${ttsHint}（例如 /音色 hanser、/音色 yousa、/切换音色 大肥鱼）。`,
             meta: { command: 'voice', found: false },
           };
         }
@@ -1679,6 +1899,74 @@ export class BigFeiyuBrain {
           return {
             reply: '切换唱歌音色失败了…请联系主人处理。',
             meta: { command: 'voice', error: true },
+          };
+        }
+      }
+      if (cmd.name === 'tts') {
+        const service = this.tts;
+        if (!service || !this.ttsEnabled()) {
+          return {
+            reply: '说话语音功能现在没开哦…请联系主人处理。',
+            meta: { command: 'tts', disabled: true },
+          };
+        }
+        const raw = (cmd.rest || '').trim();
+        if (!raw) {
+          const activeTts = this.resolveTtsVoiceFor(event, session);
+          return {
+            reply: `用法：/说话 <文本>（别名 /tts、/朗读），用当前说话声线「${activeTts?.name || '肥鱼娘'}」合成语音发送；例如 /说话 你好呀～；可用 /切换声线 肥鱼娘 切换说话声线。`,
+            meta: { command: 'tts', usage: true, ttsVoice: activeTts?.id || '' },
+          };
+        }
+        const voice = this.resolveTtsVoiceFor(event, session);
+        if (!voice) {
+          return {
+            reply: '说话声线还没准备好…请联系主人处理。',
+            meta: { command: 'tts', error: true },
+          };
+        }
+        const speechText = prepareSpeechText(raw, { maxChars: Number(this.config.tts?.maxChars) || 200 });
+        if (!speechText) {
+          return {
+            reply: '这段文字里没有适合朗读的内容呢…换一句试试？',
+            meta: { command: 'tts', error: true, code: 'EMPTY' },
+          };
+        }
+        try {
+          const result = await service.speak(speechText, { voiceId: voice.id, signal });
+          const durationSec = Number(result?.durationSec) || 0;
+          const label = result?.voiceLabel || voice.label || '肥鱼娘 TTS 声线';
+          return {
+            reply: '',
+            voice: {
+              path: result.path,
+              name: `${result.voiceName || voice.name || '肥鱼娘'}说话-${truncateText(speechText, 14)}`,
+              durationSec,
+              cached: Boolean(result.cached),
+              voiceId: result.voiceId || voice.id,
+              voiceName: result.voiceName || voice.name || '肥鱼娘',
+              voiceLabel: label,
+            },
+            meta: {
+              command: 'tts',
+              voiceId: result.voiceId || voice.id,
+              voiceName: result.voiceName || voice.name || '肥鱼娘',
+              text: truncateText(speechText, 100),
+              durationSec,
+              cached: Boolean(result.cached),
+            },
+          };
+        } catch (err) {
+          const code = err?.code || 'TTS_ERROR';
+          this.logger?.warn?.(`[tts] 说话语音生成失败 code=${code}：${err?.message || err}`);
+          return {
+            reply:
+              code === 'EMPTY'
+                ? '没有可朗读的文本呢…换一句试试？'
+                : code === 'TIMEOUT'
+                  ? '说话语音合成有点慢，超时了…请稍后再试或联系主人处理。'
+                  : '说话语音生成失败了…请稍后再试或联系主人处理。',
+            meta: { command: 'tts', error: true, code },
           };
         }
       }
@@ -2581,14 +2869,19 @@ export class BigFeiyuBrain {
       });
     }
 
+    const pendingVoice = reply
+      ? this.maybeQueueMixedVoice({ reply, event, session, trigger })
+      : null;
     return {
       reply,
       ...(sticker ? { sticker } : {}),
+      ...(pendingVoice ? { pendingVoice } : {}),
       meta: {
         trigger,
         model: result.model || this.config.llm.model,
         usage: result.usage || null,
         ...(sticker ? { sticker: sticker.id } : {}),
+        ...(pendingVoice ? { ttsVoice: pendingVoice.voiceId, ttsPending: true } : {}),
         ...(webSearchInfo ? { webSearch: webSearchInfo } : {}),
       },
     };

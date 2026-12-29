@@ -55,6 +55,37 @@ export function schedulePendingDrawDelivery({
 }
 
 /**
+ * 普通聊天回复的混合语音：正文先照常发送，TTS 在后台合成完成后补发一条语音。
+ * 失败只记日志，不打扰已发送的正文。
+ */
+export function schedulePendingVoiceDelivery({
+  bot,
+  target,
+  pending,
+  config,
+  logger = null,
+  replyLimiter = null,
+}) {
+  if (!pending?.promise) return Promise.resolve();
+  return Promise.resolve(pending.promise).then(
+    async (voiceResult) => {
+      if (!voiceResult?.path) return;
+      try {
+        await sendReplyVoice(bot, target, voiceResult.path, { logger, replyLimiter });
+        logger?.info?.(
+          `[tts] 已发送混合语音 voice=${voiceResult.voiceName || voiceResult.voiceId || '?'} duration=${voiceResult.durationSec || '?'}s cached=${voiceResult.cached ? 'yes' : 'no'}`,
+        );
+      } catch (sendErr) {
+        logger?.warn?.(`[tts] 混合语音发送失败：${describeSendError(sendErr)}`);
+      }
+    },
+    (err) => {
+      logger?.warn?.(`[tts] 混合语音生成失败：${err?.message || err}`);
+    },
+  );
+}
+
+/**
  * 发送一条回复（自动按长度切分；优先用被动回复，超限/过期时降级为主动消息）。
  * 返回值：SDK 的 MessageResponse 数组。
  */
@@ -370,6 +401,17 @@ export function createQqRuntime({ config, brain, logger }) {
           bot,
           target: msg.replyTarget,
           pending: result.pendingImage,
+          config,
+          logger,
+          replyLimiter,
+        });
+      }
+      // 普通回复的混合语音：正文已发送，TTS 完成后后台补发语音（失败只记日志）
+      if (result.pendingVoice?.promise) {
+        void schedulePendingVoiceDelivery({
+          bot,
+          target: msg.replyTarget,
+          pending: result.pendingVoice,
           config,
           logger,
           replyLimiter,

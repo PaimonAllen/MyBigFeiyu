@@ -46,7 +46,7 @@ export async function main() {
   let services = null;
   try {
     services = createCoreServices({ config, logger });
-    const { personaStore, brain, memoryAnalyzer, stickers, voice, gpuScheduler, imageGenerator } = services;
+    const { personaStore, brain, memoryAnalyzer, stickers, voice, tts, gpuScheduler, imageGenerator } = services;
     analyzer = memoryAnalyzer;
     const imageStatus = imageGenerator?.status?.();
     if (imageStatus) {
@@ -89,6 +89,17 @@ export async function main() {
     } else {
       logger.info('[voice] 翻唱语音功能已关闭（VOICE_ENABLED=false）');
     }
+    if (config.tts?.enabled && tts) {
+      const ttsStatus = tts.status();
+      logger.info(
+        `[tts] 说话声线就绪：${ttsStatus.voiceName}（${ttsStatus.voiceId}，${ttsStatus.engine}/${ttsStatus.model}，style=${ttsStatus.style}，节点=${ttsStatus.remote ? ttsStatus.remoteHosts.join(',') : 'local'}）；/切换声线 ${ttsStatus.voiceName} 可切换；普通回复混合语音概率=${ttsStatus.replyProbability}`,
+      );
+      if (config.tts.replyEnabled !== false && ttsStatus.replyProbability > 0) {
+        void tts.warmup?.().catch((err) => logger.warn(`[tts] 预热失败：${err?.message || err}`));
+      }
+    } else {
+      logger.info('[tts] 说话语音功能已关闭（TTS_ENABLED=false）');
+    }
     runtime = createQqRuntime({ config, brain, logger });
     const startedAt = new Date().toISOString();
     runtime.bot?.on?.('ready', () => {
@@ -121,6 +132,7 @@ export async function main() {
       ac.abort();
       analyzer?.stop();
       services?.voice?.stop?.();
+      services?.tts?.stop?.();
       services?.imageGenerator?.stop?.();
       services?.gpuScheduler?.stop?.();
       runtime.stop();

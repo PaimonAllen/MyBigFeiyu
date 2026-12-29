@@ -430,6 +430,37 @@ export function loadConfig({ env = process.env, rootDir = ROOT_DIR } = {}) {
       fullTimeoutMs: int(env, 'VOICE_FULL_TIMEOUT_MS', 420000, { min: 30000, max: 1200000 }),
       ffmpegPath: str(env, 'VOICE_FFMPEG', 'ffmpeg') || 'ffmpeg',
     },
+    tts: {
+      enabled: bool(env, 'TTS_ENABLED', true),
+      remoteHosts: list(env, 'TTS_REMOTE_HOSTS'),
+      pythonPath: str(env, 'TTS_PYTHON', '~/mybigfeiyu-gpu/tts-venv/bin/python') || '~/mybigfeiyu-gpu/tts-venv/bin/python',
+      workerScript:
+        str(env, 'TTS_WORKER_SCRIPT', '~/mybigfeiyu-gpu/scripts/tts/qwen_tts_worker.py') ||
+        '~/mybigfeiyu-gpu/scripts/tts/qwen_tts_worker.py',
+      modelDir:
+        str(env, 'TTS_MODEL_DIR', '~/mybigfeiyu-gpu/models/Qwen3-TTS-12Hz-1.7B-Base') ||
+        '~/mybigfeiyu-gpu/models/Qwen3-TTS-12Hz-1.7B-Base',
+      refsDir:
+        str(env, 'TTS_REFS_DIR', '~/mybigfeiyu-gpu/tts/feiyuniang/refs') ||
+        '~/mybigfeiyu-gpu/tts/feiyuniang/refs',
+      device: str(env, 'TTS_DEVICE', 'cpu') || 'cpu',
+      dtype: str(env, 'TTS_DTYPE', 'float16') || 'float16',
+      style: str(env, 'TTS_STYLE', '清晰') || '清晰',
+      threads: int(env, 'TTS_THREADS', 8, { min: 1, max: 64 }),
+      timeoutMs: int(env, 'TTS_TIMEOUT_MS', 180000, { min: 10000, max: 600000 }),
+      startupTimeoutMs: int(env, 'TTS_STARTUP_TIMEOUT_MS', 180000, { min: 10000, max: 600000 }),
+      maxChars: int(env, 'TTS_MAX_CHARS', 200, { min: 1, max: 500 }),
+      cacheDir: path.resolve(dataDir, 'tts', 'cache'),
+      workDir: path.resolve(dataDir, 'tts', 'work'),
+      stateFile: path.resolve(dataDir, 'tts', 'state.json'),
+      ffmpegPath: str(env, 'TTS_FFMPEG', str(env, 'VOICE_FFMPEG', 'ffmpeg') || 'ffmpeg') || 'ffmpeg',
+      defaultVoiceId: str(env, 'TTS_DEFAULT_VOICE', 'feiyuniang') || 'feiyuniang',
+      replyEnabled: bool(env, 'TTS_REPLY_ENABLED', true),
+      replyProbability: float(env, 'TTS_REPLY_PROBABILITY', 0.15, { min: 0, max: 1 }),
+      replyMinChars: int(env, 'TTS_REPLY_MIN_CHARS', 2, { min: 1, max: 200 }),
+      replyMaxChars: int(env, 'TTS_REPLY_MAX_CHARS', 80, { min: 4, max: 500 }),
+      replyCooldownSec: int(env, 'TTS_REPLY_COOLDOWN_SEC', 60, { min: 0, max: 3600 }),
+    },
     vision: {
       enabled: bool(env, 'VISION_ENABLED', true),
       model: str(env, 'OPENCODE_VISION_MODEL', '') || str(env, 'VISION_MODEL', ''),
