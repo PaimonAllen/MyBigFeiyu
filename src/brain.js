@@ -1275,6 +1275,43 @@ export class BigFeiyuBrain {
     } else {
       voiceLine = '- 翻唱语音：关';
     }
+    let imageStatus = null;
+    try {
+      imageStatus = this.imageGenerator
+        ? this.imageGenerator.refreshStatus
+          ? await this.imageGenerator.refreshStatus()
+          : this.imageGenerator.status?.()
+        : null;
+    } catch {
+      imageStatus = this.imageGenerator?.status?.() || null;
+    }
+    const imageLine = !imageStatus || !imageStatus.enabled
+      ? '- 画图：关'
+      : !imageStatus.ready
+        ? '- 画图：未就绪（请联系主人处理）'
+        : `- 画图：就绪（${imageStatus.model}${imageStatus.running ? '，渲染中' : ''}；队列 ${imageStatus.queueLength}/${imageStatus.maxQueue}${imageStatus.maxParallel ? `；GPU 并行 ${imageStatus.runningCount || 0}/${imageStatus.maxParallel}` : ''}）`;
+    const gpuLine = (() => {
+      const snapshot = imageStatus?.gpu;
+      if (!snapshot?.nodes?.length) return '';
+      const nodes = snapshot.nodes.map((node) => {
+        const probe = node.probe?.ok
+          ? ` util ${Math.round(Number(node.probe.utilization))}%/free ${Math.round(Number(node.probe.freeMb) / 1024)}GB`
+          : node.probe && !node.probe.ok
+            ? ' 离线'
+            : '';
+        const state = node.busy
+          ? `大肥鱼任务中`
+          : node.idle
+            ? `空闲${probe}`
+            : node.probe?.ok
+              ? `外部占用${probe}`
+              : node.probe
+                ? `离线`
+                : '未探测';
+        return `${node.id}:${state}`;
+      });
+      return `- GPU 调度：${nodes.join(' / ')}（待调度 ${snapshot.pending}）`;
+    })();
     return [
       statusTitle,
       `- 会话：${scopeLabel}`,
@@ -1283,12 +1320,8 @@ export class BigFeiyuBrain {
       this.config.vision?.enabled
         ? `- 图片理解：开（最多读取 ${this.config.vision.maxContextImages} 张上下文图片${this.config.vision.model ? `，视觉模型 ${this.config.vision.model}` : ''}）`
         : '- 图片理解：关',
-      (() => {
-        const status = this.imageGenerator?.status?.();
-        if (!status || !status.enabled) return '- 画图：关';
-        if (!status.ready) return '- 画图：未就绪（请联系主人处理）';
-        return `- 画图：就绪（${status.model}${status.running ? '，渲染中' : ''}；队列 ${status.queueLength}/${status.maxQueue}）`;
-      })(),
+      imageLine,
+      ...(gpuLine ? [gpuLine] : []),
       personaLine,
       ...(personaPackLine ? [personaPackLine] : []),
       ...(speechStyleLine ? [speechStyleLine] : []),

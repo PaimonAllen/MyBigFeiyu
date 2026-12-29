@@ -15,6 +15,7 @@ import { VoiceService } from './voice.js';
 import { WebSearchService } from './websearch.js';
 import { VisionService } from './vision.js';
 import { ImageDrawService } from './image-draw.js';
+import { GpuScheduler } from './gpu-scheduler.js';
 import { BigFeiyuBrain } from './brain.js';
 
 export function loadAppEnv({ rootDir = ROOT_DIR, env = process.env } = {}) {
@@ -71,9 +72,24 @@ export function createCoreServices({ config, logger }) {
     outDir: path.join(config.dataDir, 'earthquake'),
     landGeoJsonPath: path.join(config.rootDir, 'bot', 'assets', 'geo', 'ne_110m_land.geojson'),
   });
+  const gpuScheduler =
+    config.gpu?.schedulerEnabled && Array.isArray(config.gpu.nodes) && config.gpu.nodes.length > 0
+      ? new GpuScheduler({
+          nodes: config.gpu.nodes,
+          logger,
+          sshCommand: config.gpu.sshCommand,
+          idleUtilPct: config.gpu.idleUtilPct,
+          requireIdle: config.gpu.requireIdle,
+          minFreeMb: config.gpu.minFreeMb,
+          probeIntervalMs: config.gpu.probeIntervalMs,
+          probeCacheMs: config.gpu.probeCacheMs,
+          probeTimeoutMs: config.gpu.probeTimeoutMs,
+        })
+      : null;
   const voice = config.voice?.enabled
     ? new VoiceService({
         logger,
+        scheduler: gpuScheduler,
         outDir: config.voice.dataDir,
         pythonPath: config.voice.pythonPath,
         workerScript: config.voice.workerScript,
@@ -120,6 +136,7 @@ export function createCoreServices({ config, logger }) {
     llm,
     wallpaper,
     logger,
+    scheduler: gpuScheduler,
   });
   const brain = new BigFeiyuBrain({
     config,
@@ -145,5 +162,5 @@ export function createCoreServices({ config, logger }) {
     sessions,
     logger,
   });
-  return { llm, sessions, chatArchive, memoryAnalyzer, personaStore, stickers, news, weather, wallpaper, earthquake, voice, webSearch, vision, imageGenerator, brain };
+  return { llm, sessions, chatArchive, memoryAnalyzer, personaStore, stickers, news, weather, wallpaper, earthquake, voice, webSearch, vision, gpuScheduler, imageGenerator, brain };
 }

@@ -6,6 +6,7 @@ MyBigFeiyu 本地二次元绘图工作进程（单次任务）：
 允许长时间后台渲染；进度/日志写 stderr，最终结果 JSON 写 stdout 最后一行。
 """
 
+import base64
 import json
 import os
 import sys
@@ -94,10 +95,10 @@ def main():
     except Exception as err:
         emit({"ok": False, "error": f"任务 JSON 无法解析：{err}"}, 1)
 
-    model_dir = os.path.abspath(str(job.get("model_dir") or ""))
+    model_dir = os.path.abspath(os.path.expanduser(str(job.get("model_dir") or "")))
     prompt = str(job.get("prompt") or "").strip()
     negative_prompt = str(job.get("negative_prompt") or "").strip()
-    output_path = os.path.abspath(str(job.get("output") or ""))
+    output_path = os.path.abspath(os.path.expanduser(str(job.get("output") or "")))
     width = int(job.get("width") or 832)
     height = int(job.get("height") or 1216)
     steps = int(job.get("steps") or 30)
@@ -107,6 +108,8 @@ def main():
     prediction_type = str(job.get("prediction_type") or "epsilon").lower()
     rescale_zero_snr = bool(job.get("rescale_zero_snr", False))
     requested_mode = str(job.get("gpu_mode") or "auto").lower()
+    emit_base64 = bool(job.get("emit_base64", False))
+    delete_output = bool(job.get("delete_output", False))
 
     if not model_dir or not os.path.isdir(model_dir):
         emit({"ok": False, "error": f"模型目录不存在：{model_dir}"}, 1)
@@ -232,23 +235,30 @@ def main():
         image.save(tmp_path, format="PNG", optimize=True)
         os.replace(tmp_path, output_path)
         total_elapsed = time.time() - started
+        file_bytes = os.path.getsize(output_path)
+        result_payload = {
+            "ok": True,
+            "output": output_path,
+            "width": width,
+            "height": height,
+            "seed": seed,
+            "steps": steps,
+            "cfg_scale": cfg_scale,
+            "gpu_mode": effective_mode,
+            "file_bytes": file_bytes,
+            "generate_seconds": round(gen_elapsed, 2),
+            "elapsed_seconds": round(total_elapsed, 2),
+        }
+        if emit_base64:
+            with open(output_path, "rb") as fh:
+                result_payload["image_base64"] = base64.b64encode(fh.read()).decode("ascii")
+            if delete_output:
+                try:
+                    os.remove(output_path)
+                except OSError:
+                    pass
         log(f"完成：{output_path}（生成 {gen_elapsed:.1f}s，总计 {total_elapsed:.1f}s）")
-        emit(
-            {
-                "ok": True,
-                "output": output_path,
-                "width": width,
-                "height": height,
-                "seed": seed,
-                "steps": steps,
-                "cfg_scale": cfg_scale,
-                "gpu_mode": effective_mode,
-                "file_bytes": os.path.getsize(output_path),
-                "generate_seconds": round(gen_elapsed, 2),
-                "elapsed_seconds": round(total_elapsed, 2),
-            },
-            0,
-        )
+        emit(result_payload, 0)
     except Exception as err:
         if "out of memory" in str(err).lower():
             try:

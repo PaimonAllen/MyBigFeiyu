@@ -139,6 +139,16 @@ async function main() {
   console.log(
     `       本地画图：${config.image?.enabled ? (imageMissing.length === 0 ? `就绪（预设 ${config.image.preset}，模型目录 ${config.image.modelDir}，GPU 模式 ${config.image.gpuMode}，最多排队 ${config.image.maxQueue}，超时 ${Math.round(config.image.timeoutMs / 60000)} 分钟）` : `未就绪（缺少 ${imageMissing.join(' / ')}；运行 node scripts/fetch-image-assets.mjs 与 scripts/setup-image.ps1）`) : '关'}`,
   );
+  if (config.gpu?.schedulerEnabled) {
+    const nodeLabels = (config.gpu.nodes || []).map(
+      (node) => `${node.id}${node.transport === 'ssh' ? `→${node.host}` : ''}（${node.label}）`,
+    );
+    console.log(
+      `       多 GPU 调度：开 → ${nodeLabels.join(' / ') || '未配置节点'}；每卡同时 1 个任务，空闲优先（util≤${config.gpu.idleUtilPct}%${config.gpu.requireIdle ? '，仅空闲节点' : ''}）；用 npm run gpu:status 查看实时空闲状态`,
+    );
+  } else {
+    console.log('       多 GPU 调度：关（GPU_SCHEDULER_ENABLED=false）');
+  }
 
   console.log('\n人设与数据');
   try {

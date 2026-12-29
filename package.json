@@ -12,6 +12,8 @@
     "dev": "node --watch src/index.js",
     "chat": "node scripts/chat-cli.js",
     "doctor": "node scripts/doctor.js",
+    "setup:gpu": "node scripts/setup-gpu-nodes.mjs",
+    "gpu:status": "node scripts/gpu-status.mjs",
     "switch-my-dafeiyu-api": "node scripts/switch-my-dafeiyu-api.mjs",
     "analyze-memory": "node scripts/analyze-memory.js",
     "test": "node --test",

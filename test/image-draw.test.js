@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import path from 'node:path';
+import { GpuScheduler } from '../src/gpu-scheduler.js';
 import {
   CharacterLookup,
   containsNsfwRequest,
@@ -857,4 +859,202 @@ test('schedulePendingDrawDelivery：后台完成后补发文案+图片，失败�
   assert.match(calls[0].content, /联系主人处理/);
   assert.equal(/Zhuoran|Users|noobai|C:\\/i.test(calls[0].content), false);
   assert.equal(calls[0].content.includes('owner-secret-openid'), false);
+});
+
+test('ImageDrawService + GpuScheduler：3 张 GPU 并行渲染最多 3 个任务，每卡同时只跑 1 个', async () => {
+  const tmp = makeTempDir();
+  const config = makeReadyConfig(tmp, { maxQueue: 8, useLlmPrompt: false });
+  const nodes = [
+    { id: 'local', label: '本地 RTX', transport: 'local', priority: 0, capabilities: ['image', 'voice'] },
+    { id: 'server1', label: 'V100', transport: 'ssh', host: '1110-1-tzr', priority: 1, capabilities: ['image'] },
+    { id: 'server2', label: '3090', transport: 'ssh', host: '1110-2-tzr', priority: 2, capabilities: ['image'] },
+  ];
+  const scheduler = new GpuScheduler({
+    nodes,
+    probeNode: async () => ({ ok: true, utilization: 0, freeMb: 23000, totalMb: 24576, at: Date.now() }),
+    probeCacheMs: 0,
+    probeIntervalMs: 30,
+    idleUtilPct: 15,
+    minFreeMb: { image: 2500, voice: 1500 },
+  });
+  let active = 0;
+  let maxActive = 0;
+  const perNodeActive = new Map();
+  let maxPerNode = 0;
+  const service = new ImageDrawService({
+    config,
+    scheduler,
+    lookup: { async lookup() { return fakeProfile; } },
+    workerRunner: async (payload, _job, svc, node) => {
+      active += 1;
+      maxActive = Math.max(maxActive, active);
+      const next = (perNodeActive.get(node.id) || 0) + 1;
+      perNodeActive.set(node.id, next);
+      maxPerNode = Math.max(maxPerNode, next);
+      await new Promise((resolve) => setTimeout(resolve, 25));
+      perNodeActive.set(node.id, (perNodeActive.get(node.id) || 1) - 1);
+      active -= 1;
+      const outputPath =
+        node?.transport === 'ssh' ? path.join(svc.outDir, `${_job.id}.png`) : payload.output;
+      fs.mkdirSync(path.dirname(outputPath), { recursive: true });
+      fs.writeFileSync(outputPath, Buffer.from([137, 80, 78, 71, 1, 2, 3, 4]));
+      return { ok: true, width: payload.width, height: payload.height, gpu_mode: 'resident' };
+    },
+  });
+  assert.equal(service.maxParallel, 3);
+  const jobs = ['一', '二', '三', '四', '五'].map((topic) =>
+    service.submit({ topic: `芙宁娜 ${topic}`, senderKey: topic }),
+  );
+  const results = await Promise.all(jobs.map((job) => job.promise));
+  assert.equal(results.length, 5);
+  assert.equal(maxActive, 3);
+  assert.equal(maxPerNode, 1);
+  assert.equal(new Set(results.map((item) => item.gpuNode)).size, 3);
+  assert.ok(results.every((item) => fs.existsSync(item.path)));
+  service.stop();
+  scheduler.stop();
+});
+
+test('ImageDrawService 远端 SSH 画图命令：flock/超时/路径展开、base64 结果落盘与 GPU_BUSY 识别', async () => {
+  const tmp = makeTempDir();
+  const config = makeReadyConfig(tmp, { useLlmPrompt: false });
+  const node = {
+    id: 'server1',
+    label: 'V100',
+    transport: 'ssh',
+    host: '1110-1-tzr',
+    port: 2222,
+    pythonPath: '~/mybigfeiyu-gpu/venv/bin/python',
+    workerScript: '~/mybigfeiyu-gpu/scripts/image/generate.py',
+    modelDir: '~/mybigfeiyu-gpu/models/noobai-xl-vpred',
+  };
+  const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4]);
+  const makeFakeSpawn = (closeCode, payloadObj) => {
+    const record = {};
+    const spawnImpl = (command, args, opts) => {
+      record.command = command;
+      record.args = args;
+      record.opts = opts;
+      const child = new EventEmitter();
+      child.stdout = new EventEmitter();
+      child.stderr = new EventEmitter();
+      child.stdout.setEncoding = () => {};
+      child.stderr.setEncoding = () => {};
+      child.stdin = {
+        on() {},
+        end(json) {
+          record.payload = JSON.parse(json);
+          setImmediate(() => {
+            if (payloadObj) child.stdout.emit('data', JSON.stringify(payloadObj));
+            child.emit('close', closeCode);
+          });
+        },
+      };
+      return child;
+    };
+    return { spawnImpl, record };
+  };
+
+  const { spawnImpl, record } = makeFakeSpawn(0, {
+    ok: true,
+    output: '/tmp/mybigfeiyu-job-remote.png',
+    width: 832,
+    height: 1216,
+    gpu_mode: 'resident',
+    image_base64: png.toString('base64'),
+  });
+  const service = new ImageDrawService({
+    config,
+    lookup: { async lookup() { return fakeProfile; } },
+    spawnImpl,
+  });
+  const cmd = service.buildRemoteCommand(node, 600000);
+  assert.equal(cmd.command, 'ssh');
+  assert.ok(cmd.args.includes('BatchMode=yes'));
+  assert.ok(cmd.args.includes('-p'));
+  assert.ok(cmd.args.includes('2222'));
+  assert.equal(cmd.args.at(-2), '1110-1-tzr');
+  const remoteShell = cmd.args.at(-1);
+  assert.match(remoteShell, /flock -n -E 75 '\/tmp\/mybigfeiyu-gpu\.lock'/);
+  assert.match(remoteShell, /timeout -k 10 615 "\$HOME\/mybigfeiyu-gpu\/venv\/bin\/python"/);
+  assert.match(remoteShell, /"\$HOME\/mybigfeiyu-gpu\/scripts\/image\/generate\.py"/);
+  assert.match(remoteShell, /OMP_NUM_THREADS=1/);
+
+  const outputPath = path.join(tmp, 'remote-result.png');
+  const result = await service.runRemoteWorker(
+    {
+      model_dir: node.modelDir,
+      prompt: 'safe, 1girl',
+      output: '/tmp/mybigfeiyu-job-remote.png',
+      emit_base64: true,
+      delete_output: true,
+    },
+    { id: 'job-remote' },
+    node,
+    outputPath,
+  );
+  assert.equal(record.command, 'ssh');
+  assert.equal(record.payload.emit_base64, true);
+  assert.equal(record.payload.delete_output, true);
+  assert.equal(record.payload.model_dir, node.modelDir);
+  assert.equal(result.output, outputPath);
+  assert.equal(result.width, 832);
+  assert.deepEqual(fs.readFileSync(outputPath), png);
+  service.stop();
+
+  const busy = makeFakeSpawn(75, null);
+  const busyService = new ImageDrawService({
+    config,
+    lookup: { async lookup() { return fakeProfile; } },
+    spawnImpl: busy.spawnImpl,
+  });
+  await assert.rejects(
+    () =>
+      busyService.runRemoteWorker(
+        { model_dir: node.modelDir, prompt: 'safe', output: '/tmp/x.png' },
+        { id: 'job-busy' },
+        node,
+        path.join(tmp, 'busy.png'),
+      ),
+    (err) => err.code === 'GPU_BUSY' && err.nodeBusy === true,
+  );
+  busyService.stop();
+});
+
+test('VoiceService 使用 GPU 调度器申请 voice 槽位（仅本地卡可执行唱歌）', async () => {
+  const tmp = makeTempDir();
+  const { VoiceService } = await import('../src/voice.js');
+  const submitted = [];
+  const scheduler = {
+    hasCapability: (kind) => kind === 'voice',
+    submit(kind, fn, opts) {
+      submitted.push({ kind, opts });
+      return Promise.resolve().then(() => fn({ id: 'local', label: '本地 GPU' }));
+    },
+  };
+  const service = new VoiceService({
+    logger: null,
+    outDir: path.join(tmp, 'voice'),
+    pythonPath: path.join(tmp, 'python.exe'),
+    workerScript: path.join(tmp, 'sing_worker.py'),
+    modelPath: path.join(tmp, 'model.pth'),
+    indexPath: path.join(tmp, 'model.index'),
+    scheduler,
+  });
+  service.assertAvailable = () => ({});
+  service.resolveProfile = () => ({ id: 'hanser', name: 'hanser', modelFile: 'hanser.pth' });
+  service.getDefaultProfile = () => ({ id: 'hanser', name: 'hanser', modelFile: 'hanser.pth' });
+  service.readCache = async () => null;
+  service.generate = async () => ({
+    path: path.join(tmp, 'voice.silk'),
+    durationSec: 30,
+    cached: false,
+    voiceId: 'hanser',
+    voiceName: 'hanser',
+  });
+  const result = await service.sing('晴天');
+  assert.equal(result.path, path.join(tmp, 'voice.silk'));
+  assert.equal(submitted.length, 1);
+  assert.equal(submitted[0].kind, 'voice');
+  assert.equal(submitted[0].opts.label, 'voice:晴天');
 });

@@ -450,9 +450,11 @@ export class VoiceService {
     ffmpegPath = 'ffmpeg',
     fetchImpl = globalThis.fetch,
     cacheVersion = 'v2',
+    scheduler = null,
     now = () => Date.now(),
   } = {}) {
     this.logger = logger;
+    this.scheduler = scheduler;
     this.outDir = outDir;
     this.cacheDir = path.join(outDir, 'cache');
     this.workRoot = path.join(outDir, 'work');
@@ -1541,7 +1543,17 @@ export class VoiceService {
       const again = await this.readCache(key);
       if (again) return withVoice(again);
       this.logger?.info?.(`[voice] 开始生成翻唱 query=${query} mode=${isFull ? 'full' : 'clip'} voice=${profile.id} key=${key}`);
-      const result = await this.generate(query, key, { signal, full: isFull, profile });
+      const runGenerate = () => this.generate(query, key, { signal, full: isFull, profile });
+      const useScheduler =
+        this.scheduler &&
+        typeof this.scheduler.submit === 'function' &&
+        (typeof this.scheduler.hasCapability !== 'function' || this.scheduler.hasCapability('voice'));
+      const result = useScheduler
+        ? await this.scheduler.submit('voice', () => runGenerate(), {
+            label: `voice:${query}`,
+            priority: 1,
+          })
+        : await runGenerate();
       this.logger?.info?.(
         `[voice] 翻唱已生成 query=${query} mode=${isFull ? 'full' : 'clip'} voice=${profile.id} bvid=${result.bvid} duration=${result.durationSec}s cached=${result.cached}`,
       );

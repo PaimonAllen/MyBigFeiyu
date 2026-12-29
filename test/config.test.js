@@ -313,6 +313,42 @@ test('loadConfig 本地画图配置默认值与边界裁剪', () => {
   assert.ok(unknown.warnings.some((w) => w.includes('IMAGE_MODEL_PRESET')));
 });
 
+test('loadConfig GPU 调度器配置：本地 + 两台 SSH 服务器节点与目录默认值', () => {
+  const config = makeConfig({
+    GPU_SCHEDULER_ENABLED: 'true',
+    GPU_IDLE_UTIL_PCT: '12',
+    GPU_REQUIRE_IDLE: 'true',
+    GPU_IMAGE_MIN_FREE_MB: '3000',
+    GPU_SERVER1_HOST: '1110-1-tzr',
+    GPU_SERVER1_LABEL: 'V100',
+    GPU_SERVER1_MODEL_DIR: '/data/noobai-xl-vpred',
+    GPU_SERVER2_HOST: '1110-2-tzr',
+    GPU_SERVER2_ENABLED: 'false',
+    GPU_LOCAL_ENABLED: 'false',
+    GPU_REMOTE_DIR: '/opt/mbf-gpu/',
+  });
+  assert.equal(config.gpu.schedulerEnabled, true);
+  assert.equal(config.gpu.idleUtilPct, 12);
+  assert.equal(config.gpu.requireIdle, true);
+  assert.equal(config.gpu.minFreeMb.image, 3000);
+  assert.equal(config.gpu.nodes.length, 1);
+  assert.equal(config.gpu.nodes[0].id, 'server1');
+  assert.equal(config.gpu.nodes[0].host, '1110-1-tzr');
+  assert.equal(config.gpu.nodes[0].label, 'V100');
+  assert.equal(config.gpu.nodes[0].pythonPath, '/opt/mbf-gpu/venv/bin/python');
+  assert.equal(config.gpu.nodes[0].workerScript, '/opt/mbf-gpu/scripts/image/generate.py');
+  assert.equal(config.gpu.nodes[0].modelDir, '/data/noobai-xl-vpred');
+  assert.deepEqual(config.gpu.nodes[0].capabilities, ['image']);
+
+  const base = makeConfig({});
+  assert.equal(base.gpu.schedulerEnabled, true);
+  assert.equal(base.gpu.nodes.length, 1);
+  assert.equal(base.gpu.nodes[0].id, 'local');
+  assert.equal(base.gpu.nodes[0].transport, 'local');
+  assert.deepEqual(base.gpu.nodes[0].capabilities, ['image', 'voice']);
+  assert.equal(base.gpu.sshCommand, 'ssh');
+});
+
 test('maskSecret 不泄露完整密钥', () => {
   assert.equal(maskSecret(''), '(未设置)');
   assert.equal(maskSecret('abcdef'), '***');

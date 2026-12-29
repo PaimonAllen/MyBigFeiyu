@@ -17,6 +17,7 @@ import {
 } from './image-prompt.js';
 import { truncateText } from './util/text.js';
 import { redactSensitiveText } from './util/user-error.js';
+import { GpuScheduler } from './gpu-scheduler.js';
 
 export class ImageDrawError extends Error {
   constructor(message, { code = 'DRAW_ERROR', cause = undefined } = {}) {
@@ -52,6 +53,18 @@ const REQUIRED_MODEL_FILES = [
   'text_encoder_2/model.safetensors',
 ];
 
+export function quoteShellArg(value) {
+  return `'${String(value ?? '').replace(/'/g, `'\\''`)}'`;
+}
+
+function remotePathExpr(value) {
+  const text = String(value ?? '');
+  if (text.startsWith('~/')) {
+    return `"$HOME/${text.slice(2).replace(/"/g, '\\"')}"`;
+  }
+  return quoteShellArg(text);
+}
+
 /**
  * 开源二次元本地绘图服务：
  * - 主题先联网查询真实动漫角色（萌娘百科/维基百科 + 信息框设定），生成 Danbooru 提示词
@@ -68,6 +81,7 @@ export class ImageDrawService {
     spawnImpl = spawn,
     workerRunner = null,
     lookup = null,
+    scheduler = null,
     now = () => Date.now(),
     sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   } = {}) {
@@ -93,9 +107,31 @@ export class ImageDrawService {
     this.outDir = this.imageConfig.outDir || path.join(config.dataDir || 'data', 'image-gen');
     this.maxQueue = Math.max(1, Number(this.imageConfig.maxQueue) || 8);
     this.cooldownMs = Math.max(0, Number(this.imageConfig.cooldownSec) || 0) * 1000;
+    this.sshCommand = config.gpu?.sshCommand || 'ssh';
+    this.ownsScheduler = !scheduler;
+    this.scheduler =
+      scheduler ||
+      new GpuScheduler({
+        nodes: [
+          {
+            id: 'local',
+            label: '本地 GPU',
+            transport: 'local',
+            priority: 0,
+            capabilities: ['image', 'voice'],
+          },
+        ],
+        logger,
+        probeNode: async () => ({ ok: true, utilization: 0, freeMb: 999999, totalMb: null, at: now() }),
+        idleUtilPct: 100,
+        probeCacheMs: 0,
+        probeIntervalMs: 1000,
+      });
+    this.maxParallel = Math.max(1, this.scheduler.capableCount?.('image') || 1);
     this.queue = [];
-    this.running = false;
-    this.activeChild = null;
+    this.activeJobs = new Set();
+    this.activeChildren = new Set();
+    this.workerStdoutLimit = 64 * 1024 * 1024;
     this.lastSubmitByKey = new Map();
     this.stopped = false;
     this.lastCleanupAt = 0;
@@ -136,11 +172,19 @@ export class ImageDrawService {
       model: this.preset.label,
       modelDir: this.imageConfig.modelDir,
       queueLength: this.queue.length,
-      running: this.running,
+      running: this.activeJobs.size > 0,
+      runningCount: this.activeJobs.size,
       maxQueue: this.maxQueue,
+      maxParallel: this.maxParallel,
       cooldownSec: this.cooldownMs / 1000,
+      gpu: this.scheduler.snapshot?.() || null,
       missing,
     };
+  }
+
+  async refreshStatus() {
+    if (this.scheduler?.refreshStatus) await this.scheduler.refreshStatus();
+    return this.status();
   }
 
   submit({ topic, senderKey = '' } = {}) {
@@ -173,7 +217,7 @@ export class ImageDrawService {
         );
       }
     }
-    const pendingCount = this.queue.length + (this.running ? 1 : 0);
+    const pendingCount = this.queue.length + this.activeJobs.size;
     if (pendingCount >= this.maxQueue) {
       throw new ImageDrawError(
         `画图队列已满（最多同时排队/渲染 ${this.maxQueue} 个任务），请稍后再试。`,
@@ -181,7 +225,7 @@ export class ImageDrawService {
       );
     }
 
-    const ahead = (this.running ? 1 : 0) + this.queue.length;
+    const ahead = this.activeJobs.size + this.queue.length;
     const id = `img-${now.toString(36)}-${crypto.randomBytes(3).toString('hex')}`;
     let resolveJob;
     let rejectJob;
@@ -199,13 +243,14 @@ export class ImageDrawService {
       senderKey,
       createdAt: now,
       status: 'queued',
+      node: null,
       resolve: resolveJob,
       reject: rejectJob,
       promise,
     };
     if (senderKey) this.lastSubmitByKey.set(senderKey, now);
     this.queue.push(job);
-    void this.drain();
+    this.drain();
     return {
       id,
       ahead,
@@ -216,28 +261,38 @@ export class ImageDrawService {
     };
   }
 
-  async drain() {
-    if (this.running) return;
-    this.running = true;
+  drain() {
+    if (this.stopped) return;
+    while (this.queue.length > 0 && this.activeJobs.size < this.maxParallel) {
+      const job = this.queue.shift();
+      job.status = 'running';
+      this.activeJobs.add(job);
+      void this.runScheduledJob(job);
+    }
+  }
+
+  async runScheduledJob(job) {
+    const startedAt = this.now();
     try {
-      while (this.queue.length > 0 && !this.stopped) {
-        const job = this.queue.shift();
-        job.status = 'running';
-        const startedAt = this.now();
-        try {
-          this.logger?.info?.(`[画图] 开始任务 ${job.id}：${truncateText(job.topic, 60)}`);
-          const result = await this.runJob(job, { startedAt });
-          job.status = 'done';
-          job.resolve(result);
-        } catch (err) {
-          job.status = 'error';
-          this.logger?.warn?.(`[画图] 任务失败 ${job.id}：${err?.message || err}`);
-          job.reject(err);
-        }
-      }
+      this.logger?.info?.(`[画图] 开始任务 ${job.id}：${truncateText(job.topic, 60)}`);
+      const result = await this.scheduler.submit(
+        'image',
+        (node) => {
+          job.node = node;
+          this.logger?.info?.(`[画图] 任务 ${job.id} 分配到 GPU 节点 ${node.label || node.id || 'local'}`);
+          return this.runJob(job, { startedAt, node });
+        },
+        { label: `画图:${truncateText(job.topic, 28)}` },
+      );
+      job.status = 'done';
+      job.resolve(result);
+    } catch (err) {
+      job.status = 'error';
+      this.logger?.warn?.(`[画图] 任务失败 ${job.id}：${err?.message || err}`);
+      job.reject(err);
     } finally {
-      this.running = false;
-      if (this.queue.length > 0 && !this.stopped) void this.drain();
+      this.activeJobs.delete(job);
+      if (this.queue.length > 0 && !this.stopped) this.drain();
     }
   }
 
@@ -296,7 +351,8 @@ export class ImageDrawService {
     };
   }
 
-  async runJob(job, { startedAt = this.now() } = {}) {
+  async runJob(job, { startedAt = this.now(), node = null } = {}) {
+    const remote = node?.transport === 'ssh';
     const prepared = await this.preparePrompt(job.topic);
     if (this.stopped) {
       throw new ImageDrawError('机器人正在停止，画图任务已取消。', { code: 'CANCELLED' });
@@ -315,11 +371,12 @@ export class ImageDrawService {
           : crypto.randomInt(0, 2147483646);
     fs.mkdirSync(this.outDir, { recursive: true });
     const outputPath = path.join(this.outDir, `${job.id}.png`);
+    const remoteOutputPath = `/tmp/mybigfeiyu-${job.id}.png`;
     const payload = {
-      model_dir: this.imageConfig.modelDir,
+      model_dir: remote ? node.modelDir || this.imageConfig.modelDir : this.imageConfig.modelDir,
       prompt: prepared.finalPrompt.prompt,
       negative_prompt: prepared.finalPrompt.negativePrompt,
-      output: outputPath,
+      output: remote ? remoteOutputPath : outputPath,
       width: dimensions.width,
       height: dimensions.height,
       steps: this.imageConfig.steps,
@@ -329,12 +386,15 @@ export class ImageDrawService {
       prediction_type: this.preset.predictionType,
       rescale_zero_snr: Boolean(this.preset.rescaleZeroSnr),
       gpu_mode: this.imageConfig.gpuMode,
+      ...(remote ? { emit_base64: true, delete_output: true } : {}),
     };
 
     const invokeWorker = () =>
       typeof this.workerRunner === 'function'
-        ? this.workerRunner(payload, job, this)
-        : this.runWorkerProcess(payload, job);
+        ? this.workerRunner(payload, job, this, node)
+        : remote
+          ? this.runRemoteWorker(payload, job, node, outputPath)
+          : this.runWorkerProcess(payload, job, node);
     let workerResult;
     const workerStartedAt = this.now();
     try {
@@ -370,8 +430,9 @@ export class ImageDrawService {
         ? prepared.profile.characters.map((item) => item.title).join(' / ')
         : prepared.profile.title
       : '通用';
+    const nodeLabel = node?.label || node?.id || 'local';
     this.logger?.info?.(
-      `[画图] 完成任务 ${job.id}：${payload.width}x${payload.height} seed=${seed} 角色=${characterLabel} 耗时=${(elapsedMs / 1000).toFixed(1)}s mode=${workerResult?.gpu_mode || payload.gpu_mode}`,
+      `[画图] 完成任务 ${job.id}：${payload.width}x${payload.height} seed=${seed} 角色=${characterLabel} GPU=${nodeLabel} 耗时=${(elapsedMs / 1000).toFixed(1)}s mode=${workerResult?.gpu_mode || payload.gpu_mode}`,
     );
     return {
       id: job.id,
@@ -385,6 +446,8 @@ export class ImageDrawService {
       model: this.preset.label,
       modelShort: this.preset.shortLabel,
       gpuMode: workerResult?.gpu_mode || payload.gpu_mode,
+      gpuNode: node?.id || 'local',
+      gpuLabel: nodeLabel,
       prompt: payload.prompt,
       negativePrompt: payload.negative_prompt,
       profile: prepared.profile,
@@ -395,22 +458,74 @@ export class ImageDrawService {
     };
   }
 
-  runWorkerProcess(payload, job) {
+  workerTimeoutMs() {
+    return Math.max(60000, Number(this.imageConfig.timeoutMs) || 1800000);
+  }
+
+  parseWorkerJson(stdout) {
+    const lines = String(stdout ?? '')
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter(Boolean);
+    for (let i = lines.length - 1; i >= 0; i -= 1) {
+      try {
+        const candidate = JSON.parse(lines[i]);
+        if (candidate && typeof candidate === 'object') return candidate;
+      } catch {
+        // keep looking at earlier lines
+      }
+    }
+    return null;
+  }
+
+  buildWorkerEnv() {
+    return {
+      ...process.env,
+      PYTHONIOENCODING: 'utf-8',
+      PYTHONUTF8: '1',
+      HF_HUB_OFFLINE: '1',
+      TRANSFORMERS_OFFLINE: '1',
+      OMP_NUM_THREADS: '1',
+      MKL_NUM_THREADS: '1',
+      TOKENIZERS_PARALLELISM: 'false',
+    };
+  }
+
+  buildRemoteCommand(node, timeoutMs) {
+    const timeoutSec = Math.max(30, Math.ceil(timeoutMs / 1000) + 15);
+    const lockFile = node?.lockFile || '/tmp/mybigfeiyu-gpu.lock';
+    const pythonExpr = remotePathExpr(node?.pythonPath || this.imageConfig.pythonPath);
+    const scriptExpr = remotePathExpr(node?.workerScript || this.imageConfig.workerScript);
+    const remoteCommand = [
+      'export PYTHONIOENCODING=utf-8 PYTHONUTF8=1 HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 TOKENIZERS_PARALLELISM=false',
+      `exec flock -n -E 75 ${quoteShellArg(lockFile)} timeout -k 10 ${timeoutSec} ${pythonExpr} -u ${scriptExpr}`,
+    ].join('; ');
+    const args = [
+      '-o',
+      'BatchMode=yes',
+      '-o',
+      'ConnectTimeout=8',
+      '-o',
+      'ServerAliveInterval=10',
+      '-o',
+      'ServerAliveCountMax=3',
+    ];
+    if (node?.port && Number(node.port) !== 22) args.push('-p', String(node.port));
+    if (Array.isArray(node?.sshArgs)) args.push(...node.sshArgs.map(String));
+    args.push(String(node?.host || ''), remoteCommand);
+    return { command: this.sshCommand, args, env: { ...process.env } };
+  }
+
+  runWorkerChild({ command, args, cwd, env, payload, job, node = null, timeoutMs, onResult = null }) {
+    const isRemote = node?.transport === 'ssh';
     return new Promise((resolve, reject) => {
-      const timeoutMs = Math.max(60000, Number(this.imageConfig.timeoutMs) || 1800000);
       let child;
       try {
-        child = this.spawnImpl(this.imageConfig.pythonPath, [this.imageConfig.workerScript], {
-          cwd: this.config.rootDir || process.cwd(),
+        child = this.spawnImpl(command, args, {
+          ...(cwd ? { cwd } : {}),
           windowsHide: true,
           stdio: ['pipe', 'pipe', 'pipe'],
-          env: {
-            ...process.env,
-            PYTHONIOENCODING: 'utf-8',
-            PYTHONUTF8: '1',
-            HF_HUB_OFFLINE: '1',
-            TRANSFORMERS_OFFLINE: '1',
-          },
+          env,
         });
       } catch (err) {
         reject(
@@ -421,8 +536,9 @@ export class ImageDrawService {
         );
         return;
       }
-      this.activeChild = child;
+      this.activeChildren.add(child);
       let stdout = '';
+      let stdoutOverflow = false;
       let stderrTail = '';
       let settled = false;
       let timedOut = false;
@@ -431,7 +547,7 @@ export class ImageDrawService {
         if (settled) return;
         settled = true;
         if (timer) clearTimeout(timer);
-        if (this.activeChild === child) this.activeChild = null;
+        this.activeChildren.delete(child);
         if (err) reject(err);
         else resolve(value);
       };
@@ -457,41 +573,57 @@ export class ImageDrawService {
       child.stdout?.setEncoding?.('utf8');
       child.stderr?.setEncoding?.('utf8');
       child.stdout?.on('data', (chunk) => {
+        if (stdoutOverflow) return;
         stdout += String(chunk);
-        if (stdout.length > 200_000) stdout = stdout.slice(-200_000);
+        if (stdout.length > this.workerStdoutLimit) {
+          stdoutOverflow = true;
+          stdout = '';
+        }
       });
       child.stderr?.on('data', (chunk) => {
         const text = String(chunk);
-        stderrTail = `${stderrTail}${text}`.slice(-4000);
+        stderrTail = `${stderrTail}${text}`.slice(-8000);
+        const prefix = isRemote ? `[画图 worker ${job.id} @${node.id}]` : `[画图 worker ${job.id}]`;
         for (const line of text.split(/\r?\n/)) {
           const trimmed = line.trim();
-          if (trimmed) this.logger?.debug?.(`[画图 worker ${job.id}] ${trimmed}`);
+          if (trimmed) this.logger?.debug?.(`${prefix} ${trimmed}`);
         }
       });
       child.on('close', (code) => {
         if (settled) return;
-        const lines = stdout
-          .split(/\r?\n/)
-          .map((line) => line.trim())
-          .filter(Boolean);
-        let parsed = null;
-        for (let i = lines.length - 1; i >= 0; i -= 1) {
-          try {
-            const candidate = JSON.parse(lines[i]);
-            if (candidate && typeof candidate === 'object') {
-              parsed = candidate;
-              break;
-            }
-          } catch {
-            // keep looking at earlier lines
-          }
-        }
-        if (code === 0 && parsed?.ok && parsed.output) {
-          finish(null, parsed);
-          return;
-        }
         if (this.stopped) {
           finish(new ImageDrawError('画图任务已因机器人停止而取消。', { code: 'CANCELLED' }));
+          return;
+        }
+        if (stdoutOverflow) {
+          finish(new ImageDrawError('绘图进程输出过大，无法解析结果。', { code: 'WORKER_FAILED' }));
+          return;
+        }
+        const parsed = this.parseWorkerJson(stdout);
+        if (code === 75) {
+          const busyErr = new ImageDrawError(
+            isRemote ? '远端显卡正被其他大肥鱼任务占用。' : 'GPU 正被其他任务占用。',
+            { code: 'GPU_BUSY' },
+          );
+          busyErr.nodeBusy = true;
+          finish(busyErr);
+          return;
+        }
+        if (timedOut || code === 124) {
+          finish(
+            new ImageDrawError(
+              `绘图超时（超过 ${Math.round(timeoutMs / 60000)} 分钟）。可以稍后重试或减少步数/关闭占显存程序。`,
+              { code: 'TIMEOUT' },
+            ),
+          );
+          return;
+        }
+        if (code === 0 && parsed?.ok) {
+          try {
+            finish(null, onResult ? onResult(parsed) : parsed);
+          } catch (err) {
+            finish(err);
+          }
           return;
         }
         const tail = stderrTail
@@ -500,9 +632,7 @@ export class ImageDrawService {
           .filter(Boolean)
           .slice(-3)
           .join(' | ');
-        const reason = parsed?.error
-          ? parsed.error
-          : `exit code ${code}${tail ? `: ${tail}` : ''}`;
+        const reason = parsed?.error ? parsed.error : `exit code ${code}${tail ? `: ${tail}` : ''}`;
         const drawErr = new ImageDrawError(
           `绘图失败：${truncateText(redactSensitiveText(reason), 260)}`,
           { code: timedOut ? 'TIMEOUT' : 'WORKER_FAILED' },
@@ -521,6 +651,59 @@ export class ImageDrawService {
           }),
         );
       }
+    });
+  }
+
+  runWorkerProcess(payload, job, node = null) {
+    const timeoutMs = this.workerTimeoutMs();
+    return this.runWorkerChild({
+      command: this.imageConfig.pythonPath,
+      args: [this.imageConfig.workerScript],
+      cwd: this.config.rootDir || process.cwd(),
+      env: this.buildWorkerEnv(),
+      payload,
+      job,
+      node,
+      timeoutMs,
+    });
+  }
+
+  runRemoteWorker(payload, job, node, outputPath) {
+    if (!node?.host) {
+      return Promise.reject(new ImageDrawError('远端 GPU 节点未配置 SSH 主机。', { code: 'WORKER_FAILED' }));
+    }
+    const timeoutMs = this.workerTimeoutMs();
+    const { command, args, env } = this.buildRemoteCommand(node, timeoutMs);
+    return this.runWorkerChild({
+      command,
+      args,
+      env,
+      payload,
+      job,
+      node,
+      timeoutMs,
+      onResult: (parsed) => {
+        const base64 = parsed?.image_base64;
+        if (typeof base64 !== 'string' || !base64) {
+          throw new ImageDrawError('远端绘图进程未返回图片数据。', { code: 'WORKER_FAILED' });
+        }
+        const data = Buffer.from(base64, 'base64');
+        if (
+          !data ||
+          data.length < 8 ||
+          data[0] !== 0x89 ||
+          data[1] !== 0x50 ||
+          data[2] !== 0x4e ||
+          data[3] !== 0x47
+        ) {
+          throw new ImageDrawError('远端绘图进程返回的图片数据无效。', { code: 'WORKER_FAILED' });
+        }
+        fs.mkdirSync(path.dirname(outputPath), { recursive: true });
+        const tmp = `${outputPath}.${process.pid}.${Date.now()}.tmp`;
+        fs.writeFileSync(tmp, data);
+        fs.renameSync(tmp, outputPath);
+        return { ...parsed, output: outputPath, file_bytes: data.length };
+      },
     });
   }
 
@@ -562,15 +745,17 @@ export class ImageDrawService {
   }
 
   stop() {
+    if (this.stopped) return;
     this.stopped = true;
     while (this.queue.length > 0) {
       const job = this.queue.shift();
       job.reject(new ImageDrawError('机器人正在停止，画图任务已取消。', { code: 'CANCELLED' }));
     }
-    if (this.activeChild) {
-      killChildTree(this.activeChild);
-      this.activeChild = null;
+    for (const child of [...this.activeChildren]) {
+      killChildTree(child);
     }
+    this.activeChildren.clear();
+    if (this.ownsScheduler) this.scheduler?.stop?.();
   }
 }
 

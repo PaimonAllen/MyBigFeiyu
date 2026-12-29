@@ -153,7 +153,10 @@ async function downloadChunk({ asset, start, end, chunkPath, progress }) {
         lastProgressAt = Date.now();
         clearTimeout(headerTimeout);
         if (res.status === 416 && have >= expected) return;
-        if (res.status !== 206) {
+        // 部分镜像/CDN 对小文件忽略 Range 直接返回 200 + 完整文件；单文件请求时按全量接收即可
+        const fullFileIgnoringRange =
+          res.status === 200 && start === 0 && have === 0 && expected === asset.size;
+        if (res.status !== 206 && !fullFileIgnoringRange) {
           throw new Error(`HTTP ${res.status}（期望 206 Range）`);
         }
         if (!res.body) throw new Error('响应没有数据流');

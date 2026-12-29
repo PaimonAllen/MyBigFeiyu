@@ -260,6 +260,44 @@ export function loadConfig({ env = process.env, rootDir = ROOT_DIR } = {}) {
     ? path.resolve(rootDir, str(env, 'LOG_FILE', 'logs/mybigfeiyu.log') || 'logs/mybigfeiyu.log')
     : null;
 
+  const gpuRemoteDir = (str(env, 'GPU_REMOTE_DIR', '~/mybigfeiyu-gpu') || '~/mybigfeiyu-gpu').replace(/\/+$/, '');
+  const gpuRemotePythonDefault =
+    str(env, 'GPU_REMOTE_PYTHON', '') || `${gpuRemoteDir}/venv/bin/python`;
+  const gpuRemoteWorkerDefault =
+    str(env, 'GPU_REMOTE_WORKER_SCRIPT', '') || `${gpuRemoteDir}/scripts/image/generate.py`;
+  const gpuRemoteModelDefault =
+    str(env, 'GPU_REMOTE_MODEL_DIR', '') || `${gpuRemoteDir}/models/noobai-xl-vpred`;
+  const gpuNodes = [];
+  if (bool(env, 'GPU_LOCAL_ENABLED', true)) {
+    gpuNodes.push({
+      id: 'local',
+      label: str(env, 'GPU_LOCAL_LABEL', '本地 GPU') || '本地 GPU',
+      transport: 'local',
+      priority: 0,
+      capabilities: ['image', 'voice'],
+    });
+  }
+  for (const spec of [
+    { id: 'server1', prefix: 'GPU_SERVER1', priority: 1, defaultLabel: '服务器 1 GPU' },
+    { id: 'server2', prefix: 'GPU_SERVER2', priority: 2, defaultLabel: '服务器 2 GPU' },
+  ]) {
+    const host = str(env, `${spec.prefix}_HOST`, '').trim();
+    if (!host || !bool(env, `${spec.prefix}_ENABLED`, true)) continue;
+    gpuNodes.push({
+      id: spec.id,
+      label: str(env, `${spec.prefix}_LABEL`, spec.defaultLabel) || spec.defaultLabel,
+      transport: 'ssh',
+      host,
+      port: int(env, `${spec.prefix}_PORT`, 22, { min: 1, max: 65535 }),
+      priority: spec.priority,
+      capabilities: ['image'],
+      pythonPath: str(env, `${spec.prefix}_PYTHON`, gpuRemotePythonDefault) || gpuRemotePythonDefault,
+      workerScript:
+        str(env, `${spec.prefix}_WORKER_SCRIPT`, gpuRemoteWorkerDefault) || gpuRemoteWorkerDefault,
+      modelDir: str(env, `${spec.prefix}_MODEL_DIR`, gpuRemoteModelDefault) || gpuRemoteModelDefault,
+    });
+  }
+
   const config = {
     rootDir,
     warnings,
@@ -431,6 +469,20 @@ export function loadConfig({ env = process.env, rootDir = ROOT_DIR } = {}) {
       keepDays: int(env, 'IMAGE_KEEP_DAYS', 7, { min: 1, max: 30 }),
       keepFiles: int(env, 'IMAGE_KEEP_FILES', 200, { min: 10, max: 2000 }),
       seed: int(env, 'IMAGE_SEED', -1, { min: -1, max: 2147483647 }),
+    },
+    gpu: {
+      schedulerEnabled: bool(env, 'GPU_SCHEDULER_ENABLED', true),
+      idleUtilPct: int(env, 'GPU_IDLE_UTIL_PCT', 15, { min: 0, max: 100 }),
+      requireIdle: bool(env, 'GPU_REQUIRE_IDLE', false),
+      probeIntervalMs: int(env, 'GPU_PROBE_INTERVAL_MS', 5000, { min: 500, max: 60000 }),
+      probeCacheMs: int(env, 'GPU_PROBE_CACHE_MS', 2000, { min: 0, max: 30000 }),
+      probeTimeoutMs: int(env, 'GPU_PROBE_TIMEOUT_MS', 8000, { min: 1000, max: 30000 }),
+      sshCommand: str(env, 'GPU_SSH_COMMAND', 'ssh') || 'ssh',
+      minFreeMb: {
+        image: int(env, 'GPU_IMAGE_MIN_FREE_MB', 2500, { min: 0, max: 100000 }),
+        voice: int(env, 'GPU_VOICE_MIN_FREE_MB', 1500, { min: 0, max: 100000 }),
+      },
+      nodes: gpuNodes,
     },
   };
 

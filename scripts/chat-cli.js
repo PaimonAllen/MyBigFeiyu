@@ -101,6 +101,7 @@ async function main() {
     } finally {
       core?.voice?.stop?.();
       core?.imageGenerator?.stop?.();
+      core?.gpuScheduler?.stop?.();
     }
     return;
   }
@@ -135,6 +136,7 @@ async function main() {
     rl.close();
     core?.voice?.stop?.();
     core?.imageGenerator?.stop?.();
+    core?.gpuScheduler?.stop?.();
   }
 }
 

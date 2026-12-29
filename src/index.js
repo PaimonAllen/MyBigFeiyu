@@ -46,16 +46,22 @@ export async function main() {
   let services = null;
   try {
     services = createCoreServices({ config, logger });
-    const { personaStore, brain, memoryAnalyzer, stickers, voice, imageGenerator } = services;
+    const { personaStore, brain, memoryAnalyzer, stickers, voice, gpuScheduler, imageGenerator } = services;
     analyzer = memoryAnalyzer;
     const imageStatus = imageGenerator?.status?.();
     if (imageStatus) {
       logger.info(
         imageStatus.enabled
           ? imageStatus.ready
-            ? `[画图] 本地画图就绪：模型=${imageStatus.model} 目录=${imageStatus.modelDir} 队列上限=${imageStatus.maxQueue} 超时=${Math.round((config.image.timeoutMs || 0) / 60000)}分钟`
+            ? `[画图] 本地画图就绪：模型=${imageStatus.model} 目录=${imageStatus.modelDir} 队列上限=${imageStatus.maxQueue} 超时=${Math.round((config.image.timeoutMs || 0) / 60000)}分钟 GPU并行=${imageStatus.maxParallel || 1}`
             : `[画图] 本地画图未就绪：缺少 ${imageStatus.missing.join(' / ')}`
           : '[画图] 本地画图已关闭（IMAGE_ENABLED=false）',
+      );
+    }
+    if (gpuScheduler) {
+      const gpuNodes = gpuScheduler.snapshot().nodes;
+      logger.info(
+        `[gpu] GPU 调度器就绪：节点=${gpuNodes.map((node) => `${node.id}(${node.label})`).join(' / ')}；每卡同时 1 个任务，最多 ${gpuNodes.length} 并发；空闲优先（util≤${config.gpu.idleUtilPct}%${config.gpu.requireIdle ? '，仅空闲节点' : ''}）`,
       );
     }
     const persona = await personaStore.get();
@@ -116,6 +122,7 @@ export async function main() {
       analyzer?.stop();
       services?.voice?.stop?.();
       services?.imageGenerator?.stop?.();
+      services?.gpuScheduler?.stop?.();
       runtime.stop();
     } catch {
       // 忽略停止过程中的次生错误
