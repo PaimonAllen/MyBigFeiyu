@@ -462,6 +462,11 @@ test('自然语言画图解析与 Brain 分流（不调用模型）；错误提�
   });
   assert.equal(/Zhuoran|Users|owner-secret-1234/.test(redacted), false);
   assert.match(redacted, /~/);
+  const redactedOtherDrive = redactSensitiveText(
+    '失败 E:\\GitHub_SYNC\\MyBigFeiyu\\logs\\app.log 和 C:\\CodeEnv\\python.exe file:///E:/secret/a.txt',
+  );
+  assert.equal(/GitHub_SYNC|MyBigFeiyu|CodeEnv|secret|file:\/\//.test(redactedOtherDrive), false);
+  assert.match(redactedOtherDrive, /<路径>/);
   const safeError = formatDrawError(
     new ImageDrawError('绘图失败：C:\\Users\\Zhuoran Tian\\noobai-xl-vpred load failed', { code: 'WORKER_FAILED' }),
   );

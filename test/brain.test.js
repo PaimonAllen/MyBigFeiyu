@@ -2563,6 +2563,25 @@ test('指令：/唱歌 关闭时友好提示；找不到/未就绪/超时/其他
   const other = await makeErrorBrain('WORKER_FAILED').handle(c2cEvent('/唱歌 雨爱'));
   assert.equal(other.meta.error, true);
   assert.match(other.reply, /这次没唱好/);
+
+  // 任何底层报错（含本机路径/用户名/密钥）都不得透出发到 QQ 的提示
+  const leaky = makeBrain({
+    voice: {
+      async sing() {
+        const err = new Error(
+          'RVC 换声失败：C:\\Users\\Zhuoran Tian\\.cache\\model.pth E:\\GitHub_SYNC\\MyBigFeiyu\\x.log secret-key-123456',
+        );
+        err.code = 'WORKER_FAILED';
+        throw err;
+      },
+    },
+  }).brain;
+  const leakyReply = await leaky.handle(c2cEvent('/唱歌 雨爱'));
+  assert.match(leakyReply.reply, /这次没唱好/);
+  assert.equal(
+    /Zhuoran|Users|\.cache|GitHub_SYNC|MyBigFeiyu|model\.pth|secret-key-123456/i.test(leakyReply.reply),
+    false,
+  );
 });
 
 test('指令菜单与状态展示 /唱歌 与翻唱语音', async () => {

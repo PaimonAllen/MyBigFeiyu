@@ -30,6 +30,10 @@ export function redactSecrets(text, secrets = []) {
   out = out.replace(/[A-Za-z]:\\Users\\[^\\\s"'<>|]+/gi, '~');
   out = out.replace(/\/Users\/[^/\s"'<>]+/g, '~');
   out = out.replace(/\/home\/[^/\s"'<>]+/g, '~');
+  out = out.replace(/\/root(?=[/\s"'<>]|$)/g, '~');
+  // 其余本机绝对路径（如 E:\repo\...、C:\CodeEnv\...）与本地 file:// URL 也不进日志
+  out = out.replace(/(?<![A-Za-z0-9])[A-Za-z]:[\\/][^\s"'<>|]+/g, '<路径>');
+  out = out.replace(/file:\/\/\/?[^\s"'<>]+/gi, '<路径>');
   return out;
 }
 

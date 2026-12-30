@@ -16,6 +16,21 @@ test('redactSecrets 抹掉密钥、Bearer 令牌与查询参数', () => {
   assert.match(out, /\[REDACTED\]/);
 });
 
+test('redactSecrets 抹掉本机绝对路径与 file:// URL，但不破坏普通网址', () => {
+  const home = os.homedir();
+  const out = redactSecrets(
+    `加载 ${path.join(home, '.cache', 'model.bin')} 失败；日志 E:\\GitHub_SYNC\\MyBigFeiyu\\logs\\x.log；环境 C:\\CodeEnv\\Anaconda\\python.exe；文件 file:///E:/secret/a.txt；接口 https://api.example.com/v1/chat`,
+    [],
+  );
+  assert.equal(out.includes('Zhuoran'), false);
+  assert.equal(out.includes('GitHub_SYNC'), false);
+  assert.equal(out.includes('CodeEnv'), false);
+  assert.equal(out.includes('file://'), false);
+  assert.equal(out.includes('/secret/a.txt'), false);
+  assert.match(out, /<路径>/);
+  assert.match(out, /https:\/\/api\.example\.com\/v1\/chat/);
+});
+
 test('createLogger 按级别过滤并写入脱敏后的文件', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mbf-log-'));
   const file = path.join(dir, 'logs', 'test.log');

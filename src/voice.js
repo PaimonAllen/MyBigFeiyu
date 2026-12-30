@@ -6,6 +6,7 @@ import path from 'node:path';
 import readline from 'node:readline';
 import { encode as encodeSilk } from 'silk-wasm';
 import { KeyedLock } from './util/keyed-lock.js';
+import { redactSensitiveText } from './util/user-error.js';
 import { discoverVoiceProfiles, matchVoiceProfile, normalizeVoiceId, voiceProfileCacheKey } from './voice-profiles.js';
 
 const BILIBILI_UA =
@@ -399,7 +400,7 @@ function isAbortError(err) {
 }
 
 function errorSnippet(err) {
-  return String(err?.message || err || 'unknown error').slice(0, 300);
+  return redactSensitiveText(String(err?.message || err || 'unknown error')).slice(0, 300);
 }
 
 function execFileBuffer(file, args, { timeoutMs = 60_000, signal } = {}) {
@@ -1100,7 +1101,8 @@ export class VoiceService {
         return;
       }
       if (message?.event === 'fatal') {
-        const err = new VoiceError('WORKER_FAILED', `歌声合成进程启动失败：${message.error || 'unknown'}`);
+        const safeError = redactSensitiveText(message.error || 'unknown');
+        const err = new VoiceError('WORKER_FAILED', `歌声合成进程启动失败：${safeError}`);
         worker.rejectReady(err);
         this.killWorker(worker);
         return;
@@ -1112,9 +1114,10 @@ export class VoiceService {
       job.cleanup();
       if (message.ok) job.resolve(message);
       else {
+        const safeError = redactSensitiveText(message.error || 'unknown');
         job.reject(
-          new VoiceError('WORKER_FAILED', `歌声合成失败：${message.error || 'unknown'}`, {
-            workerTraceback: message.traceback || '',
+          new VoiceError('WORKER_FAILED', `歌声合成失败：${safeError}`, {
+            workerTraceback: redactSensitiveText(message.traceback || ''),
           }),
         );
       }
@@ -1153,7 +1156,10 @@ export class VoiceService {
         .split(/\r?\n/)
         .map((line) => line.trim())
         .filter((line) => /\[voice-worker\]|error|traceback|exception|failed/i.test(line));
-      return [...new Set(lines)].slice(-2).map((line) => line.slice(0, 240)).join(' | ');
+      return [...new Set(lines)]
+        .slice(-2)
+        .map((line) => redactSensitiveText(line).slice(0, 240))
+        .join(' | ');
     };
     child.on('error', (err) => {
       worker.exited = true;

@@ -14,7 +14,7 @@ import { formatWeather, formatWebSearchReply } from './weather.js';
 import { formatEarthquakeSummary } from './earthquake.js';
 import { detectWebSearchIntent, parseNaturalDrawRequest, parseNaturalImageSearch } from './websearch.js';
 import { formatEmojiProfileSummary, recordEmojiUsage } from './emoji-learning.js';
-import { formatChatError, formatDrawError } from './util/user-error.js';
+import { formatChatError, formatDrawError, redactSensitiveText } from './util/user-error.js';
 import { isSpeakableReply, prepareSpeechText, resolveTtsVoiceProfile } from './tts.js';
 
 const WEB_SEARCH_TOOL = {
@@ -663,7 +663,11 @@ export class BigFeiyuBrain {
         } catch (err) {
           if (signal?.aborted || err?.code === 'ABORTED') throw err;
           this.logger?.warn?.(`[websearch] 搜索失败：${err?.message || err}`);
-          payload = { query, results: [], error: `搜索失败：${err?.message || err}` };
+          payload = {
+            query,
+            results: [],
+            error: `搜索失败：${redactSensitiveText(err?.message || err, { config: this.config })}`,
+          };
         }
         evidence.push({
           query,
@@ -1446,7 +1450,7 @@ export class BigFeiyuBrain {
 
   errorReply(event, err, _isOwner, sessionKey) {
     if (event.platform === 'cli') {
-      return `（模型调用失败：${err?.message || err}）`;
+      return `（模型调用失败：${redactSensitiveText(err?.message || err, { config: this.config })}）`;
     }
     const now = this.clock();
     const last = this.errorNoticeAt.get(sessionKey) ?? 0;

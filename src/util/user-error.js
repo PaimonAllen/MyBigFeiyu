@@ -31,6 +31,10 @@ export function redactSensitiveText(text, { config = null, extraSecrets = [] } =
   out = out.replace(/[A-Za-z]:\\Users\\[^\\\s"'<>|]+/gi, '~');
   out = out.replace(/\/Users\/[^/\s"'<>]+/g, '~');
   out = out.replace(/\/home\/[^/\s"'<>]+/g, '~');
+  out = out.replace(/\/root(?=[/\s"'<>]|$)/g, '~');
+  // 其余本机绝对路径与 file:// URL 同样不应出现在任何错误文案或日志里
+  out = out.replace(/(?<![A-Za-z0-9])[A-Za-z]:[\\/][^\s"'<>|]+/g, '<路径>');
+  out = out.replace(/file:\/\/\/?[^\s"'<>]+/gi, '<路径>');
 
   const secrets = new Set();
   const addSecret = (value) => {

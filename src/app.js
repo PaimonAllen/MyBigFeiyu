@@ -30,7 +30,14 @@ export function createLoggerFromConfig(config, overrides = {}) {
   return createLogger({
     level: overrides.level ?? config.logLevel,
     filePath: overrides.filePath !== undefined ? overrides.filePath : config.logFile,
-    secrets: [config.llm.apiKey, config.qq.appSecret],
+    secrets: [
+      config.llm.apiKey,
+      config.qq.appSecret,
+      config.webSearch?.apiKey,
+      ...(config.qq.ownerOpenIds || []),
+      ...(config.qq.c2cAllowlist || []),
+      ...(config.qq.groupAllowlist || []),
+    ],
     logContent: config.logContent,
   });
 }
