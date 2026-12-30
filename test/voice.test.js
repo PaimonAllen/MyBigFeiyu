@@ -504,3 +504,34 @@ test('VoiceService.sing 全曲模式：整首不截断、缓存与片段独立�
     voiceCacheKey('雨爱', 45, 'v1'),
   );
 });
+
+test('VoiceService.runSynthJobWithRetry：worker 换声/崩溃异常时重启重试一次，普通错误不重试', async () => {
+  const { service } = makeService();
+  const profile = service.resolveProfile('feiyu');
+  service.retryDelayMs = 0;
+  let calls = 0;
+  let kills = 0;
+  service.killWorker = () => {
+    kills += 1;
+  };
+  service.runPythonJob = async () => {
+    calls += 1;
+    if (calls === 1) throw new VoiceError('WORKER_FAILED', '歌声合成失败：RVC 换声失败：bad allocation');
+    return { ok: true, durationSec: 44.98 };
+  };
+  const result = await service.runSynthJobWithRetry({}, { profile });
+  assert.equal(result.ok, true);
+  assert.equal(calls, 2);
+  assert.equal(kills, 1);
+
+  let nonRetryCalls = 0;
+  service.runPythonJob = async () => {
+    nonRetryCalls += 1;
+    throw new VoiceError('WORKER_FAILED', 'simulated');
+  };
+  await assert.rejects(
+    () => service.runSynthJobWithRetry({}, { profile }),
+    (err) => err instanceof VoiceError && err.code === 'WORKER_FAILED',
+  );
+  assert.equal(nonRetryCalls, 1);
+});

@@ -514,7 +514,8 @@ export function loadConfig({ env = process.env, rootDir = ROOT_DIR } = {}) {
       sshCommand: str(env, 'GPU_SSH_COMMAND', 'ssh') || 'ssh',
       minFreeMb: {
         image: int(env, 'GPU_IMAGE_MIN_FREE_MB', 2500, { min: 0, max: 100000 }),
-        voice: int(env, 'GPU_VOICE_MIN_FREE_MB', 1500, { min: 0, max: 100000 }),
+        // RVC + HTDemucs 约需 1.3GB 以上额外显存；低于阈值时排队等待，避免显存过紧时硬跑
+        voice: int(env, 'GPU_VOICE_MIN_FREE_MB', 3000, { min: 0, max: 100000 }),
       },
       nodes: gpuNodes,
     },

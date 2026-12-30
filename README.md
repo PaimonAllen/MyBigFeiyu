@@ -201,7 +201,7 @@ npm start
 | `GPU_SERVER1_HOST` / `GPU_SERVER2_HOST` | 空 | 两台 SSH 服务器的主机别名或 `user@host`（如 `1110-1-tzr` / `1110-2-tzr`）；留空不启用该节点。对应还支持 `GPU_SERVERn_LABEL/PORT/ENABLED/PYTHON/WORKER_SCRIPT/MODEL_DIR`，默认远端目录 `~/mybigfeiyu-gpu`（`GPU_REMOTE_DIR`） |
 | `GPU_IDLE_UTIL_PCT` / `GPU_REQUIRE_IDLE` | `15` / `false` | GPU 利用率 ≤ 该百分比且剩余显存足够才视为“空闲”；默认优先空闲卡、无空闲卡时回退到空闲显存更充足/利用率更低的节点，设 `true` 则只在空闲卡上调度（全忙时等待） |
 | `GPU_PROBE_INTERVAL_MS` / `GPU_PROBE_CACHE_MS` / `GPU_PROBE_TIMEOUT_MS` | `5000` / `2000` / `8000` | 等待调度时的重新探测间隔、探测缓存时间、`nvidia-smi`/SSH 探测超时（毫秒） |
-| `GPU_IMAGE_MIN_FREE_MB` / `GPU_VOICE_MIN_FREE_MB` | `2500` / `1500` | 调度画图/唱歌到某张卡前要求的最低剩余显存（MiB） |
+| `GPU_IMAGE_MIN_FREE_MB` / `GPU_VOICE_MIN_FREE_MB` | `2500` / `3000` | 调度画图/唱歌到某张卡前要求的最低剩余显存（MiB）；`/唱歌` 的 RVC+HTDemucs 在本地约需 1.3GB 以上额外显存，低于阈值会排队等待；若换声失败会自动重启 worker 重试一次，仍失败则回退无索引模式并给出真实错误 |
 | `WEB_SEARCH_ENABLED` / `WEB_SEARCH_ENDPOINT` / `WEB_SEARCH_API_KEY` | `true` / `https://opencode.ai/console/api/websearch` / 空 | 联网搜索增强开关、OpenCode 托管搜索地址、独立搜索 Key（留空且服务商为 OpenCode 时沿用 `OPENCODE_API_KEY`，其它服务商自动跳过托管搜索直接回退 Bing RSS）；托管搜索不可用时自动回退 Bing RSS |
 | `WEB_SEARCH_MAX_CALLS` / `WEB_SEARCH_MAX_ROUNDS` / `WEB_SEARCH_MAX_RESULTS` | `4` / `4` / `5` | 单条消息最多搜索次数、模型工具往返轮数、每次返回给模型的网页结果条数 |
 | `WEB_SEARCH_TIMEOUT_MS` / `WEB_SEARCH_SNIPPET_CHARS` / `WEB_SEARCH_MAX_TOKENS` / `WEB_SEARCH_LLM_TIMEOUT_MS` / `WEB_SEARCH_CACHE_TTL_MS` | `15000` / `800` / `4096` / `90000` / `300000` | 单次搜索超时、每条结果摘要上限、搜索回合模型输出 token 上限、搜索回合单次模型超时、结果内存缓存毫秒 |

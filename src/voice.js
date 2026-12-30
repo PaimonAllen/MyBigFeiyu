@@ -482,6 +482,7 @@ export class VoiceService {
     this.worker = null;
     this.jobSeq = 0;
     this.stopping = false;
+    this.retryDelayMs = 1200;
   }
 
   ensureStateLoaded() {
@@ -1283,6 +1284,34 @@ export class VoiceService {
     });
   }
 
+  /**
+   * 歌声合成工作进程异常时重启 worker 并重试一次；覆盖偶发 RVC 换声失败/WORKER 崩溃。
+   * 其它错误（超时、取消、环境缺失）不重试。
+   */
+  async runSynthJobWithRetry(job, { signal = null, profile = null } = {}) {
+    const activeProfile = profile || this.getDefaultProfile();
+    const runOnce = () => this.runPythonJob(job, { signal, profile: activeProfile });
+    try {
+      return await runOnce();
+    } catch (err) {
+      const message = String(err?.message || '');
+      const retryable =
+        err?.code === 'WORKER_FAILED' &&
+        !signal?.aborted &&
+        /歌声合成失败|工作进程已退出|进程已退出|RVC 换声失败|Unable to allocate|out of memory|bad allocation|access violation/i.test(
+          message,
+        );
+      if (!retryable) throw err;
+      this.logger?.warn?.(
+        `[voice] 演唱工作进程异常（${errorSnippet(err)}），重启后重试一次 voice=${activeProfile.id}`,
+      );
+      this.killWorker();
+      await new Promise((resolve) => setTimeout(resolve, Math.max(0, Number(this.retryDelayMs) || 0)));
+      if (signal?.aborted) throw new VoiceError('ABORT', '已取消');
+      return await runOnce();
+    }
+  }
+
   async generateFromCandidate(candidate, query, key, { workDir, signal, full = false, profile = null } = {}) {
     const activeProfile = profile || this.getDefaultProfile();
     const info = await this.getVideoInfo(candidate.bvid, { signal });
@@ -1305,7 +1334,7 @@ export class VoiceService {
     await this.prepareAudio(sourcePath, candidateWav, clipStart, windowSec, { signal });
 
     const mixWav = path.join(workDir, 'mix.wav');
-    const workerResult = await this.runPythonJob(
+    const workerResult = await this.runSynthJobWithRetry(
       { inputPath: candidateWav, outputPath: mixWav, maxSeconds: this.maxSeconds, full: Boolean(full) },
       { signal, profile: activeProfile },
     );
@@ -1383,7 +1412,7 @@ export class VoiceService {
     await this.prepareAudio(sourcePath, candidateWav, clipStart, windowSec, { signal });
 
     const mixWav = path.join(workDir, 'mix.wav');
-    const workerResult = await this.runPythonJob(
+    const workerResult = await this.runSynthJobWithRetry(
       { inputPath: candidateWav, outputPath: mixWav, maxSeconds: this.maxSeconds, full: Boolean(full) },
       { signal, profile: activeProfile },
     );

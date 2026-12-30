@@ -278,22 +278,47 @@ class SingingWorker:
                 conv = np.asarray(converted, dtype=np.float32).reshape(-1)
                 timings["sovitsSec"] = convert_elapsed
             else:
-                converted = self.rvc.vc.vc_single(
-                    sid=0,
-                    input_audio_path=vocal_wav,
-                    f0_up_key=int(self.rvc_params["f0_up_key"]),
-                    f0_file="",
-                    f0_method=str(self.rvc_params["f0_method"]),
-                    file_index=self.index_path,
-                    file_index2="",
-                    index_rate=float(self.rvc_params["index_rate"]),
-                    filter_radius=int(self.rvc_params["filter_radius"]),
-                    resample_sr=0,
-                    rms_mix_rate=float(self.rvc_params["rms_mix_rate"]),
-                    protect=float(self.rvc_params["protect"]),
-                )
-                if isinstance(converted, str) or converted is None:
-                    raise RuntimeError(f"RVC 换声失败：{str(converted)[:500]}")
+                def run_rvc(file_index: str, index_rate: float):
+                    result = self.rvc.vc.vc_single(
+                        sid=0,
+                        input_audio_path=vocal_wav,
+                        f0_up_key=int(self.rvc_params["f0_up_key"]),
+                        f0_file="",
+                        f0_method=str(self.rvc_params["f0_method"]),
+                        file_index=file_index,
+                        file_index2="",
+                        index_rate=index_rate,
+                        filter_radius=int(self.rvc_params["filter_radius"]),
+                        resample_sr=0,
+                        rms_mix_rate=float(self.rvc_params["rms_mix_rate"]),
+                        protect=float(self.rvc_params["protect"]),
+                    )
+                    # rvc_python 的 vc_single 失败时会吞掉异常并返回 (traceback字符串, (None, None)) 元组；
+                    # 成功时返回音频数组。这里必须显式识别失败元组，否则 np.asarray(tuple) 会抛出
+                    # “inhomogeneous shape” 的误导性 ValueError，把真正的错误盖掉。
+                    if isinstance(result, tuple):
+                        detail_lines = [line.strip() for line in str(result[0] or '').splitlines() if line.strip()]
+                        detail = ' | '.join(detail_lines[-3:])[:600] if detail_lines else '未知错误'
+                        return None, detail
+                    if isinstance(result, str) or result is None:
+                        return None, (str(result)[:500] if result else '未知错误')
+                    return result, None
+
+                wanted_index_rate = float(self.rvc_params["index_rate"])
+                converted, rvc_error = run_rvc(self.index_path, wanted_index_rate)
+                # 索引特征混合（faiss big_npy）会额外创建数十 MB 的 numpy 临时数组；主机/显存紧张时
+                # 这一步容易失败。失败后回退到无索引 RVC 再试一次（音色仍为目标声线，只少索引检索）。
+                if rvc_error is not None and wanted_index_rate > 0 and self.index_path:
+                    log(f"RVC 索引特征换声失败，回退无索引模式重试：{rvc_error}")
+                    self._emptyCuda()
+                    converted, fallback_error = run_rvc("", 0.0)
+                    if fallback_error is None:
+                        rvc_error = None
+                        timings["rvcIndexFallback"] = True
+                    else:
+                        rvc_error = f"{rvc_error}；无索引回退也失败：{fallback_error}"
+                if rvc_error is not None:
+                    raise RuntimeError(f"RVC 换声失败：{rvc_error}")
                 # rvc_python 的 vc_single 返回的是缩放到 int16 量级的 float 数组
                 conv = np.asarray(converted, dtype=np.float32).reshape(-1) / 32768.0
                 out_sr = self.rvc_sr
