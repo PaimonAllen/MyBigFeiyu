@@ -161,7 +161,7 @@ MyBigFeiyu 站在开源社区和官方 SDK 的肩膀上。这里列出实际使�
 
 ## 11. 翻唱语音（/唱歌）：hanser / 泠鸢yousa / FeiyuVoice-RVC 声库与推理栈
 
-- **功能**：`/唱歌 <歌名>` 用当前唱歌音色（默认 **hanser 声线**，可用 `/音色` 切换为 **泠鸢yousa 声线（yousa）** 或 **feiyu 大肥鱼声线**）翻唱约 45 秒副歌；`/唱歌全曲 <歌名>`（别名 `/唱歌完整版`、`/唱歌整首`、`/singfull`，也支持 `/唱歌 全曲 歌名`）翻唱整首完整版（不截断）；**音源优先 B 站**（B 站搜索+热门版本识别：支持无空格/括号/同音错字如「雨爱司风版 → 雨爱司凤版」，优先音乐分区、非音乐视频不采用），**B 站无可信音乐候选/失败时回退网易云曲库**（公开搜索接口 + 匿名可播外链，过滤 VIP/伴奏）；之后 `HTDemucs` 分离人声/伴奏 → RVC v2 或 So-VITS-SVC 4.1 换成当前音色 → 混音 → `silk-wasm` 编码为 SILK 后经 QQ 官方语音消息发送；生成结果缓存在 gitignored 的 `data/voice/cache/`（片段/全曲/音色分别使用独立缓存键，缓存键含音色 id、后端与推理参数指纹；网易云兜底缓存会记录实际歌名/歌手）。`/音色`（别名 `/切换音色`、`/修改音色`、`/声线`、`/切换声线`、`/voice`）查看/切换音色：唱歌音色私聊改全局默认（`data/voice/state.json`），群里改本群会话 `voiceId`，`/音色 跟随全局` 清除本群覆盖，仅主人可改；说话 TTS 声线「大肥鱼」（`dafeiyu`）与「肥鱼娘」（`feiyuniang`）也由同一指令入口管理（见第 17 节），走独立设置 `ttsVoiceId` / `data/tts/state.json`；消歧规则为 `/切换声线 大肥鱼` 切 TTS 大肥鱼，`/音色 大肥鱼` 仍切翻唱 feiyu。
+- **功能**：`/唱歌 <歌名>` 用当前唱歌音色（默认 **hanser 声线**，可用 `/音色` 切换为 **泠鸢yousa 声线（yousa）** 或 **feiyu 大肥鱼声线**）翻唱约 45 秒副歌；`/唱歌全曲 <歌名>`（别名 `/唱歌完整版`、`/唱歌整首`、`/singfull`，也支持 `/唱歌 全曲 歌名`）翻唱整首完整版（不截断）；**音源优先 B 站**（B 站搜索+热门版本识别：支持无空格/括号/同音错字如「雨爱司风版 → 雨爱司凤版」，优先音乐分区、非音乐视频不采用），**B 站无可信音乐候选/失败时回退网易云曲库**（公开搜索接口 + 匿名可播外链，过滤 VIP/伴奏）；之后 `HTDemucs` 分离人声/伴奏 → RVC v2 或 So-VITS-SVC 4.1 换成当前音色 → 混音 → `silk-wasm` 编码为 SILK 后经 QQ 官方语音消息发送；生成结果缓存在 gitignored 的 `data/voice/cache/`（片段/全曲/音色分别使用独立缓存键，缓存键含音色 id、后端与推理参数指纹；网易云兜底缓存会记录实际歌名/歌手）。`/音色`（别名 `/切换音色`、`/修改音色`、`/声线`、`/切换声线`、`/voice`）查看/切换音色：唱歌音色私聊改全局默认（`data/voice/state.json`），群里改本群会话 `voiceId`，`/音色 跟随全局` 清除本群覆盖；说话 TTS 声线「大肥鱼」（`dafeiyu`）与「肥鱼娘」（`feiyuniang`）也由同一指令入口管理（见第 17 节），走独立设置 `ttsVoiceId` / `data/tts/state.json`；消歧规则为 `/切换声线 大肥鱼` 切 TTS 大肥鱼，`/音色 大肥鱼` 仍切翻唱 feiyu。
 
 - **泠鸢yousa 声线（`yousa`，可切换；仅个人本地非商业自用）**：**[yousaforever/yousa_so-vits-svc4.1_v1](https://huggingface.co/yousaforever/yousa_so-vits-svc4.1_v1)**（So-VITS-SVC 4.1 歌声转换，iteration 569 / 25,000 步）。
   - 使用文件（由 `scripts/fetch-voice-assets.mjs` 下载并校验 SHA-256 到 gitignored 的 `bot/assets/voice/models/yousa/`）：`yousa.pth`（原 `G_25000.pth`，542,789,405 字节，SHA-256 `4bd2ebf081dbf11c5ae9b6f9b3f3029bc2133d44f7b9d8a35af2cc7a654c2cb1`）、`config.json`（1,575 字节，SHA-256 `cd99b95671695cc7bc26e37ecb8acacb1b555fc7b5caf11b95dc8b32052b99ad`）、`kmeans_10000.pt`（15,422,521 字节，SHA-256 `51851476dc93038a6c77031b562e5bc65a73800a09cd4a5c5d21e98290f1c221`）；权重/配置/聚类模型均**未修改**。
@@ -240,7 +240,7 @@ MyBigFeiyu 站在开源社区和官方 SDK 的肩膀上。这里列出实际使�
 - frontmatter 中 `default_stickers: 哈基米`、`avatar: bot/assets/personas/hachimi/avatar.png`，切换人设时默认表情套组与本地形象头像一起切换（同步到 `data/active-avatar.png`），不清空记忆/归档/活跃度；QQ 资料头像仍需在开放平台手动上传。
 - 人设补充的外观描述参考萌娘百科「Gemini娘」与 ZipZipPipe 原设、`StevenYang37/dsh-gemini-cat-theme` 立绘；`bot/persona/hachimi.md` 其余原始提示词由项目使用者提供。
 - **`bot/persona/niren.md`「拟人（群友口吻）」**：本项目原创人设文本，无第三方素材；`style_mode: mimic_group` 触发按群口吻模仿，数据来自本群群友聊天并由 `MemoryAnalyzer` 持续总结为 `speechStyle`（用户可随时 `/reset` 外删除会话文件清除）；不冒充具体群友、不复制隐私/攻击性/违规内容，私聊与不同群之间隔离。
-- **按群切换人设**：群内 `/切换人设`/`/修改人设` 仅修改该群会话的 `personaId`，私聊 `/修改人设` 修改全局默认；`/切换人设 跟随全局` 清除本群覆盖；所有切换仅主人可用。
+- **按群切换人设**：群内 `/切换人设`/`/修改人设` 仅修改该群会话的 `personaId`，私聊 `/修改人设` 修改全局默认；`/切换人设 跟随全局` 清除本群覆盖；所有放行会话均可切换。
 
 ## 15. 修改声明
 

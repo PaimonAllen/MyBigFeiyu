@@ -166,7 +166,7 @@ test('TtsService：合成/缓存/状态持久化与远端 SSH 启动参数', asy
   service2.stop();
 });
 
-test('指令：/切换声线 肥鱼娘、/音色 列表与 /说话 TTS（私聊/群覆盖/权限）', async () => {
+test('指令：/切换声线 肥鱼娘、/音色 列表与 /说话 TTS（私聊/群覆盖/普通群友可切换）', async () => {
   const tts = makeFakeTts();
   const { brain, sessions } = makeBrain({ tts, env: { TTS_REPLY_PROBABILITY: '0' } });
 
@@ -182,16 +182,21 @@ test('指令：/切换声线 肥鱼娘、/音色 列表与 /说话 TTS（私聊/
   assert.match(listed.reply, /肥鱼娘（feiyuniang/);
   assert.equal(listed.meta.ttsVoice, 'feiyuniang');
 
-  // 群聊覆盖只影响本群
-  const groupDenied = await brain.handle(groupEvent('/切换声线 肥鱼娘'));
-  assert.equal(groupDenied.meta.denied, true);
-  assert.match(groupDenied.reply, /只有主人能/);
+  // 群聊覆盖只影响本群；普通群友也可以切换
+  const groupMemberSet = await brain.handle(groupEvent('/切换声线 大肥鱼'));
+  assert.equal(groupMemberSet.meta.command, 'voice');
+  assert.equal(groupMemberSet.meta.ttsVoice, 'dafeiyu');
+  assert.equal(groupMemberSet.meta.groupOverride, true);
+  assert.match(groupMemberSet.reply, /本群说话声线（TTS）已切换为「大肥鱼」/);
+  let groupSession = await sessions.load('group', 'group-1');
+  assert.equal(groupSession.ttsVoiceId, 'dafeiyu');
+
   const groupSet = await brain.handle(
     groupEvent('/切换音色 肥鱼娘', { senderId: 'owner-1', senderName: '主人' }),
   );
   assert.equal(groupSet.meta.ttsVoice, 'feiyuniang');
   assert.match(groupSet.reply, /本群说话声线（TTS）已切换为「肥鱼娘」/);
-  const groupSession = await sessions.load('group', 'group-1');
+  groupSession = await sessions.load('group', 'group-1');
   assert.equal(groupSession.ttsVoiceId, 'feiyuniang');
 
   // /reset 保留本群 TTS 说话声线覆盖；/status 展示说话声线

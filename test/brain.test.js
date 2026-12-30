@@ -1519,7 +1519,7 @@ test('指令：/贴吧笑话 用贴吧抽象风格生成笑话，支持主题且
   assert.match(menu.reply, /\/贴吧笑话 \[主题\]/);
 });
 
-test('指令：/修改人设 仅主人可切换（哈基米/默认），持久化且不影响会话记忆', async () => {
+test('指令：/修改人设 所有放行用户可切换（哈基米/默认），持久化且不影响会话记忆', async () => {
   const root = makeTempDir();
   fs.writeFileSync(
     path.join(root, 'hachimi.md'),
@@ -1534,10 +1534,14 @@ test('指令：/修改人设 仅主人可切换（哈基米/默认），持久�
   await brain.handle(c2cEvent('记住我最喜欢草莓'));
   const beforeMessages = (await sessions.load('c2c', 'owner-1')).messages.length;
 
-  // 普通群友不能改
-  const denied = await brain.handle(groupEvent('/修改人设 哈基米', { senderId: 'member-2', senderName: '小红' }));
-  assert.match(denied.reply, /只有主人/);
-  assert.equal(denied.meta.denied, true);
+  // 普通群友也可以切换本群人设（只影响本群）
+  const memberSet = await brain.handle(
+    groupEvent('/修改人设 哈基米', { senderId: 'member-2', senderName: '小红' }),
+  );
+  assert.equal(memberSet.meta.command, 'persona');
+  assert.equal(memberSet.meta.persona, 'hachimi');
+  assert.equal(memberSet.meta.groupOverride, true);
+  assert.match(memberSet.reply, /本群人设已切换为「哈基米（Gemini 拟人态）」/);
 
   // 查看当前与列表
   const list = await brain.handle(c2cEvent('/修改人设'));
@@ -1680,25 +1684,13 @@ test('人设按群切换与拟人模式：本群模仿口吻、其他群/私聊�
   await brain.handle(groupEvent('大肥鱼 在吗', { conversationId: 'group-2' }));
   assert.match(fake.chatCalls().at(-1).messages[0].content, /测试用的大肥鱼/);
 
-  // 普通群友不能切人设
-  const denied = await brain.handle(
+  // 普通群友也可以在 group-1 切到拟人：只写本群 session.personaId
+  const setG1 = await brain.handle(
     groupEvent('/切换人设 拟人', {
       conversationId: 'group-1',
       senderId: 'member-2',
       senderName: '小红',
       senderRole: 'member',
-    }),
-  );
-  assert.match(denied.reply, /只有主人/);
-  assert.equal(denied.meta.denied, true);
-
-  // 主人在 group-1 切到拟人：只写本群 session.personaId
-  const setG1 = await brain.handle(
-    groupEvent('/切换人设 拟人', {
-      conversationId: 'group-1',
-      senderId: 'owner-1',
-      senderName: '主人',
-      senderRole: 'owner',
     }),
   );
   assert.equal(setG1.meta.command, 'persona');

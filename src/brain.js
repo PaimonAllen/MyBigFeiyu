@@ -1252,11 +1252,11 @@ export class BigFeiyuBrain {
       '/画图 <主题>（别名 /绘图 /绘画 /draw，也支持直接说「画一张…」）— 联网检索真实动漫角色与设定（参考图图：萌娘百科/维基百科/信息框，支持空格分隔多角色与常见别名校正，如 saber→Fate、泠鸢yousa/hanser→B站 VirtuaReal），用开源 NoobAI-XL V-Pred 1.0 本地后台渲染二次元插画并自动发图；全年龄向，可加 横图/方图/竖图 与 --seed N，如 /画图 芙宁娜 海边泳装、/画图 泠鸢yousa hanser 婚礼；允许长时间后台排队渲染，画好后自动发出来',
       '/唱歌 <歌名> [歌手] — 用当前唱歌音色翻唱一段副歌语音（默认 hanser，可用 /音色 查看或切换 hanser / yousa / 大肥鱼；B 站找原曲音频 → 分离人声 → RVC / So-VITS 换声 → 混音）约 45 秒；首次生成需等待十几秒，同曲同音色之后直接发缓存语音，如 /唱歌 雨爱 杨丞琳、/唱歌 晴天',
       '/唱歌全曲 <歌名> [歌手] — 用当前唱歌音色翻唱整首完整版（不截断，约 3~5 分钟；也支持 /唱歌 全曲 歌名、/唱歌完整版 歌名）；首次整首合成约 30~90 秒，同曲同音色之后直接发缓存语音，如 /唱歌全曲 雨爱 杨丞琳',
-      '/音色（或 /切换音色）[音色名] — 查看/切换唱歌音色：默认 hanser，可切换泠鸢yousa（yousa，别名冷鸟/阿鸢）、大肥鱼（feiyu，翻唱）；/音色 跟随全局 清除本群设置，/音色 恢复默认 还原默认；只有主人能修改',
-      '/切换声线 [声线名] — 查看/切换说话 TTS 声线：大肥鱼（dafeiyu，视频同款高音声线，Qwen3-TTS 零样本克隆）、肥鱼娘（feiyuniang，鲸鱼娘参考音）；私聊改全局默认，群里只影响本群；/切换声线 大肥鱼 即可切换，只有主人能修改',
+      '/音色（或 /切换音色）[音色名] — 查看/切换唱歌音色：默认 hanser，可切换泠鸢yousa（yousa，别名冷鸟/阿鸢）、大肥鱼（feiyu，翻唱）；/音色 跟随全局 清除本群设置，/音色 恢复默认 还原默认；所有放行会话都可切换（群里只影响本群，私聊改全局默认）',
+      '/切换声线 [声线名] — 查看/切换说话 TTS 声线：大肥鱼（dafeiyu，视频同款高音声线，Qwen3-TTS 零样本克隆）、肥鱼娘（feiyuniang，鲸鱼娘参考音）；私聊改全局默认，群里只影响本群；/切换声线 大肥鱼 即可切换，所有放行会话都可切换',
       '/说话 <文本>（别名 /tts、/朗读）— 用当前说话声线（可用 /切换声线 大肥鱼 或 /切换声线 肥鱼娘 切换）把文本合成语音发出来；普通聊天回复也会按概率混合少量语音（文字正常发送，语音后台补发）',
       '/地震速报 — 获取过去 24 小时全球地震信息（USGS），绘制全球震中分布图 + 逐小时统计图并推送（如 /地震速报、/地震）',
-      '/修改人设 [人设名]（或 /切换人设）— 主人专用：私聊切换全局默认人设，群里切换只影响本群；/切换人设 拟人 使用本群群友口吻模仿模式，/切换人设 跟随全局 清除本群单独设置；同步默认表情包与本地形象（不清空记忆）',
+      '/修改人设 [人设名]（或 /切换人设）— 所有放行会话都可切换：私聊切换全局默认人设，群里切换只影响本群；/切换人设 拟人 使用本群群友口吻模仿模式，/切换人设 跟随全局 清除本群单独设置；同步默认表情包与本地形象（不清空记忆）',
       '/reset — 清空当前会话上下文与记忆摘要（保留经验笔记、群活跃度和唱歌音色设置；群聊仅主人可用）',
       '',
       '【记忆与自我改进】',
@@ -1532,13 +1532,10 @@ export class BigFeiyuBrain {
             '',
             '用法：/修改人设 <人设名> 或 /切换人设 <人设名>，例如 /修改人设 哈基米、/切换人设 拟人；/修改人设 默认 还原大肥鱼，/切换人设 跟随全局 清除本群单独设置。',
             inGroup
-              ? '在群里切换只影响本群，不会清空本群记忆、经验笔记、群友口吻画像或群活跃度；私聊里切换会修改所有“跟随全局”的会话。只有主人能修改。'
-              : '私聊切换会修改全局默认人设（未单独设置的群也会跟随），并同步默认表情包与本地形象头像；不会清空记忆、归档、经验笔记、群友口吻画像或群活跃度。只有主人能修改。',
+              ? '在群里切换只影响本群，不会清空本群记忆、经验笔记、群友口吻画像或群活跃度；私聊里切换会修改所有“跟随全局”的会话。所有放行会话都可以切换。'
+              : '私聊切换会修改全局默认人设（未单独设置的群也会跟随），并同步默认表情包与本地形象头像；不会清空记忆、归档、经验笔记、群友口吻画像或群活跃度。所有放行会话都可以切换。',
           );
           return { reply: lines.join('\n'), meta: { command: 'persona' } };
-        }
-        if (!isOwner) {
-          return { reply: '修改人设只有主人能用哦。', meta: { command: 'persona', denied: true } };
         }
         if (inGroup) {
           const lower = arg.toLowerCase();
@@ -1557,7 +1554,7 @@ export class BigFeiyuBrain {
           if (inheritKeys.has(lower)) {
             session.personaId = null;
             await this.sessions.save(session);
-            this.logger?.info?.(`[persona] 主人清除了本群人设覆盖，跟随全局默认「${globalPersona.name}」`);
+            this.logger?.info?.(`[persona] 清除了本群人设覆盖，跟随全局默认「${globalPersona.name}」`);
             const inheritPack = this.defaultStickerPackFor(globalPersona);
             return {
               reply: `好哒～本群已恢复跟随全局默认人设「${globalPersona.name}」，接下来本群聊天生效（不会清空记忆、经验笔记或群友口吻画像）。`,
@@ -1593,7 +1590,7 @@ export class BigFeiyuBrain {
           }
           session.personaId = resolved.preset.id;
           await this.sessions.save(session);
-          this.logger?.info?.(`[persona] 主人将本群人设切换为「${resolved.preset.name}」`);
+          this.logger?.info?.(`[persona] 将本群人设切换为「${resolved.preset.name}」`);
           const switchedPack = this.defaultStickerPackFor(resolved.persona);
           const switchedAvatar = this.personaAvatarFor(resolved.persona);
           return {
@@ -1628,7 +1625,7 @@ export class BigFeiyuBrain {
             meta: { command: 'persona' },
           };
         }
-        this.logger?.info?.(`[persona] 主人将人设切换为「${result.preset.name}」`);
+        this.logger?.info?.(`[persona] 将人设切换为「${result.preset.name}」`);
         const switchedPack = this.defaultStickerPackFor(result.persona);
         const switchedAvatar = this.personaAvatarFor(result.persona);
         return {
@@ -1734,8 +1731,8 @@ export class BigFeiyuBrain {
           }
           lines.push(
             inGroup
-              ? '群里切换只影响本群，不会清空本群记忆或其他设置；私聊切换会修改全局默认音色。只有主人能修改。'
-              : '私聊切换会修改全局默认音色（所有跟随全局的群和私聊都会生效）；不会清空记忆或其他设置。只有主人能修改。',
+              ? '群里切换只影响本群，不会清空本群记忆或其他设置；私聊切换会修改全局默认音色。所有放行会话都可以切换。'
+              : '私聊切换会修改全局默认音色（所有跟随全局的群和私聊都会生效）；不会清空记忆或其他设置。所有放行会话都可以切换。',
           );
           return {
             reply: lines.join('\n'),
@@ -1775,13 +1772,6 @@ export class BigFeiyuBrain {
           if (profile && hasSinging) targetKind = 'sing';
           else if (ttsVoice && ttsService) targetKind = 'tts';
         }
-        if (!isOwner) {
-          const ttsIntent = targetKind === 'tts' || (invokedAsVoiceLine && !profile && Boolean(ttsService));
-          return {
-            reply: ttsIntent ? '切换声线只有主人能用哦。' : '切换唱歌音色只有主人能用哦。',
-            meta: { command: 'voice', denied: true },
-          };
-        }
         const lower = arg.toLowerCase();
         const inheritKeys = new Set([
           '跟随全局',
@@ -1801,7 +1791,7 @@ export class BigFeiyuBrain {
           if (hasSinging) {
             const inherited = (await this.resolveVoiceFor(event, session)) || globalProfile;
             const name = inherited?.name || '全局默认';
-            this.logger?.info?.(`[voice] 主人清除了本群唱歌音色覆盖，跟随全局默认「${name}」`);
+            this.logger?.info?.(`[voice] 清除了本群唱歌音色覆盖，跟随全局默认「${name}」`);
             return {
               reply: `好哒～本群唱歌音色已恢复跟随全局默认「${name}」，下次点歌生效${hadTtsOverride && ttsService ? '；同时已清除本群说话声线覆盖' : ''}（不会清空本群记忆和聊天记录）。`,
               meta: {
@@ -1815,7 +1805,7 @@ export class BigFeiyuBrain {
           }
           const inheritedTts = this.resolveTtsVoiceFor(event, session);
           const name = inheritedTts?.name || '全局默认';
-          this.logger?.info?.(`[tts] 主人清除了本群说话声线覆盖，跟随全局默认「${name}」`);
+          this.logger?.info?.(`[tts] 清除了本群说话声线覆盖，跟随全局默认「${name}」`);
           return {
             reply: `好哒～本群说话声线已恢复跟随全局默认「${name}」，下次 /说话 生效。`,
             meta: { command: 'voice', ttsVoice: inheritedTts?.id || '', inherited: true },
@@ -1859,7 +1849,7 @@ export class BigFeiyuBrain {
             if (inGroup) {
               session.ttsVoiceId = ttsVoice.id;
               await this.sessions.save(session);
-              this.logger?.info?.(`[tts] 主人将本群说话声线切换为「${ttsVoice.name}」（${ttsVoice.id}）`);
+              this.logger?.info?.(`[tts] 将本群说话声线切换为「${ttsVoice.name}」（${ttsVoice.id}）`);
               return {
                 reply: `好哒～本群说话声线（TTS）已切换为「${ttsVoice.name}」（仅影响本群，/说话 文本 可用；后续部分回复会混合语音）。`,
                 meta: { command: 'voice', ttsVoice: ttsVoice.id, name: ttsVoice.name, groupOverride: true },
@@ -1868,7 +1858,7 @@ export class BigFeiyuBrain {
             if (typeof ttsService.setDefaultVoice === 'function') {
               await ttsService.setDefaultVoice(ttsVoice.id);
             }
-            this.logger?.info?.(`[tts] 主人将全局默认说话声线切换为「${ttsVoice.name}」（${ttsVoice.id}）`);
+            this.logger?.info?.(`[tts] 将全局默认说话声线切换为「${ttsVoice.name}」（${ttsVoice.id}）`);
             return {
               reply: `好哒～说话声线（TTS）已切换为「${ttsVoice.name}」，接下来 /说话 文本 可用；后续部分回复会混合语音。`,
               meta: { command: 'voice', ttsVoice: ttsVoice.id, name: ttsVoice.name },
@@ -1907,7 +1897,7 @@ export class BigFeiyuBrain {
         if (inGroup) {
           session.voiceId = profile.id;
           await this.sessions.save(session);
-          this.logger?.info?.(`[voice] 主人将本群唱歌音色切换为「${profile.name}」（${profile.id}）`);
+          this.logger?.info?.(`[voice] 将本群唱歌音色切换为「${profile.name}」（${profile.id}）`);
           return {
             reply: `好哒～本群唱歌音色已切换为「${profile.name}」（仅影响本群，下次点歌生效；不会清空本群记忆和聊天记录）。`,
             meta: { command: 'voice', voice: profile.id, name: profile.name, groupOverride: true },
@@ -1916,7 +1906,7 @@ export class BigFeiyuBrain {
         try {
           if (typeof service.setDefaultVoice !== 'function') throw new Error('当前语音服务不支持切换音色');
           const saved = await service.setDefaultVoice(profile.id);
-          this.logger?.info?.(`[voice] 主人将全局默认唱歌音色切换为「${saved?.name || profile.name}」`);
+          this.logger?.info?.(`[voice] 将全局默认唱歌音色切换为「${saved?.name || profile.name}」`);
           return {
             reply: `好哒～唱歌音色已切换为「${profile.name}」，接下来所有跟随全局的群和私聊点歌都会生效（不会清空记忆和聊天记录；新音色首次点歌会重新合成）。`,
             meta: { command: 'voice', voice: profile.id, name: profile.name },

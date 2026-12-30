@@ -107,15 +107,19 @@ test('指令：/音色 查看当前与可用音色（私聊与群聊）', async 
   assert.match(group.reply, /全局默认音色：hanser/);
 });
 
-test('指令：群里切换音色只影响本群，跟随全局清除覆盖；非主人被拒', async () => {
+test('指令：群里切换音色只影响本群，所有放行群友都可切换，跟随全局清除覆盖', async () => {
   const voice = makeFakeVoice();
   const { brain, sessions } = makeBrain({ voice });
 
-  const denied = await brain.handle(groupEvent('/切换音色 大肥鱼'));
-  assert.equal(denied.meta.denied, true);
-  assert.match(denied.reply, /切换唱歌音色只有主人能用/);
+  // 普通群友也可以切换，且只写入本群会话，不影响全局默认
+  const memberSet = await brain.handle(groupEvent('/切换音色 大肥鱼'));
+  assert.equal(memberSet.meta.command, 'voice');
+  assert.equal(memberSet.meta.voice, 'feiyu');
+  assert.equal(memberSet.meta.groupOverride, true);
+  assert.match(memberSet.reply, /本群唱歌音色已切换为「大肥鱼」/);
   let session = await sessions.load('group', 'group-1');
-  assert.equal(session.voiceId, null);
+  assert.equal(session.voiceId, 'feiyu');
+  assert.equal(voice.getDefaultId(), 'hanser');
 
   const ownerEvent = groupEvent('/切换音色 hanser', { senderId: 'owner-1', senderName: '主人' });
   const set = await brain.handle(ownerEvent);
