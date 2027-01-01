@@ -650,29 +650,35 @@ test('极低档三重上限与只统计自动接话：@/叫名字不占额度，
   let session = await sessions.load('group', 'group-1');
   assert.equal(session.chimeTimes.length, 0);
 
+  // 300 秒冷却内即使满足其他条件也不会自动接话
+  now += 200_000; // 距上次发言 201 秒 < 300 秒
+  assert.equal(await brain.handle(groupEvent('今晚有人一起吃火锅吗', { senderId: 'member-2' })), null);
+  assert.equal(fake.callsFor('chime-judge').length, 0);
+
   // 等冷却/最短长度满足后，第一次自动接话成功
-  now += 100_000;
+  now += 101_000; // 距上次发言 302 秒 > 300 秒
   const firstAuto = await brain.handle(groupEvent('今晚有人一起吃火锅吗', { senderId: 'member-2' }));
   assert.equal(firstAuto?.meta?.trigger, 'auto');
   session = await sessions.load('group', 'group-1');
   assert.equal(session.chimeTimes.length, 1);
+  const firstAutoAt = now;
 
-  // 1 小时内再次满足冷却/判断间隔也已被 1 小时上限拦住
-  now += 100_000;
+  // 冷却和判断间隔都满足后，仍被 1 小时上限拦住（不再调用 judge）
+  now += 301_000;
   const judgesBefore = fake.callsFor('chime-judge').length;
   assert.equal(await brain.handle(groupEvent('那家新开的火锅店好吃吗', { senderId: 'member-2' })), null);
   assert.equal(fake.callsFor('chime-judge').length, judgesBefore);
 
   // 超过 1 小时窗口后重新允许 1 次自动接话
-  now = t0 + 100_000 + 1_000 + 3_600_000 + 1;
+  now = firstAutoAt + 3_600_000 + 1_000;
   const secondAuto = await brain.handle(groupEvent('周末大家有空一起去吃火锅吗', { senderId: 'member-2' }));
   assert.equal(secondAuto?.meta?.trigger, 'auto');
   session = await sessions.load('group', 'group-1');
   assert.equal(session.chimeTimes.length, 2);
 
-  // @ 与叫名字不写入 chimeTimes，不占用自动接话的 6h/24h 额度
+  // @ 与叫名字（主动 @ 不变）不写入 chimeTimes，不占用自动接话的 6h/24h 额度
   now += 100_000;
-  await brain.handle(groupEvent('肥鱼在不在', { senderId: 'member-2' }));
+  await brain.handle(groupEvent('大肥鱼在不在', { senderId: 'member-2', mentioned: true }));
   session = await sessions.load('group', 'group-1');
   assert.equal(session.chimeTimes.length, 2);
 });
@@ -1345,7 +1351,7 @@ test('活跃度 /频率：查看六档、全员可调、按群持久化并真正
   assert.match(info.reply, /1\. 安静/);
   assert.match(
     info.reply,
-    /2\. 极低 — .*冷却 90 秒，1 小时最多 1 次、6 小时最多 4 次、24 小时最多 12 次，判断间隔 40 秒，最短 4 字/,
+    /2\. 极低 — .*冷却 300 秒，1 小时最多 1 次、6 小时最多 4 次、24 小时最多 12 次，判断间隔 40 秒，最短 4 字/,
   );
   assert.match(info.reply, /3\. 低/);
   assert.match(info.reply, /6\. 拉满/);
@@ -1375,7 +1381,7 @@ test('活跃度 /频率：查看六档、全员可调、按群持久化并真正
   assert.match(minimalSet.reply, /2 档「极低」/);
   assert.match(
     minimalSet.reply,
-    /冷却 90 秒、1 小时最多 1 次、6 小时最多 4 次、24 小时最多 12 次、判断间隔 40 秒、最短 4 字/,
+    /冷却 300 秒、1 小时最多 1 次、6 小时最多 4 次、24 小时最多 12 次、判断间隔 40 秒、最短 4 字/,
   );
   assert.equal(minimalSet.meta.level, 2);
   assert.equal((await sessions.load('group', 'group-1')).activityLevel, 2);

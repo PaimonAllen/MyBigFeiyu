@@ -45,7 +45,12 @@ test('活跃度六档预设参数齐全且逐档递增；极低档为 1小时1�
   const minimal = ACTIVITY_LEVELS.find((l) => l.name === '极低');
   const low = ACTIVITY_LEVELS.find((l) => l.name === '低');
   assert.equal(minimal.level, 2);
-  assert.equal(minimal.cooldownSec, low.cooldownSec * 2); // 90s
+  assert.equal(minimal.cooldownSec, 300);
+  assert.equal(minimal.cooldownSec, low.cooldownSec * 2); // 300s / 150s
+  assert.equal(low.cooldownSec, 150);
+  assert.equal(ACTIVITY_LEVELS.find((l) => l.name === '中').cooldownSec, 90);
+  assert.equal(ACTIVITY_LEVELS.find((l) => l.name === '高').cooldownSec, 50);
+  assert.equal(ACTIVITY_LEVELS.find((l) => l.name === '拉满').cooldownSec, 20);
   assert.equal(minimal.maxPerHour, 1);
   assert.equal(minimal.maxPer6Hours, 4);
   assert.equal(minimal.maxPer24Hours, 12);
@@ -158,7 +163,7 @@ test('getChimeSettings 未设置时跟随全局，设置后由档位覆盖', () 
   assert.equal(minimal.mode, 'llm');
   assert.equal(minimal.level, 2);
   assert.equal(minimal.name, '极低');
-  assert.equal(minimal.cooldownSec, 90);
+  assert.equal(minimal.cooldownSec, 300);
   assert.equal(minimal.maxPerHour, 1);
   assert.equal(minimal.maxPer6Hours, 4);
   assert.equal(minimal.maxPer24Hours, 12);
@@ -169,7 +174,7 @@ test('getChimeSettings 未设置时跟随全局，设置后由档位覆盖', () 
   assert.equal(max.mode, 'llm');
   assert.equal(max.level, 6);
   assert.equal(max.name, '拉满');
-  assert.equal(max.cooldownSec, 6);
+  assert.equal(max.cooldownSec, 20);
   assert.equal(max.maxPerHour, 10);
   assert.equal(max.maxPer6Hours, 40);
   assert.equal(max.maxPer24Hours, 120);
