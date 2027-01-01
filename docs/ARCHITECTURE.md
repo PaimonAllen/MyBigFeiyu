@@ -24,7 +24,7 @@
 | `src/memory/memory-analyzer.js` | 每小时记忆分析 + 学习式自我改进 | 读取归档增量 → 按会话汇总 transcript → 模型返回 `{summary, lessons, speechStyle}` → 更新会话文件（speechStyle 仅群聊、只观察群友发言）；`analysis-state.json` 记录上次游标；启动补跑 + 定时器；给推理模型预留 4096 maxTokens |
 | `src/websearch.js` | 联网搜索增强 | `detectWebSearchIntent()` 识别搜索/联网/查最新等关键词；`WebSearchService.search()` 优先 OpenCode Console 托管搜索（`POST /console/api/websearch`，仅在服务商为 OpenCode 且未单独配置 `WEB_SEARCH_API_KEY` 时沿用 `OPENCODE_API_KEY`，其它服务商自动跳过），不可用时自动回退 Bing RSS（`format=rss`，无需额外 Key）；结果清洗/截断/5 分钟缓存；单次超时/取消 |
 | `src/emoji-learning.js` | 群友 emoji / QQ 小黄脸学习记录（只记录不自动发） | `renderQqFaces()` 将 `<faceType=...>` 转成 `[QQ小黄脸:名称]`（解析 base64 ext 文本，失败按常见表情 ID 兜底）；`extractUnicodeEmojis()` 提取 Unicode emoji（肤色/ZWJ/国旗/键帽等）；`recordEmojiUsage()` 按群与成员累计 `emojiProfile`（次数、带 emoji 消息数、常见项，地图/成员上限防膨胀）；`formatEmojiProfileSummary()` 给 `/status` 展示；不调用任何发送接口 |
-| `src/activity.js` | 群聊活跃度六档 | `ACTIVITY_LEVELS`（安静/极低/低/中/高/拉满）；`/频率` 参数解析（1~6/中文/别名/默认）；`migrateActivityLevel` 将旧版五档会话的 2~5 档迁移为新版 3~6 档；按 `session.activityLevel` 合并 `.env` 全局 `QQ_GROUP_CHIME_*` 配置 |
+| `src/activity.js` | 群聊活跃度六档与三重自动接话上限 | `ACTIVITY_LEVELS`（安静/极低/低/中/高/拉满）；每档配置 `maxPerHour` / `maxPer6Hours` / `maxPer24Hours`（极低 1/4/12、低 2/8/24、中 4/16/48、高 6/24/72、拉满 10/40/120，安静全 0）；`isChimeCapped(times, settings, now)` 同时检查 1h/6h/24h 滚动窗口，任一达到上限即封顶；`formatChimeLimits()` 生成展示文案；`/频率` 参数解析（1~6/中文/别名/默认）；`migrateActivityLevel` 将旧版五档会话的 2~5 档迁移为新版 3~6 档；按 `session.activityLevel` 合并 `.env` 全局 `QQ_GROUP_CHIME_*`（`MAX_PER_HOUR` / `_6H` / `_24H`，兼容旧 `_3H` 换算）配置 |
 | `src/news.js` | 新闻抓取与改写提示词 | 内置 RSS 解析 + 5 分钟缓存；`/今日新闻` 抓 Google 头条（过滤沉重内容）回退 IT之家/中新网；`/今日核爆 [关键词]` 抓量子位/Google 科技与 AI/IT之家并过滤广告政策，带关键词时追加 Google 新闻 RSS 关键词检索（`关键词 + AI OR 人工智能 OR 大模型`）并按 `keywordMatchScore` 相关度（标题全命中>摘要全命中>部分命中）+时间排序，无匹配返回 null；提供鱼鱼口吻与「新智元/核弹瘫坐」提示词 |
 | `src/weather.js` | 天气查询（全球/区县/模糊/联网搜索） | Open-Meteo 当前天气 + 今天/明天/后天三天预报；地名解析多级兜底：Open-Meteo 地理编码（含 +市/区/县/州/盟/旗 等模糊后缀与人口/行政级别置信度评分）↔ OpenStreetMap Nominatim（区县级结构化查询「区, 城市」，如 杭州西湖区→西湖区, 杭州；全球城市/Manhattan/涩谷区等）→ 维基百科联网搜索取坐标 → 必应联网搜索返回摘要；「姜堰→姜堰市」等仅补全「市」不提示，其余模糊匹配附小提示；WMO 中文/emoji、风向、日期星期格式化；10 分钟缓存（含未找到结果短缓存） |
 | `src/wallpaper.js` | `/图图` 清晰壁纸搜索与下载 | 中文标签映射为 Wallhaven 英文 tag（星空→starry sky、赛博朋克→cyberpunk 等）；未收录中文词先查萌娘百科（优先，二次元为主，API 摘要 + HTML 信息框外文名/本名）与维基百科（英文 langlinks + 摘要罗马字，支持 converttitles），提取英文名/日文罗马字（长音 ō→ou 兼容 Wallhaven 标签，短名优先、同长度萌娘百科优先）；精确条目缺失时用两站 `list=search` 模糊搜索候选（只接受标题包含/被包含或摘要命中关键词的候选）再补查条目；两站命中消歧义词时结合关键词上下文先定位实体：解析萌娘百科消歧义列表 + 维基百科上下文搜索/消歧义页链接得候选，再逐一到两站交叉校验上下文命中与译名重合（原神 哥伦比亚→哥伦比娅/Columbina），定位成功后才用于 Wallhaven 多候选查询与百度/必应补充英文变体；24 小时证据/译名缓存，无法定位时跳过 Wallhaven 避免错配；画师名搜索：支持中文、日文假名、英文及多词画师名（如 鬼针草、せんちゃ、藤ちょこ、Mika Pikazo），先走 Pixiv 公开作品搜索找名字精确匹配的 userId（再以必应中文网页搜索 + pixivfind 链接/ID 兜底，如 鬼针草→user 6049901），按其它关键词标签筛选画师 SFW 原创作品（过滤 xRestrict/动图、分辨率不足；猫娘→猫耳/ねこみみ/catgirl 等同义词；过滤 R-18）；知识库解析为 ACG 角色/作品时优先 Wallhaven/百科标签，画师被精确确认时优先返回该画师作品；二次元角色/作品（萌娘/维基解析或含假名/ACG 关键词）在 Wallhaven 无结果时增加 Pixiv 公开标签搜索（Pixiv 搜索来源排在百度/必应之前）；画师已确认时优先复用该画师旧图、不回退同名植物误配；`findImages(keyword,count)` 支持 `/图图N张` 批量（1~10 张，循环调用 findImage 依赖 history 去重，最多 10 张，重复/耗尽即停，返回 results 数组）；多源广度检索：Pixiv 画师（确认后最优先）→ Wallhaven（SFW，先 `atleast=1920x1080` 后 `1280x720`）→ Pixiv 标签（二次元/ACG）→ 百度图片（多查询变体/翻页、修复非法 JSON 转义、按每个查询变体自身关键词过滤标题、按元数据分辨率优先排序）→ 必应图片（strict 过滤与无 adlt 回退）；文件头解析 PNG/JPEG/GIF/WebP/BMP 真实分辨率，优先 1080P+、最低 1280×720 清晰图、≤15MB；每次成功检索保存 `data/image-search/tutu-*.ext` 并写入 `history.json`（URL/SHA-256/关键词/路径），优先跳过已用图片防止重复，候选耗尽才优先复用历史中成功下载过的最久未用图；泛二次元/萌宅泛词（二次元、动漫壁纸、二次元高浓度、萌宅系列等）不走百科译名与 Wallhaven `anime` 泛标签，改为萌宅检索方案：Wallhaven 依次查 `original anime girl` / `vtuber` / `cute anime girl` / `kawaii anime girl`，Pixiv 用 美少女/萌系/kawaii 标签，百度/必应主关键词为「二次元 萌系 美少女 插画」；并统一过滤结果中混入的海贼王/火影/龙珠/死神/柯南/ONE PIECE/NARUTO 等大众少年漫候选（按标题、页面地址、Pixiv 标签匹配），用户明确点名 IP 或附加具体标签（如 `二次元 海贼王`、`二次元 猫娘`、`二次元 coser`）时不走泛词分支、保留精确检索；日系 Galgame 制作社/品牌（`src/galgame-brands.js` 本地表 30+：夜羊社/やひつじしゃ→夜のひつじ、柚子社→ゆずソフト、八月社→オーガスト/AUGUST、戯画/戏画→戯画、型月→TYPE-MOON、まどそふと/窗社→まどそふと、紫社→パープルソフトウェア、海豹社→あざらしそふと、卷心菜社→きゃべつそふと、猫猫社→ねこねこソフト 等）命中时 `brandFocused=true`：`wallQueries=[]`、跳过画师误判，搜索顺序为 Pixiv 标签（日文正式品牌名/代表作品标签，最多前 3 个词）→ 百度/必应（日文品牌/中文别名兜底）；`searchTerms`/`primaryKeyword` 使用日文品牌名，`extraVariants` 使用中文/英文别名；普通小写英文词（palette 配色 / august 月份 / key 对象）不误判为品牌；未收录日文词时从萌娘百科/维基百科提取日文原生名（`日文：…`/`日语：…`/含假名括号/信息框「名称/日文名」/含假名页面标题）与拉丁名称（导语开头英文品牌名、页面标题），即使没有拉丁译名也返回 `acgEvidence/nativeResolved` 并用日文原生名走 Pixiv 标签，避免漏检或百度错配；图片 7 天/100 张清理；候选缓存 5 分钟 |
@@ -85,7 +85,7 @@
    │      文案命中 QQ_GROUP_ALIASES → trigger=alias
    │      否则进入 maybeChime():
    │        chimeMode=off  → 静默（仅记录上下文）
-   │        random：最短长度 + 冷却 + 每3小时上限 + 概率
+   │        random：最短长度 + 1h/6h/24h 三重上限 + 冷却 + 概率
    │        llm：在上述限制上再按判断间隔调用 judge 模型（只认 YES/NO）
    │      仍未触发 → boundHistory + 保存会话 → 返回 null
    ├─ 6. compactIfNeeded()：消息数 > HISTORY_MAX_MESSAGES 时
@@ -104,7 +104,7 @@
    │      正文为空且无表情（如只有 [NO_REPLY]）→ 保存用户消息，不写 assistant，不发送
    │      带 [表情:关键词] → StickerStore.pick() 按情绪/标签/语境挑 GIF（避开 recentStickers）
    │      出错 → errorReply()（主人可见排查提示；60s 内同会话不重复；不写 assistant）
-   └─ 10. 追加 assistant 历史（只存最终回复，含 [表情:名字]），更新 lastBotAt / chimeTimes / stats / recentStickers
+   └─ 10. 追加 assistant 历史（只存最终回复，含 [表情:名字]），更新 lastBotAt / chimeTimes（仅 trigger=auto 时记录自动接话时间，保留 24h）/ stats / recentStickers
           保存；回复写入本地聊天归档；普通聊天回复（非 cli、正文非空）在 TTS 开启且 TTS_REPLY_ENABLED 时调用 maybeQueueMixedVoice()：按 TTS_REPLY_PROBABILITY 掷骰、校验可朗读性（isSpeakableReply/prepareSpeechText，跳过代码/链接/表格/过长/纯符号）与同会话 TTS_REPLY_COOLDOWN_SEC 冷却，命中则后台执行 TtsService.speak() 返回 pendingVoice（不阻塞正文，失败只记日志），返回 { reply, sticker?, pendingVoice?, meta }
    │
    ▼
@@ -129,7 +129,7 @@
 - **摘要失败**：继续保留最近消息，不阻塞回复：宁可少记，不编造。
 - **未触发群消息**：照常写入 `session.messages`（受 `2 × HISTORY_MAX_MESSAGES` 上限保护），这样下一轮被 @
   或自动接话时，模型能看到最近群聊上下文；只有触发时才做摘要压缩，避免每条消息都调用模型。
-- **自动接话限额**：`session.chimeTimes` 记录最近 3 小时机器人发言时间（`CHIME_WINDOW_MS = 3 小时`）；`lastBotAt` 做冷却；
+- **自动接话限额**：`session.chimeTimes` 只记录最近 24 小时内的**自动接话**（`trigger=auto`）时间（`CHIME_WINDOW_MS = 24 小时`）；`maybeChime()` 用 `isChimeCapped()` 同时检查 1 小时 / 6 小时 / 24 小时三重滚动上限，任一达到上限即不自动接话；@ / 叫名字等用户主动触发的回复不占用自动接话额度。`lastBotAt` 做冷却；
   `lastJudgeAt` 限制 judge 频率，`recentStickers` 记住最近用过的表情 ID（默认 8 条）避免连续重复。重启后仍生效（存在会话文件里）。
 - **本地归档**：每条放行的 QQ 入站消息（含未触发的群消息）与鱼鱼发出的回复都会追加到
   `data/chatlogs/chat-YYYY-MM-DD.jsonl`（北京时间按天，字段含 `ts/role/scope/conversationId/senderId/senderName/senderRole/senderLabel/isOwner/messageId/content`，
@@ -178,7 +178,7 @@
 | 模式 | 行为 | 成本 |
 |---|---|---|
 | `off`（默认） | 只响应 @ / `QQ_GROUP_ALIASES` / 指令 | 无额外调用 |
-| `random` | 非 @ 消息先过 最短字数 → 每 3 小时上限 → 冷却 → 概率；命中才回复 | 命中后 1 次聊天调用 |
+| `random` | 非 @ 消息先过 最短字数 → 1h/6h/24h 三重上限 → 冷却 → 概率；命中才回复 | 命中后 1 次聊天调用 |
 | `llm` | 同 `random` 的限制，再用 judge 模型看最近 10 条消息判断是否自然插话；判断也有最小间隔 | 判断 1 次（max_tokens=32）+ 命中后聊天 |
 
 - **平台前提**：`GROUP_MESSAGE_CREATE`（全量消息）需要群主在手机 QQ 群机器人设置中打开「获取群内全部消息」；
@@ -186,8 +186,11 @@
 - 自动接话时 system prompt 明确告诉模型这是插话，不适合时输出 `[NO_REPLY]`；模型选择静默时不写 assistant 历史。
 - 别名命中简单使用大小写不敏感的子串匹配（默认 `大肥鱼`、`肥鱼`）。
 - **活跃度六档（`/频率`）**：每个群可在会话里保存 `activityLevel`（1~6）与 `activityVersion: 2`，覆盖 `.env` 的 `QQ_GROUP_CHIME_*` 参数：
-  1 安静 = `off`（只回 @/叫名字）；2 极低 = llm 冷却90s / 每3小时4次 / 判断40s / 最短4字（约为低档频率一半）；
-  3 低 = 45s / 8次/3小时 / 20s / 4字；4 中 = 25s / 15次/3小时 / 12s / 3字；5 高 = 15s / 25次/3小时 / 6s / 2字；6 拉满 = 6s / 50次/3小时 / 3s / 1字。
+  1 安静 = `off`（只回 @/叫名字）；2 极低 = llm 冷却90s / 1小时1次 / 6小时4次 / 24小时12次 / 判断40s / 最短4字（约为低档频率一半）；
+  3 低 = 45s / 2次/1小时 / 8次/6小时 / 24次/24小时 / 20s / 4字；
+  4 中 = 25s / 4次/1小时 / 16次/6小时 / 48次/24小时 / 12s / 3字；
+  5 高 = 15s / 6次/1小时 / 24次/6小时 / 72次/24小时 / 6s / 2字；
+  6 拉满 = 6s / 10次/1小时 / 40次/6小时 / 120次/24小时 / 3s / 1字。三个窗口同时生效取最严上限；只统计自动接话。
   旧版无 `activityVersion` 的五档会话加载时自动迁移（1 安静不变，旧 2~5 档 → 新 3~6 档，保持原实际频率）；
   未设置时跟随全局配置；`/频率 默认` 清除本群覆盖；`/reset` 不清活跃度。
   活跃度只作用于 `maybeChime()`（不 @ 时的自动接话）：@ / 叫名字分支在此之前直接触发，已知斜线指令更早返回；
@@ -238,7 +241,7 @@
 | `test/session-store.test.js` | 原子持久化、跨实例恢复、隔离、损坏回退、reset（保留经验）、字段规范化 |
 | `test/chat-archive.test.js` | 北京时间分天、追加/范围读取、并发写入、损坏行容忍、禁用 |
 | `test/sticker.test.js` | 标记提取、单/多目录加载与缺失过滤、情绪/同义词/标签/ID 检索、去重与语境辅助、`defaultPack` 随人设切换、默认套组严格优先（语境/旧套组精确名字不抢默认套组）、显式切回其它套组、哈基米/大肥鱼/GPT娘/电棍/超时空辉夜姬/奶龙（奶蛙）/维维（张维为 VV）/瑞了么套组切换、`pickMany` 批量去重/严格关键词 |
-| `test/activity.test.js` | 六档预设参数（极低=低档频率一半）、`/频率` 参数别名解析、活跃度覆盖全局 chime 配置、旧五档迁移 |
+| `test/activity.test.js` | 六档预设参数（极低 1h/6h/24h=1/4/12，低档为极低 2 倍）、三重滚动上限 `isChimeCapped` 同时生效/文案格式化、`/频率` 参数别名解析、活跃度覆盖全局 chime 配置、旧五档迁移 |
 | `test/persona.test.js` | frontmatter/aliases/`default_stickers`/`avatar`/`style_mode` 解析、多预设发现（跳过 NOTICE）、按别名切换与持久化、`getById`/`resolvePreset` 只读解析不改全局、头像同步 `active-avatar.png`、热更新、内置哈基米与拟人人设 prompt 内容 |
 | `test/news.test.js` | RSS 解析/清洗、热点与 AI 进展过滤、多源回退与缓存、关键词 AI 新闻检索（关键词 feed/相关度评分/多词优先/无匹配返回 null）、新闻提示词 |
 | `test/weather.test.js` | Open-Meteo 预报解析/三天日期/缓存过期；区县级+全球城市拆分与 Nominatim 结构化查询；模糊匹配（姜堰→姜堰市不提示、→姜堰区提示、昆山→昆山市不提示、低置信度拒绝）；维基百科坐标联网兜底；必应摘要/空结果兜底；HTTP/超时错误；WMO/风向/日期格式化 |

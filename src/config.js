@@ -130,6 +130,27 @@ export function loadConfig({ env = process.env, rootDir = ROOT_DIR } = {}) {
     warnings.push(`QQ_GROUP_CHIME_MODE=${chimeMode} 无效，已回退为 off`);
     chimeMode = 'off';
   }
+  // 自动接话三重滚动上限：1 小时 / 6 小时 / 24 小时同时生效。
+  // 未配置新键时兼容旧的 QQ_GROUP_CHIME_MAX_PER_3H（按 12 次/3小时 约等于 2/小时、12/6小时、48/24小时换算）。
+  const hasChimeCapEnv = (name) => env[name] !== undefined && String(env[name]).trim() !== '';
+  const legacyChimeMax3h = hasChimeCapEnv('QQ_GROUP_CHIME_MAX_PER_3H')
+    ? int(env, 'QQ_GROUP_CHIME_MAX_PER_3H', 12, { min: 0, max: 1000 })
+    : null;
+  const chimeMaxPerHour = hasChimeCapEnv('QQ_GROUP_CHIME_MAX_PER_HOUR')
+    ? int(env, 'QQ_GROUP_CHIME_MAX_PER_HOUR', 3, { min: 0, max: 1000 })
+    : legacyChimeMax3h !== null
+      ? Math.max(1, Math.ceil(legacyChimeMax3h / 6))
+      : 3;
+  const chimeMaxPer6Hours = hasChimeCapEnv('QQ_GROUP_CHIME_MAX_PER_6H')
+    ? int(env, 'QQ_GROUP_CHIME_MAX_PER_6H', 12, { min: 0, max: 1000 })
+    : legacyChimeMax3h !== null
+      ? legacyChimeMax3h
+      : 12;
+  const chimeMaxPer24Hours = hasChimeCapEnv('QQ_GROUP_CHIME_MAX_PER_24H')
+    ? int(env, 'QQ_GROUP_CHIME_MAX_PER_24H', 36, { min: 0, max: 1000 })
+    : legacyChimeMax3h !== null
+      ? legacyChimeMax3h * 4
+      : 36;
 
   let transport = str(env, 'QQ_TRANSPORT', 'websocket').toLowerCase();
   if (!['websocket', 'webhook'].includes(transport)) {
@@ -320,12 +341,9 @@ export function loadConfig({ env = process.env, rootDir = ROOT_DIR } = {}) {
       chimeMode,
       chimeProbability: float(env, 'QQ_GROUP_CHIME_PROBABILITY', 0.12, { min: 0, max: 1 }),
       chimeCooldownSec: int(env, 'QQ_GROUP_CHIME_COOLDOWN_SEC', 30, { min: 0, max: 86400 }),
-      chimeMaxPer3Hours: int(
-        env,
-        env.QQ_GROUP_CHIME_MAX_PER_3H !== undefined ? 'QQ_GROUP_CHIME_MAX_PER_3H' : 'QQ_GROUP_CHIME_MAX_PER_HOUR',
-        12,
-        { min: 0, max: 1000 },
-      ),
+      chimeMaxPerHour,
+      chimeMaxPer6Hours,
+      chimeMaxPer24Hours,
       chimeMinChars: int(env, 'QQ_GROUP_CHIME_MIN_CHARS', 2, { min: 0, max: 1000 }),
       chimeJudgeIntervalSec: int(env, 'QQ_GROUP_CHIME_JUDGE_INTERVAL_SEC', 8, { min: 0, max: 3600 }),
       replyChunkLimit: int(env, 'REPLY_CHUNK_LIMIT', 1800, { min: 200, max: 4500 }),

@@ -6,9 +6,40 @@
  * 也不影响聊天归档（ChatArchive）和每小时记忆分析（MemoryAnalyzer）。
  */
 export const ACTIVITY_SCHEMA_VERSION = 2;
-/** 自动接话上限的统计窗口：每 3 小时最多 maxPer3Hours 次 */
-export const CHIME_WINDOW_HOURS = 3;
+/**
+ * 自动接话的三重滚动上限：1 小时 / 6 小时 / 24 小时全部同时生效，任意一个达到上限都会暂停自动接话。
+ * 例如极低档“1 小时最多 1 次、6 小时最多 4 次、24 小时最多 12 次”：即使每小时只触发 1 次，
+ * 6 小时内最多也只会触发 4 次，24 小时内最多 12 次。
+ */
+export const CHIME_WINDOWS = Object.freeze([
+  { key: 'maxPerHour', label: '1 小时', ms: 1 * 3600_000 },
+  { key: 'maxPer6Hours', label: '6 小时', ms: 6 * 3600_000 },
+  { key: 'maxPer24Hours', label: '24 小时', ms: 24 * 3600_000 },
+]);
+/** 兼容旧引用：chimeTimes 保留 24 小时窗口内的时间戳 */
+export const CHIME_WINDOW_HOURS = 24;
 export const CHIME_WINDOW_MS = CHIME_WINDOW_HOURS * 3600_000;
+
+export function countChimesInWindow(times, now, windowMs) {
+  if (!Array.isArray(times)) return 0;
+  const start = now - windowMs;
+  return times.filter((t) => Number.isFinite(t) && t > start && t <= now).length;
+}
+
+/** 是否触发任一自动接话上限（1 小时 / 6 小时 / 24 小时同时判断） */
+export function isChimeCapped(times, settings, now) {
+  if (!settings) return false;
+  return CHIME_WINDOWS.some(
+    (window) => countChimesInWindow(times, now, window.ms) >= Math.max(0, Number(settings[window.key]) || 0),
+  );
+}
+
+/** 例如：1 小时最多 1 次、6 小时最多 4 次、24 小时最多 12 次 */
+export function formatChimeLimits(settings) {
+  return CHIME_WINDOWS.map(
+    (window) => `${window.label}最多 ${Math.max(0, Number(settings?.[window.key]) || 0)} 次`,
+  ).join('、');
+}
 
 export const ACTIVITY_LEVELS = [
   {
@@ -19,7 +50,9 @@ export const ACTIVITY_LEVELS = [
     desc: '只回 @ / 叫名字，不自动接话',
     chimeMode: 'off',
     cooldownSec: 120,
-    maxPer3Hours: 0,
+    maxPerHour: 0,
+    maxPer6Hours: 0,
+    maxPer24Hours: 0,
     judgeIntervalSec: 60,
     minChars: 10,
   },
@@ -31,7 +64,9 @@ export const ACTIVITY_LEVELS = [
     desc: '极偶尔接话，几乎隐身（频率约为低档的一半）',
     chimeMode: 'llm',
     cooldownSec: 90,
-    maxPer3Hours: 4,
+    maxPerHour: 1,
+    maxPer6Hours: 4,
+    maxPer24Hours: 12,
     judgeIntervalSec: 40,
     minChars: 4,
   },
@@ -43,7 +78,9 @@ export const ACTIVITY_LEVELS = [
     desc: '偶尔接话，存在感低一点',
     chimeMode: 'llm',
     cooldownSec: 45,
-    maxPer3Hours: 8,
+    maxPerHour: 2,
+    maxPer6Hours: 8,
+    maxPer24Hours: 24,
     judgeIntervalSec: 20,
     minChars: 4,
   },
@@ -55,7 +92,9 @@ export const ACTIVITY_LEVELS = [
     desc: '正常活跃，适合日常群聊',
     chimeMode: 'llm',
     cooldownSec: 25,
-    maxPer3Hours: 15,
+    maxPerHour: 4,
+    maxPer6Hours: 16,
+    maxPer24Hours: 48,
     judgeIntervalSec: 12,
     minChars: 3,
   },
@@ -67,7 +106,9 @@ export const ACTIVITY_LEVELS = [
     desc: '经常自然接话，气氛组',
     chimeMode: 'llm',
     cooldownSec: 15,
-    maxPer3Hours: 25,
+    maxPerHour: 6,
+    maxPer6Hours: 24,
+    maxPer24Hours: 72,
     judgeIntervalSec: 6,
     minChars: 2,
   },
@@ -79,7 +120,9 @@ export const ACTIVITY_LEVELS = [
     desc: '话痨模式，频繁接话（注意刷屏）',
     chimeMode: 'llm',
     cooldownSec: 6,
-    maxPer3Hours: 50,
+    maxPerHour: 10,
+    maxPer6Hours: 40,
+    maxPer24Hours: 120,
     judgeIntervalSec: 3,
     minChars: 1,
   },
@@ -155,7 +198,9 @@ export function getChimeSettings(config, session) {
       mode: base.chimeMode || 'off',
       probability: base.chimeProbability ?? 0.12,
       cooldownSec: base.chimeCooldownSec ?? 30,
-      maxPer3Hours: base.chimeMaxPer3Hours ?? 12,
+      maxPerHour: base.chimeMaxPerHour ?? 3,
+      maxPer6Hours: base.chimeMaxPer6Hours ?? 12,
+      maxPer24Hours: base.chimeMaxPer24Hours ?? 36,
       minChars: base.chimeMinChars ?? 2,
       judgeIntervalSec: base.chimeJudgeIntervalSec ?? 8,
       level: null,
@@ -166,7 +211,9 @@ export function getChimeSettings(config, session) {
     mode: level.chimeMode,
     probability: base.chimeProbability ?? 0.12,
     cooldownSec: level.cooldownSec,
-    maxPer3Hours: level.maxPer3Hours,
+    maxPerHour: level.maxPerHour,
+    maxPer6Hours: level.maxPer6Hours,
+    maxPer24Hours: level.maxPer24Hours,
     minChars: level.minChars,
     judgeIntervalSec: level.judgeIntervalSec,
     level: level.level,
